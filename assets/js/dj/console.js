@@ -1,14 +1,13 @@
 import {createEngine} from "./engine.js"
+import {mountDeckFace} from "./deck_face.js"
 import {mountOutputs} from "./outputs.js"
 import {mountCrossfader} from "./crossfader.js"
-import {paintDeckStatus, paintLoopRegion, paintPitchWait, paintTempoTarget, syncFeedback} from "./deck_status.js"
 import {paintTransitionEcho} from "./effect_feedback.js"
 import {mountKnobs} from "./knobs.js"
 import {mountScratchPanel} from "./scratch_panel.js"
 import {mountTrip} from "./trip_screen.js"
 import {cueChorus} from "./chorus_entry.js"
-import {HOT_CUE_PADS, hotCues} from "./hot_cues.js"
-import {loopLength, mountLoopControls} from "./loop_controls.js"
+import {loopLength} from "./loop_controls.js"
 import {mountPadModes} from "./pad_modes.js"
 import {mountRehearsal} from "./rehearsal_panel.js"
 import {mountController} from "./controller.js"
@@ -17,7 +16,6 @@ import {mountQueueEdit} from "./queue_edit.js"
 import {mountBoothKeyboard} from "./booth_keyboard.js"
 import {markPlanned, mountHandoff} from "./booth_tools.js"
 import {lyricStepDeck, needleMs, stepLine} from "./lyric_step.js"
-import {wireJogDrag} from "./jog_drag.js"
 import {mountPassageScore} from "./passage_score_view.js"
 import {scorePassage} from "./passage_score.js"
 import {boothCountdown} from "./passage_clock.js"
@@ -29,9 +27,7 @@ import {mountRecordMap} from "./record_map.js"
 import {loadPeaks, mountDeckWave} from "./waveform.js"
 import {mountProfileDraw} from "./fx_profile_panel.js"
 import {gridPhase, mountFxBooth} from "./fx_booth.js"
-import {lineSpans} from "./lyrics_lane.js"
-import {fmt, paintText} from "./paint.js"
-import {foldLyrics, followLyricRow, markLyricsToggle} from "./lyrics_motion.js"
+import {fmt} from "./paint.js"
 
 const ACCENTS = {a: "#8b7bf0", b: "#2d9cff"}
 const WAVE_WINDOW_S = 16
@@ -55,13 +51,9 @@ export const DjConsole = {
     this.setId = this.el.dataset.setId || null
     this.tracks = {a: null, b: null}
     this.waves = {a: null, b: null}
-    this.jogDrags = []
-    this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
     this.paintCrossfader = mountCrossfader(
       byId("dj-mixer"), pos => this.engine.setCrossfader(pos)
     )
-    this.mediaReadouts = {a: byId("dj-media-status-a"), b: byId("dj-media-status-b")}
-    this.pitchWaitLabels = {a: byId("dj-pitch-wait-a"), b: byId("dj-pitch-wait-b")}
     this.hint = null
     this.pendingHint = null
     this.showHistory = mountShowHistory(byId("dj-show-history"), byId("dj-show-history-count"), fmt)
@@ -180,24 +172,19 @@ export const DjConsole = {
           }
         },
         durationChanged: ({deck}) => {
-          if (this.tracks[deck]) this.renderMarkers(deck, this.tracks[deck])
-          paintLoopRegion(byId(`dj-loopregion-${deck}`), this.engine.decks[deck])
+          this.faces[deck].durationChanged(this.tracks[deck])
         },
         loopTooLong: ({deck, beats}) => {
           const length = beats === 1 ? "1 tempo" : `${beats} tempos`
           this.notice(`O loop de ${length} passa do fim da faixa no deck ${deck.toUpperCase()}.`)
         },
         loopState: ({deck, on}) => {
-          this.loopControls?.[deck]?.sync()
-          const player = this.engine.decks[deck]
-          paintLoopRegion(byId(`dj-loopregion-${deck}`), player)
-          if (on) this.log(`loop ${loopLength(player.loop).label} no deck ${deck.toUpperCase()}`)
+          this.faces?.[deck].loopChanged()
+          if (on) this.log(`loop ${loopLength(this.engine.decks[deck].loop).label} no deck ${deck.toUpperCase()}`)
         },
         punchApplied: ({level}) => this.knobs.show("dj-punch", Math.round(level * 100)),
         mixApplied: ({deck, mix}) => {
-          byId(`dj-level-${deck}`).value = Math.round(mix.level * 100)
-          byId(`dj-vinil-${deck}`).dataset.on = String(mix.vinyl)
-          byId(`dj-pitch-${deck}`).value = (mix.rate - 0.8) * 250
+          this.faces[deck].showMix(mix)
           for (const [key, value] of [["filter", mix.filter], ["tom", mix.tone], ["echofx", mix.echo ?? 0]]) {
             this.knobs.show(`dj-${key}-${deck}`, Math.round(value * 100))
           }
@@ -214,12 +201,9 @@ export const DjConsole = {
         fxReset: ({deck}) => {
           // Filtro/Eco/Tom voltam ao centro (0) e redesenham.
           for (const key of ["filter", "echofx", "tom"]) this.knobs.show(`dj-${key}-${deck}`, 0)
-          const vinil = byId(`dj-vinil-${deck}`)
-          if (vinil) vinil.dataset.on = "false"
-          // resetChain devolve o fader do deck para 1 — o slider tem
-          // que acompanhar, senão o próximo play "estoura" sem aviso.
-          const level = byId(`dj-level-${deck}`)
-          if (level) level.value = 100
+          // The chain reset puts the deck fader back at 1: the slider follows, or the next
+          // play would jump in level without warning.
+          this.faces[deck].showMix({level: 1, vinyl: false})
         },
         pflState: ({a, b}) => {
           byId("dj-pfl-a")?.setAttribute("aria-pressed", String(a))
@@ -321,7 +305,7 @@ export const DjConsole = {
         if (track?.id !== track_id) continue
         // A refreshed decision describes the next load, never seek the live platter.
         Object.assign(track, {markers, opening})
-        this.renderMarkers(d, track)
+        this.faces[d].markers(track)
       }
     })
     this.handleEvent("dj_grid", ({recording_id, bpm, beats}) => {
@@ -341,8 +325,8 @@ export const DjConsole = {
         const track = this.tracks[d]
         if (track?.id !== track_id) continue
         Object.assign(track, {lyrics, transcribed})
-        this.renderMarkers(d, track)
-        markLyricsToggle(byId(`dj-lyrics-${d}`))
+        this.faces[d].markers(track)
+        this.faces[d].lyricsArrived()
       }
     })
     this.handleEvent("dj_eject", ({deck}) => {
@@ -354,7 +338,7 @@ export const DjConsole = {
       this.tracks[deck] = null
       this.waves[deck] = null
       if (this.pendingLoad && this.pendingLoad.deck === deck) this.pendingLoad = null
-      this.clearDeckStatics(deck)
+      this.faces[deck].cleared()
       this.pushEvent("deck_ejected", {deck})
       this.log(`deck ${deck.toUpperCase()} ejetado`)
     })
@@ -412,61 +396,11 @@ export const DjConsole = {
       this.waveResize.observe(byId(`dj-strip-${d}`).querySelector("canvas"))
     }
     window.addEventListener("resize", this.sizeWaves)
-    for (const d of ["a", "b"]) {
-      byId(`dj-play-${d}`).addEventListener("click", () => this.engine.playPause(d))
-      byId(`dj-pfl-${d}`).addEventListener("click", () => this.engine.togglePfl(d))
-      this.wireCue(d)
-      byId(`dj-sync-${d}`).addEventListener("click", () => this.applySync(d))
-      byId(`dj-pitch-${d}`).addEventListener("input", (e) =>
-        this.applyPitch(d, Number(e.target.value) / 100)
-      )
-      byId(`dj-level-${d}`).addEventListener("input", (e) =>
-        this.engine.setDeckLevel(d, Number(e.target.value) / 100)
-      )
-      // Lyric lines are server-rendered inside the deck face; a click cues a stopped deck.
-      byId(`dj-deck-${d}`).addEventListener("click", (e) => {
-        const toggle = e.target.closest(".booth-deck-lyrics > summary")
-        if (toggle?.parentElement.open) {
-          e.preventDefault()
-          foldLyrics(toggle.parentElement)
-        }
-        const line = e.target.closest("[data-lyric-ms]")
-        if (!line) return
-        if (this.engine.decks[d].audible()) {
-          this.notice(`Deck ${d.toUpperCase()} no ar: a letra só posiciona um deck parado.`)
-          return
-        }
-        this.engine.cueTo(d, Number(line.dataset.lyricMs))
-      })
-      // Escape folds the open list and hands focus back to its toggle.
-      byId(`dj-deck-${d}`).addEventListener("keydown", (e) => {
-        const list = e.key === "Escape" && e.target.closest?.(".booth-deck-lyrics[open]")
-        if (!list) return
-        e.preventDefault()
-        list.open = false
-        list.querySelector("summary").focus({preventScroll: true})
-      })
-      for (let n = 1; n <= HOT_CUE_PADS; n++) {
-        byId(`dj-pad-${d}-${n}`).addEventListener("click", (e) => {
-          const ms = e.currentTarget.dataset.ms
-          if (ms != null && ms !== "") this.engine.cueTo(d, Number(ms))
-        })
-      }
-      // Marcar: a new cue where the needle stands, saved on the track (and on its pads).
-      byId(`dj-markcue-${d}`).addEventListener("click", () => {
-        const deck = this.engine.decks[d]
-        if (!this.tracks[d] || deck.trackId == null) return
-        const ms = Math.round((this.engine.scratchPosSec(d) ?? deck.platterTime()) * 1000)
-        this.pushEvent("mark_cue", {deck: d, ms})
-      })
-      byId(`dj-vinil-${d}`).addEventListener("click", (e) => {
-        const on = e.currentTarget.dataset.on !== "true"
-        e.currentTarget.dataset.on = on ? "true" : "false"
-        this.engine.setVinylMode(d, on)
-        this.log(on ? `vinil ligado no deck ${d.toUpperCase()}` : `vinil desligado no deck ${d.toUpperCase()}`)
-      })
-      this.jogDrags.push(wireJogDrag(byId(`dj-jog-${d}`), this.engine, d))
-    }
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
+    this.faces = Object.fromEntries(["a", "b"].map(d => [d, mountDeckFace({
+      doc: document, d, engine: this.engine, accent: ACCENTS[d], reducedMotion, track: () => this.tracks[d],
+      markCue: ms => this.pushEvent("mark_cue", {deck: d, ms}), log: msg => this.log(msg), notice: msg => this.notice(msg),
+    })]))
     // Eco voz / Salão / Rádio, the jog ring and Auto: fx_booth.js.
     let padStorage = null
     try {
@@ -481,8 +415,6 @@ export const DjConsole = {
       accents: ACCENTS, log: msg => this.log(msg), notice: msg => this.notice(msg), seeds, profileSet})
     this.pautas = Object.fromEntries(["a", "b"].map(d =>
       [d, mountPauta({root: byId(`dj-pauta-${d}`), d, fx: this.fxBooth})]))
-    this.loopControls = Object.fromEntries(["a", "b"].map(d =>
-      [d, mountLoopControls({doc: document, engine: this.engine, d, notice: msg => this.notice(msg)})]))
     this.padModes = mountPadModes({doc: document, storage: padStorage})
     // Repetir set: ligado salvo se o DJ desligou neste navegador. O servidor
     // decide a próxima faixa, então a escolha guardada vai a ele no mount.
@@ -553,7 +485,7 @@ export const DjConsole = {
     this.sourceWorkspace = mountSourceWorkspace(this.el.closest("#dj-booth"))
     this.controller = mountController({
       doc: document, win: window, engine, knobs: this.knobs, fireButtons: this.fireBtns, workspace: this.sourceWorkspace,
-      desk: {sync: d => this.applySync(d), pitch: (d, v, step) => this.applyPitch(d, v, step), length: s => this.applyLen(s)},
+      desk: {sync: d => this.faces[d].sync(), pitch: (d, v, step) => this.faces[d].pitch(v, step), length: s => this.applyLen(s)},
       push: (event, payload) => this.pushEvent(event, payload), railTab: this.el.dataset.railTab,
       log: msg => this.log(msg), notice: msg => this.notice(msg),
     })
@@ -598,8 +530,11 @@ export const DjConsole = {
         if (masterRms.textContent !== db) masterRms.textContent = db
         nextReading = now + 250
       }
-      this.paintDeck("a")
-      this.paintDeck("b")
+      for (const d of ["a", "b"]) {
+        const ms = this.faces[d].paint()
+        this.fxBooth.paint(d, ms)
+        this.pautas[d].paint(ms)
+      }
       this.paintWaves()
       this.rehearsal.update()
       const handoff = this.handoff.active ? this.engine.snapshot() : null
@@ -645,7 +580,6 @@ export const DjConsole = {
     this.placar?.destroy()
     for (const pauta of Object.values(this.pautas || {})) pauta.destroy()
     this.padModes?.destroy()
-    for (const strip of Object.values(this.loopControls || {})) strip.destroy()
     this.showTimeline.destroy()
     this.programScore.destroy()
     this.roomScore.destroy()
@@ -665,9 +599,8 @@ export const DjConsole = {
     this.el.closest("#dj-booth")?.removeEventListener("click", this.onChorusCue)
     this.trip.destroy()
     clearTimeout(this._toastTimer)
-    // End a scratch drag in flight and drop the pad's global listener so
-    // neither leaks across a LiveView reconnect.
-    for (const release of this.jogDrags) release()
+    // Ends a scratch drag in flight, so it cannot outlive the page.
+    for (const face of Object.values(this.faces)) face.destroy()
     this.scratch.destroy()
     this.knobs.destroy()
     if (window.__djEngine === this.engine) window.__djEngine = null
@@ -803,7 +736,7 @@ export const DjConsole = {
     this.hint = {...hint, deck}
     hint.track.launchMs = Math.round(this.engine.decks[deck].platterTime() * 1000)
     this.tracks[deck] = hint.track
-    this.renderDeckStatics(deck, hint.track)
+    this.faces[deck].loaded(hint.track)
     this.loadWave(deck, hint.track)
     this.pushEvent("hint_armed", {deck, track_id: hint.track.id})
     this.log(`próxima armada no deck ${deck.toUpperCase()}: ${hint.track.title}`)
@@ -831,7 +764,7 @@ export const DjConsole = {
     }
     track.launchMs = at_ms ?? 0
     this.tracks[deck] = track
-    this.renderDeckStatics(deck, track)
+    this.faces[deck].loaded(track)
     this.loadWave(deck, track)
     this.log(`deck ${deck.toUpperCase()} ← ${track.title}`)
     return true
@@ -845,29 +778,6 @@ export const DjConsole = {
       return
     }
     this.applyLoad(pending)
-  },
-
-  clearDeckStatics(d) {
-    byId(`dj-opening-${d}`).hidden = true
-    this.loopControls[d].loaded(false)
-    byId(`dj-markcue-${d}`).disabled = true
-    this.setVinyl(d, null)
-    const marks = byId(`dj-marks-${d}`)
-    if (marks) marks.innerHTML = ""
-    for (let n = 1; n <= HOT_CUE_PADS; n++) {
-      const pad = byId(`dj-pad-${d}-${n}`)
-      const lab = byId(`dj-padlab-${d}-${n}`)
-      if (pad) {
-        pad.disabled = true
-        delete pad.dataset.ms
-        pad.title = `Hot cue ${n}`
-        pad.style.borderColor = ""
-        pad.style.color = ""
-      }
-      if (lab) lab.textContent = "—"
-    }
-    const bpmEl = byId(`dj-jogbpm-${d}`)
-    if (bpmEl) bpmEl.textContent = ""
   },
 
   // Decodifica e guarda o envelope de picos; se o deck trocar de faixa
@@ -933,38 +843,8 @@ export const DjConsole = {
               : "",
       })
       // Holding Cue to audition a line is not going on air: keep the list open.
-      this.followLyrics(d, position, deck.audible() && deck.cueState !== "preview")
+      this.faces[d].followLyrics(position, deck.audible() && deck.cueState !== "preview")
     }
-  },
-
-  // The lyric list is a stopped-deck tool: it marks the line under the needle,
-  // keeps it in view, and folds away when the deck goes on air so it never
-  // covers the countdown. LiveView patches drop aria-current, so read the DOM.
-  followLyrics(d, posS, audible) {
-    const list = byId(`dj-lyrics-${d}`)
-    this.wasAudible ||= {}
-    const started = audible && !this.wasAudible[d]
-    this.wasAudible[d] = audible
-    if (!list) return
-    if (started && list.open) {
-      if (list.contains(document.activeElement)) list.querySelector("summary").focus({preventScroll: true})
-      foldLyrics(list)
-      markLyricsToggle(list)
-      this.log(`Deck ${d.toUpperCase()} no ar: letra recolhida.`)
-    }
-    if (!list.open) return
-    const ms = posS * 1000
-    let current = null
-    for (const line of list.querySelectorAll("[data-lyric-ms]")) {
-      if (Number(line.dataset.lyricMs) > ms) break
-      current = line
-    }
-    const marked = list.querySelector("[aria-current]")
-    if (marked === current) return
-    marked?.removeAttribute("aria-current")
-    if (!current) return
-    current.setAttribute("aria-current", "true")
-    followLyricRow(current, marked)
   },
 
   // Keyboard E / S / R (booth_keyboard.js): one-click effects, Shift for the other deck.
@@ -977,243 +857,9 @@ export const DjConsole = {
     if (this.fxBooth) this.pautas?.[this.fxBooth.keyDeck(other)].skipNext()
   },
 
-  // The spinning vinyl label: album art if present, else initials on the
-  // track's stable gradient (matching every other cover in the app).
-  setVinyl(d, track) {
-    const face = byId(`dj-vinyl-face-${d}`)
-    const img = byId(`dj-vinyl-img-${d}`)
-    if (!face || !img) return
-    if (!track) {
-      face.textContent = ""
-      face.style.background = "linear-gradient(135deg,#1a1c24,#0e0f15)"
-      img.removeAttribute("src")
-      img.style.display = "none"
-      return
-    }
-    face.textContent = track.initials || "♪"
-    if (track.art_a && track.art_b) {
-      face.style.background = `linear-gradient(135deg,${track.art_a},${track.art_b})`
-    }
-    if (track.cover) {
-      img.onerror = () => (img.style.display = "none") // fall back to initials
-      img.src = track.cover
-      img.style.display = "block"
-    } else {
-      img.removeAttribute("src")
-      img.style.display = "none"
-    }
-  },
-
-  renderDeckStatics(d, track) {
-    this.loopControls[d].loaded(true)
-    byId(`dj-markcue-${d}`).disabled = false
-    this.setVinyl(d, track)
-    this.renderMarkers(d, track)
-    const bpmEl = byId(`dj-jogbpm-${d}`)
-    if (bpmEl) bpmEl.textContent = track.bpm ? `${Math.round(track.bpm)}` : ""
-    const pitch = byId(`dj-pitch-${d}`)
-    if (pitch) pitch.value = 50
-    const plab = byId(`dj-pitchlab-${d}`)
-    if (plab) plab.textContent = "0.0%"
-  },
-
-  renderMarkers(d, track) {
-    const link = byId(`dj-opening-${d}`)
-    const point = track.opening
-    // Hide superseded analysis on both waveforms, keeping the actual cues intact.
-    track.visibleMarkers = point
-      ? (track.markers || []).filter(m => m.type !== "intro" || m.source !== "auto" ||
-          (point.confidence === "review" && m.ms === point.suggested_ms))
-      : (track.markers || [])
-    link.hidden = !point
-    if (point) {
-      const planned = track.launchMs !== point.start_ms
-      const seconds = (track.launchMs / 1000).toLocaleString("pt-BR")
-      link.textContent = planned ? `Entrada · ${seconds} s` : point.summary
-      link.title = (planned ? "Ponto desta carga." : point.description) + " Ajustar entrada na ficha."
-      link.href = `/track/${track.recording_id || track.id}#track-markers`
-      link.dataset.review = String(!planned && point.confidence === "review")
-    }
-    const marks = byId(`dj-marks-${d}`)
-    const duration = this.engine.decks[d].el.duration
-    const dur = Number.isFinite(duration) ? duration * 1000 : 0
-    const COLORS = {cue: "#ffb020", intro: "#5ad1a0", outro: "#ff5d6c", vocal: "#a594f5"}
-    if (marks) {
-      marks.innerHTML = ""
-      if (point && dur && track.launchMs > 0 && track.launchMs < dur) {
-        const head = document.createElement("div")
-        head.className = "dj-opening-region"
-        head.style.width = (track.launchMs / dur * 100) + "%"
-        marks.appendChild(head)
-      }
-      track.visibleMarkers.forEach((m) => {
-        if (!dur || m.ms < 0 || m.ms >= dur) return
-        const tick = document.createElement("div")
-        tick.style.cssText =
-          `position:absolute;top:0;bottom:0;left:${(m.ms / dur) * 100}%;` +
-          `width:2px;background:${COLORS[m.type] || COLORS.cue}`
-        if (m.type === "intro" && point?.confidence === "review" && m.ms === point.suggested_ms) {
-          tick.style.background = "none"
-          tick.style.borderLeft = "2px dashed var(--amber)"
-        }
-        marks.appendChild(tick)
-      })
-      // Where the voice is: each sung span as a faint bar under the cue ticks.
-      for (const {fromMs, toMs} of lineSpans(track.lyrics, dur)) {
-        if (!dur || fromMs < 0 || fromMs >= dur) continue
-        const tick = document.createElement("div")
-        tick.style.cssText =
-          `position:absolute;bottom:0;height:3px;left:${(fromMs / dur) * 100}%;` +
-          `width:max(1px, ${((toMs - fromMs) / dur) * 100}%);background:var(--color-ink-faint)`
-        marks.appendChild(tick)
-      }
-    }
-    const pads = hotCues(track.markers, dur)
-    for (let n = 1; n <= HOT_CUE_PADS; n++) {
-      const pad = byId(`dj-pad-${d}-${n}`)
-      const lab = byId(`dj-padlab-${d}-${n}`)
-      if (!pad || !lab) continue
-      const m = pads[n - 1]
-      if (m) {
-        pad.disabled = false
-        pad.dataset.ms = m.ms
-        pad.style.borderColor = "#ffb02055"
-        pad.style.color = "#ffb020"
-        lab.textContent = m.label || fmt(m.ms)
-        pad.title = `Hot cue ${n} · ${lab.textContent}`
-      } else {
-        pad.disabled = true
-        delete pad.dataset.ms
-        pad.title = `Hot cue ${n}`
-        pad.style.borderColor = ""
-        pad.style.color = ""
-        lab.textContent = "—"
-      }
-    }
-  },
-
-  wireCue(deck) {
-    const button = byId(`dj-cue-${deck}`)
-    let down = false
-    const press = () => {
-      if (!down) this.engine.cueButton(deck, true)
-      down = true
-    }
-    const release = () => {
-      if (down) this.engine.cueButton(deck, false)
-      down = false
-    }
-    button.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return
-      // WebKit blurs a keyboard-focused button on mouse down, releasing Cue immediately.
-      if (document.activeElement === button) e.preventDefault()
-      button.setPointerCapture(e.pointerId)
-      press()
-    })
-    button.addEventListener("pointerup", release)
-    button.addEventListener("pointercancel", release)
-    button.addEventListener("lostpointercapture", release)
-    button.addEventListener("keydown", (e) => {
-      if (e.key !== " " && e.key !== "Enter") return
-      e.preventDefault()
-      if (!e.repeat) press()
-    })
-    button.addEventListener("keyup", (e) => {
-      if (e.key !== " " && e.key !== "Enter") return
-      e.preventDefault()
-      release()
-    })
-    button.addEventListener("blur", release)
-    button.addEventListener("click", (e) => {
-      if (e.detail === 0) { press(); release() }
-    })
-  },
-
-  applyPitch(d, v, midiStep = 0) {
-    // v ∈ [0,1] → rate ∈ [0.80, 1.20] = ±20% (bem lento a bem rápido).
-    const rate = 0.8 + v * 0.4
-    this.engine.setRate(d, rate, midiStep * 0.4)
-    const lab = byId(`dj-pitchlab-${d}`)
-    if (lab) lab.textContent = `${((this.engine.decks[d].baseRate - 1) * 100).toFixed(1)}%`
-  },
-
-  applySync(d) {
-    const deck = this.engine.decks[d]
-    const other = this.engine.decks[d === "a" ? "b" : "a"]
-    const matched = this.engine.sync(d)
-    if (!(deck.bpm > 0 && other.bpm > 0)) {
-      this.notice("O SYNC precisa de uma faixa com BPM em cada deck.")
-      return
-    }
-    const message = syncFeedback(deck, other, matched)
-    if (matched) this.log(message)
-    else this.notice(message)
-  },
-
   setMeter(id, level) {
     const el = byId(id)
     if (el) el.style.height = `${Math.min(Math.round(level * 140), 100)}%`
-  },
-
-  paintDeck(d) {
-    const deck = this.engine.decks[d]
-    const track = this.tracks[d]
-    const dur = deck.el.duration
-      ? deck.el.duration * 1000
-      : (track && track.duration_ms) || 0
-    const scratchPosition = this.engine.scratchPosSec(d)
-    paintDeckStatus(this.mediaReadouts[d], deck, scratchPosition)
-    paintPitchWait(this.pitchWaitLabels[d], deck)
-    const posS = scratchPosition ?? deck.platterTime()
-    const pos = posS * 1000
-    const elapsed = byId(`dj-el-${d}`)
-    const rem = byId(`dj-rem-${d}`)
-    paintText(elapsed, fmt(pos))
-    paintText(rem, `−${fmt(Math.max(dur - pos, 0))}`)
-    // BPM efetivo AO VIVO (muda com pitch/sync/bend) + o alvo do outro
-    // deck, para casar tempos na mão vendo os dois números.
-    const bpmEl = byId(`dj-jogbpm-${d}`)
-    if (bpmEl && track && track.bpm) {
-      paintText(bpmEl, (track.bpm * deck.playbackRate).toFixed(1))
-    }
-    const target = byId(`dj-target-${d}`)
-    if (target) paintTempoTarget(target, deck, this.engine.decks[d === "a" ? "b" : "a"])
-    this.fxBooth?.paint(d, pos)
-    this.loopControls?.[d].paint(pos)
-    this.pautas?.[d].paint(pos)
-    const ring = byId(`dj-jogring-${d}`)
-    if (ring) {
-      const deg = dur ? (pos / dur) * 360 : 0
-      ring.style.background =
-        `conic-gradient(${ACCENTS[d]} ${deg}deg, rgba(255,255,255,.06) 0deg)`
-    }
-    // The vinyl label spins with the audio: the media position when
-    // playing, the scratch read-head when scratching (so the disquinho
-    // turns back and forth WITH the scratch, as one thing). ~1.8 s/rev.
-    const vinyl = byId(`dj-vinyl-${d}`)
-    if (vinyl && !this.reducedMotion.matches) {
-      const deg = ((posS / 1.8) * 360) % 360
-      vinyl.style.transform = `translate(-50%,-50%) rotate(${deg}deg)`
-    }
-    const cue = byId(`dj-cue-${d}`)
-    const held = String(!!deck.cueState)
-    if (cue.ariaPressed !== held) cue.ariaPressed = held
-    // Play latches a Cue preview. Pause only becomes available after that handoff.
-    const play = byId(`dj-play-${d}`)
-    const playing = deck.audible() && deck.cueState !== "preview"
-    if (play.ariaPressed !== String(playing)) {
-      play.ariaPressed = String(playing)
-      const icon = byId(`dj-playicon-${d}`)
-      icon.classList.toggle("hero-play-solid", !playing)
-      icon.classList.toggle("hero-pause-solid", playing)
-    }
-    // O pitch na tela segue o baseRate real — SYNC (botão, MIDI ou o
-    // auto-sync do xfade/grave) nunca mais deixa o fader mentindo.
-    const pitchLab = byId(`dj-pitchlab-${d}`)
-    paintText(pitchLab, `${((deck.baseRate - 1) * 100).toFixed(1)}%`)
-    const pitchEl = byId(`dj-pitch-${d}`)
-    const position = ((deck.baseRate - 0.8) / 0.4) * 100
-    if (pitchEl && Math.abs(pitchEl.valueAsNumber - position) > 0.125) pitchEl.value = position
   },
 
   // UI mirror of the manual-fire palette: which direction a click would
