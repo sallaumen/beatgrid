@@ -448,6 +448,33 @@ defmodule Beatgrid.ReviewTest do
       assert NameSync.get(saved.id).error == nil
     end
 
+    test "a name the DJ typed while the AI was reading stays" do
+      {track, suggestion} = pending_rename([])
+      sent = %{suggestion | track: Tracks.get_with_song(track.id)}
+
+      expect(Beatgrid.AI.Mock, :complete, fn _, _, _ ->
+        {:ok, _} = Review.edit(NameSync.get(suggestion.id), "Escolha do DJ.mp3")
+
+        {:ok,
+         %{
+           "resolutions" => [
+             %{
+               "index" => 1,
+               "same_recording" => false,
+               "artist" => "IA",
+               "title" => "Outra",
+               "confidence" => 0.9,
+               "rationale" => "outra gravação"
+             }
+           ]
+         }}
+      end)
+
+      assert 0 = Review.reevaluate_chunk([sent])
+      saved = NameSync.get(suggestion.id)
+      assert {saved.to_filename, saved.status} == {"Escolha do DJ.mp3", :approved}
+    end
+
     test "reevaluate_chunk re-evaluates a rejected suggestion and resets it to pending" do
       {track, sug} =
         pending_rename(track: [genre_folder: "forro_roots"], sug: %{status: :rejected})

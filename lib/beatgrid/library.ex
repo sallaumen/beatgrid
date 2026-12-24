@@ -416,6 +416,7 @@ defmodule Beatgrid.Library do
 
   defp publish_manual_move(track, folder_key, dir, batch_id) do
     with {:ok, current} <- lock_source(track),
+         :ok <- ensure_in_library(current),
          :ok <- ensure_not_already_there(current, folder_key),
          :ok <- check_source(abs_path(current.rel_path)),
          {:ok, move} <-
@@ -445,6 +446,10 @@ defmodule Beatgrid.Library do
       })
     end
   end
+
+  # A quarantined track leaves through Resgate, which also gives it its status back.
+  defp ensure_in_library(%Track{status: :quarantined}), do: {:error, :quarantined}
+  defp ensure_in_library(_track), do: :ok
 
   defp ensure_not_already_there(%Track{genre_folder: key}, key), do: {:error, :already_there}
   defp ensure_not_already_there(_track, _folder_key), do: :ok
@@ -479,7 +484,9 @@ defmodule Beatgrid.Library do
           {:ok, Track.t()} | {:error, term()}
   def rename_reviewed(track, target) do
     with_source(track, fn current ->
-      with {:ok, rel} <- reviewed_path(current, target), do: move_to_path(current, rel, %{})
+      with :ok <- ensure_in_library(current),
+           {:ok, rel} <- reviewed_path(current, target),
+           do: move_to_path(current, rel, %{})
     end)
   end
 
@@ -519,6 +526,28 @@ defmodule Beatgrid.Library do
   def quarantine(%Track{status: :quarantined}), do: {:error, :already_quarantined}
 
   def quarantine(track), do: with_source(track, &quarantine_locked(&1, nil))
+
+  @doc "Quarantines a track the DJ chose and records its folder, so Resgate can send it back."
+  @spec quarantine_by_hand(Track.t(), Ecto.UUID.t()) :: {:ok, Track.t()} | {:error, term()}
+  def quarantine_by_hand(%Track{status: :quarantined}, _batch), do: {:error, :already_quarantined}
+
+  def quarantine_by_hand(track, batch_id) do
+    with_source(track, fn %{rel_path: from} = current ->
+      # Moving the file comes last: nothing after it may roll the catalogue back.
+      to = ensure_unique(Path.join("_Quarantine", current.filename))
+
+      operation = %{
+        track_id: current.id,
+        kind: :quarantine,
+        from: from,
+        to: to,
+        batch_id: batch_id,
+        suggestion_id: nil
+      }
+
+      with {:ok, _} <- Operations.record(operation), do: quarantine_locked(current, nil)
+    end)
+  end
 
   @doc "Keep a confirmed video's replacement on the quarantined row, never in either audio file."
   @spec quarantine_duplicate(Track.t(), Ecto.UUID.t(), Track.t()) ::
@@ -579,7 +608,9 @@ defmodule Beatgrid.Library do
   end
 
   defp do_move(track, dest_rel, extra_attrs) do
-    with_source(track, &move_file(&1, dest_rel, extra_attrs))
+    with_source(track, fn current ->
+      with :ok <- ensure_in_library(current), do: move_file(current, dest_rel, extra_attrs)
+    end)
   end
 
   defp with_source(track, action) do

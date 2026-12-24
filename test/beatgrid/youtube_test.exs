@@ -816,4 +816,18 @@ defmodule Beatgrid.YouTubeTest do
     assert YouTube.rare_unfiled_count() == 1
     assert YouTube.rare_unfiled_ids() == [rare.id]
   end
+
+  test "the AI fills missing credits and never replaces what the DJ typed" do
+    typed =
+      insert(:track, tag_artist: nil, tag_title: "Versão do baile", manual_fields: ["title"])
+
+    credits = %{artist: "IA", title: "Título da IA"}
+    assert {:ok, filled} = Tracks.fill_credits(typed.id, credits)
+    assert {filled.tag_artist, filled.tag_title} == {"IA", "Versão do baile"}
+
+    # The DJ filled the artist while the AI was answering.
+    named = insert(:track, tag_artist: "Mestre Zinho", tag_title: "Xote")
+    assert {:error, :already_credited} = Tracks.fill_credits(named.id, credits)
+    assert Tracks.get(named.id).tag_artist == "Mestre Zinho"
+  end
 end
