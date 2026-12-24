@@ -9,16 +9,12 @@ defmodule Beatgrid.Workers.ReResolveWorker do
 
   Triggered only by an explicit user click — never auto-enqueued.
   """
-  # Unique per suggestion while in flight — a double-click must not spend
-  # Soundcharts quota twice for the same suggestion.
+  # Unique per suggestion while in flight — a second click must not spend Soundcharts
+  # quota twice for the same suggestion, however long the job snoozes or waits out a set.
   use Oban.Worker,
     queue: :soundcharts,
     max_attempts: 3,
-    unique: [
-      period: 3600,
-      keys: [:suggestion_id],
-      states: [:available, :scheduled, :executing, :retryable, :suspended]
-    ]
+    unique: [period: :infinity, keys: [:suggestion_id], states: :incomplete]
 
   alias Beatgrid.Library.NameSync
   alias Beatgrid.Review

@@ -418,6 +418,47 @@ defmodule Beatgrid.YouTubeTest do
     refute replacement.id == requested.id
   end
 
+  test "confirming one song again runs its waiting download now, limited or not" do
+    rows =
+      for id <- ~w(abcdefghij1 abcdefghij2) do
+        %{
+          id: id,
+          url: "https://www.youtube.com/watch?v=#{id}",
+          title: id,
+          playlist_url: nil,
+          playlist_index: nil,
+          playlist_title: nil
+        }
+      end
+
+    ids = Enum.map(rows, & &1.id)
+    assert {:ok, bulk} = YouTube.Preview.confirm(rows, ids, nil)
+    due = DateTime.add(DateTime.utc_now(), 9, :minute)
+
+    for {job, error} <-
+          Enum.zip(Jobs.downloads_in_batch(bulk), [":timeout", "HTTP Error 429"]) do
+      job
+      |> Ecto.Changeset.change(
+        state: "retryable",
+        attempt: 9,
+        scheduled_at: due,
+        errors: [%{"attempt" => 9, "error" => error}]
+      )
+      |> Repo.update!()
+    end
+
+    # Repeating the whole list is not a request for one song: every delay stands.
+    assert {:ok, again} = YouTube.Preview.confirm(rows, ids, nil)
+    assert Enum.map(Jobs.downloads_in_batch(again), & &1.scheduled_at) == [due, due]
+
+    for id <- ids do
+      assert {:ok, single} = YouTube.Preview.confirm(rows, [id], nil)
+      assert [job] = Jobs.downloads_in_batch(single)
+      assert %{state: "available", priority: 0, attempt: 9} = job
+      assert DateTime.diff(job.scheduled_at, DateTime.utc_now()) <= 0
+    end
+  end
+
   test "pending_count counts only downloaded-but-unenriched tracks" do
     insert(:track, status: :present, genre_folder: nil, soundcharts_song_id: nil)
 

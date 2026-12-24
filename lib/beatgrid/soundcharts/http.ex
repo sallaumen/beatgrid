@@ -10,15 +10,19 @@ defmodule Beatgrid.Soundcharts.Http do
 
   alias Beatgrid.Soundcharts.{Accounts, Response}
 
-  @search_path "/api/v2/song/search/"
+  @search_path "/api/v2/song/search/:term"
   @song_path "/api/v2.25/song/"
 
   @impl true
   def search_song(term) do
+    # The term is one path segment. A slash becomes a space because routers that decode
+    # `%2F` before matching would still read it as another route.
+    term = String.replace(term, ~r{[/\s]+}u, " ")
+
     with_account(fn account ->
       account
       |> client()
-      |> Req.get(url: @search_path <> URI.encode(term), params: [offset: 0, limit: 20])
+      |> Req.get(url: @search_path, path_params: [term: term], params: [offset: 0, limit: 20])
       |> handle(account, &parse_search/1)
     end)
   end
@@ -122,7 +126,8 @@ defmodule Beatgrid.Soundcharts.Http do
   @spec attrs_from_object(map()) :: map()
   def attrs_from_object(object) when is_map(object) do
     audio = object["audio"] || %{}
-    main_artist = object |> Map.get("mainArtists", []) |> List.first(%{})
+    main_artist = List.first(object["mainArtists"] || [], %{})
+    label = List.first(object["labels"] || [], %{})
 
     %{
       sc_uuid: object["uuid"],
@@ -130,7 +135,7 @@ defmodule Beatgrid.Soundcharts.Http do
       name: object["name"],
       credit_name: object["creditName"],
       release_date: parse_date(object["releaseDate"]),
-      label: object |> Map.get("labels", []) |> List.first(%{}) |> Map.get("name"),
+      label: label["name"],
       genres: parse_genres(object["genres"], "root"),
       subgenres: parse_genres(object["genres"], "sub"),
       duration_seconds: object["duration"],

@@ -1,7 +1,7 @@
 defmodule Beatgrid.JobsTest do
   use Beatgrid.DataCase, async: false, oban: true
 
-  alias Beatgrid.{Error, Jobs}
+  alias Beatgrid.{Error, Jobs, Mixes}
   alias Beatgrid.Workers.{DedupWorker, DownloadWorker}
 
   defp insert_job(args, state \\ "available") do
@@ -143,6 +143,21 @@ defmodule Beatgrid.JobsTest do
     # the per-job retry stays available
     assert :ok = Jobs.retry(hd(paid).id)
     assert Repo.get!(Oban.Job, hd(paid).id).state == "available"
+  end
+
+  test "a bulk retry never repeats a reanalysis the DJ gave up on, and one by one it can" do
+    mix = insert(:mix, status: :ready, audio_path: "/tmp/_Mixes/set.mp3")
+    insert(:mix_segment, mix: mix, title: "Lamento Sertanejo", name_source: :manual)
+    {:ok, reanalysis} = Mixes.reanalyze_tracks(mix)
+    {:ok, first_run} = Mixes.reanalyze_tracks(insert(:mix, audio_path: "/tmp/_Mixes/new.mp3"))
+    for job <- [reanalysis, first_run], do: :ok = Jobs.cancel(job.id)
+
+    assert Jobs.retry_failed() == 1
+    assert Repo.get!(Oban.Job, first_run.id).state == "available"
+    assert Repo.get!(Oban.Job, reanalysis.id).state == "cancelled"
+
+    assert Jobs.retry_group([reanalysis.id]) == 1
+    assert Repo.get!(Oban.Job, reanalysis.id).state == "available"
   end
 
   test "bulk retry skips Soundcharts imports and keeps ordinary and older imports eligible" do

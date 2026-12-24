@@ -3,6 +3,7 @@ defmodule BeatgridWeb.SetChoices do
   import Phoenix.Component, only: [assign: 3]
   import Phoenix.LiveView, only: [connected?: 1]
   alias Beatgrid.Sets
+  alias BeatgridWeb.UI.Format
 
   def refresh(socket) do
     groups =
@@ -54,7 +55,7 @@ defmodule BeatgridWeb.SetChoices do
 
   defp dated_labels(choices, detail) do
     choices
-    |> Enum.group_by(fn {set, _} -> Calendar.strftime(set.inserted_at, "%d/%m/%Y") end)
+    |> Enum.group_by(fn {set, _} -> Format.local_time(set.inserted_at, "%d/%m/%Y") end)
     |> Enum.flat_map(fn
       {date, [{set, _}]} ->
         [{set.id, "#{detail} · #{date}"}]

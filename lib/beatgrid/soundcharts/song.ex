@@ -60,7 +60,12 @@ defmodule Beatgrid.Soundcharts.Song do
   def changeset(song, attrs) do
     song
     |> cast(attrs, @castable)
+    |> ignore_unreadable()
     |> validate_required([:sc_uuid])
     |> unique_constraint(:sc_uuid)
   end
+
+  # A value of an unexpected type leaves its column as it was. `raw` keeps the whole paid
+  # answer, which refusing the row would throw away.
+  defp ignore_unreadable(changeset), do: %{changeset | errors: [], valid?: true}
 end

@@ -115,6 +115,30 @@ defmodule BeatgridWeb.ImportsLiveTest do
     assert Beatgrid.Repo.get!(Oban.Job, job.id).state == "discarded"
   end
 
+  test "a waiting download says whether YouTube or yt-dlp is in the way", %{conn: conn} do
+    batch = Ecto.UUID.generate()
+
+    failed = fn title, output ->
+      reason = {:error, Beatgrid.YtDlpError.from_exit(1, output)}
+      error = Exception.message(Oban.PerformError.exception({DownloadWorker, reason}))
+
+      download_job(title, "retryable", batch)
+      |> Ecto.Changeset.change(errors: [%{"attempt" => 1, "error" => error}])
+      |> Beatgrid.Repo.update!()
+    end
+
+    limited =
+      failed.("Limitada", "ERROR: x: This content isn't available, try again later. The current")
+
+    outdated = failed.("Sem formato", "ERROR: x: Requested format is not available.")
+    held = download_job("Segura no lote", "retryable", batch)
+
+    {:ok, view, _} = live(conn, ~p"/importados?lote=#{batch}")
+    assert has_element?(view, "#download-job-#{limited.id}", "por até uma hora")
+    assert has_element?(view, "#download-job-#{outdated.id}", "Atualize o yt-dlp")
+    assert has_element?(view, "#download-job-#{held.id}", "Esperando o limite do YouTube")
+  end
+
   test "batch attention filters follow job changes and reset with a new batch", %{conn: conn} do
     batch = Ecto.UUID.generate()
     next_batch = Ecto.UUID.generate()
@@ -1030,6 +1054,35 @@ defmodule BeatgridWeb.ImportsLiveTest do
     render_click(view, "find_recommendation")
     render_patch(view, ~p"/importados?recomendacao=#{first.id}")
     assert has_element?(view, "#recommendation-review h2", first.song)
+  end
+
+  test "a track whose file is gone arrives with its name and answers no suggestion", %{conn: conn} do
+    track =
+      insert(:track,
+        tag_artist: "Trio Candeeiro",
+        tag_title: "Xote da serra",
+        integrity_status: :missing_file
+      )
+
+    untitled = insert(:track, tag_title: nil, filename: "03 baião.mp3")
+
+    {:ok, view, _} = live(conn, ~p"/importados?faixa=#{track.id}")
+    assert has_element?(view, "#recommendation-review h2", "Xote da serra")
+    assert has_element?(view, "#recommendation-review p", "Trio Candeeiro")
+
+    expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn
+      "ytsearch3:Trio Candeeiro Xote da serra" ->
+        {:ok, [%{id: "aaaaaaaaaaa", title: "Xote da serra (estúdio)"}]}
+    end)
+
+    view |> element("button[phx-click=find_recommendation]") |> render_click()
+    assert render_async(view) =~ "Xote da serra (estúdio)"
+
+    render_patch(view, ~p"/importados?faixa=#{untitled.id}")
+    assert has_element?(view, "#recommendation-review h2", "03 baião.mp3")
+
+    render_patch(view, ~p"/importados?faixa=#{Ecto.UUID.generate()}")
+    refute has_element?(view, "#recommendation-review")
   end
 
   test "changing recommendations cancels the previous version lookup", %{conn: conn} do

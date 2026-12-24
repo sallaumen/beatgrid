@@ -13,7 +13,7 @@ defmodule Beatgrid.Workers.ReviewApplyWorker do
   use Oban.Worker,
     queue: :scan,
     max_attempts: 1,
-    unique: [period: 60, states: [:available, :scheduled, :executing, :retryable, :suspended]]
+    unique: [period: :infinity, states: :incomplete]
 
   alias Beatgrid.Review
 

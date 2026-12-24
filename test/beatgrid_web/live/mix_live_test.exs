@@ -7,7 +7,7 @@ defmodule BeatgridWeb.MixLiveTest do
   alias Beatgrid.Library.Normalize
   alias Beatgrid.Mixes.Segment
   alias Beatgrid.Repo
-  alias Beatgrid.Workers.MixAnalyzeWorker
+  alias Beatgrid.Workers.{MixAnalyzeWorker, MixDownloadWorker}
 
   test "renders the segment timeline with names, BPM, Camelot and the transition map", %{
     conn: conn
@@ -592,6 +592,70 @@ defmodule BeatgridWeb.MixLiveTest do
         worker: Beatgrid.Workers.MixDownloadWorker,
         args: %{mix_id: mix.id, restore_only: true}
       )
+    end
+
+    test "a first download that failed or was cancelled can be asked for again", %{conn: conn} do
+      failed = insert(:mix, status: :failed, error: "Falha no download")
+      {:ok, cancelled} = Beatgrid.Mixes.import_url("https://soundcloud.com/dj/cancelado")
+      {:ok, waiting, _} = live(conn, ~p"/sets-online/#{cancelled.id}")
+      assert has_element?(waiting, "header", "Baixando…")
+      refute has_element?(waiting, "button[phx-click=redownload_audio]")
+      [job] = all_enqueued(worker: MixDownloadWorker)
+      :ok = Beatgrid.Jobs.cancel(job.id)
+
+      for mix <- [failed, cancelled] do
+        {:ok, view, html} = live(conn, ~p"/sets-online/#{mix.id}")
+        refute html =~ "Baixando…"
+        refute html =~ "Áudio apagado (análise"
+        view |> element("button", "Baixar áudio de novo") |> render_click()
+        assert has_element?(view, "header", "Baixando…")
+        refute has_element?(view, "button[phx-click=redownload_audio]")
+      end
+
+      downloads = all_enqueued(worker: MixDownloadWorker)
+
+      assert MapSet.new(downloads, & &1.args["mix_id"]) == MapSet.new([failed.id, cancelled.id])
+      refute Enum.any?(downloads, & &1.args["restore_only"])
+    end
+
+    test "restoring deleted audio can be asked for again after a cancellation", %{conn: conn} do
+      mix = insert(:mix, status: :ready, audio_deleted_at: ~U[2026-06-30 00:00:00Z])
+      insert(:mix_segment, mix: mix, title: "Xote")
+      {:ok, _} = Beatgrid.Mixes.redownload_audio(mix)
+      [job] = all_enqueued(worker: MixDownloadWorker)
+      :ok = Beatgrid.Jobs.cancel(job.id)
+
+      {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}")
+      assert has_element?(view, "header", "Pronto")
+      view |> element("button", "Baixar áudio de novo") |> render_click()
+      assert [%{args: %{"restore_only" => true}}] = all_enqueued(worker: MixDownloadWorker)
+    end
+
+    test "deleting the audio a queued job needs explains why it stays", %{conn: conn} do
+      mix = insert(:mix, status: :ready, audio_path: "/tmp/_Mixes/x.mp3")
+      {:ok, _} = Beatgrid.Mixes.reanalyze_tracks(mix)
+      {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}")
+
+      assert view |> element("button[phx-click=delete_audio]") |> render_click() =~
+               "Áudio mantido"
+
+      assert Beatgrid.Mixes.get_mix(mix.id).audio_path == "/tmp/_Mixes/x.mp3"
+    end
+
+    test "the page says when nothing was replaced, no DJ was found or the tracklist was not read",
+         %{conn: conn} do
+      mix = insert(:mix, status: :ready, audio_path: "/tmp/_Mixes/x.mp3")
+      {:ok, view, html} = live(conn, ~p"/sets-online/#{mix.id}")
+      refute html =~ "descrição não foi lida"
+
+      Beatgrid.Mixes.broadcast(%{mix_id: mix.id, status: :ready, stage: "analysis_kept"})
+      assert render(view) =~ "a análise não substituiu nada"
+      Beatgrid.Mixes.broadcast(%{mix_id: mix.id, stage: "dj_none"})
+      assert render(view) =~ "Nenhum DJ encontrado"
+
+      {:ok, _} = Beatgrid.Mixes.update_mix(mix, %{error: "tracklist_unread"})
+      {:ok, _view, html} = live(conn, ~p"/sets-online/#{mix.id}")
+      assert html =~ "descrição não foi lida"
     end
 
     test "no re-download button while the audio is present", %{conn: conn} do

@@ -5,15 +5,17 @@ defmodule Beatgrid.YtDlpError do
   shared by both adapters (tracks and mixes) — the workers match on `code`,
   never on yt-dlp's prose.
 
-  A 429 often *also* prints "Video unavailable" (the unavailability is the rate
-  limit talking), so rate-limit is checked first. The permanent list is curated
-  from real failures — deliberately specific phrases, so a "temporarily
-  unavailable" still retries instead of being cancelled.
+  A 429 and YouTube's session limit (up to an hour) often *also* print "Video
+  unavailable" (the unavailability is the rate limit talking), so rate-limit is
+  checked first. The permanent list is curated from real failures — deliberately
+  specific phrases, so a "temporarily unavailable" or a missing audio format
+  still retries instead of being cancelled.
   """
 
   alias Beatgrid.Error
 
-  @rate_limit_message "O YouTube limitou os downloads (429). Aguarde a próxima tentativa."
+  # Opens both rate-limit messages; a stored error is recognized by it.
+  @rate_limited "O YouTube limitou os downloads"
 
   # Genuinely permanent yt-dlp refusals — retrying burns every attempt for
   # nothing (76 real jobs did exactly that before "Private video" & friends
@@ -21,7 +23,8 @@ defmodule Beatgrid.YtDlpError do
   @permanent [
     "Video unavailable",
     "This video is unavailable",
-    "not available",
+    "This video is not available",
+    "This track is not available",
     "Private video",
     "no longer available",
     "removed by the uploader",
@@ -37,9 +40,20 @@ defmodule Beatgrid.YtDlpError do
     cond do
       # Only yt-dlp's own HTTP report: a bare "429" also turns up in temp paths and ids.
       http_rate_limit?(out) ->
-        Error.new(:rate_limited, @rate_limit_message, details)
+        Error.new(
+          :rate_limited,
+          @rate_limited <> " (429). Aguarde a próxima tentativa.",
+          details
+        )
 
-      out =~ "not a bot" ->
+      out =~ "This content isn't available, try again later" ->
+        Error.new(
+          :rate_limited,
+          @rate_limited <> " desta conexão por até uma hora. Aguarde a próxima tentativa.",
+          details
+        )
+
+      out =~ "not a bot" or out =~ "captcha challenge" ->
         Error.new(
           :verification_required,
           "O YouTube pediu verificação. Importe um arquivo local ou tente mais tarde.",
@@ -50,6 +64,13 @@ defmodule Beatgrid.YtDlpError do
         Error.new(
           :download_denied,
           "O YouTube recusou o áudio (403). Confira a versão do yt-dlp e tente novamente.",
+          details
+        )
+
+      out =~ "Requested format is not available" ->
+        Error.new(
+          :format_unavailable,
+          "O yt-dlp não encontrou o áudio deste link. Atualize o yt-dlp e tente novamente.",
           details
         )
 
@@ -65,10 +86,10 @@ defmodule Beatgrid.YtDlpError do
     end
   end
 
-  @doc "Whether a stored error contains the classified rate-limit message or yt-dlp's HTTP report."
+  @doc "Whether a stored error contains a classified rate-limit message or yt-dlp's HTTP report."
   @spec persisted_rate_limit?(String.t()) :: boolean()
   def persisted_rate_limit?(message),
-    do: message =~ @rate_limit_message or http_rate_limit?(message)
+    do: message =~ @rate_limited or http_rate_limit?(message)
 
   defp http_rate_limit?(output),
     do: output =~ ~r/HTTP Error 429\b/ or output =~ "Too Many Requests"

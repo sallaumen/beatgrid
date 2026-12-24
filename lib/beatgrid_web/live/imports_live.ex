@@ -62,7 +62,7 @@ defmodule BeatgridWeb.ImportsLive do
     batch = valid_uuid(params["lote"])
 
     online_route =
-      case Map.take(params, ["lote", "recomendacao"]) do
+      case Map.take(params, ["lote", "recomendacao", "faixa"]) do
         query when map_size(query) == 0 -> ~p"/importados"
         query -> ~p"/importados?#{query}"
       end
@@ -76,19 +76,42 @@ defmodule BeatgridWeb.ImportsLive do
        download_filter:
          if(batch == socket.assigns.batch, do: socket.assigns.download_filter, else: "all")
      )
-     |> review_recommendation(valid_uuid(params["recomendacao"]))
+     |> review_recommendation(wanted(params))
      |> load_activity()}
   end
 
-  defp review_recommendation(socket, requested_id) do
-    current = socket.assigns.recommendation
+  # What the DJ came to find: a saved suggestion, or a track whose file is gone.
+  defp wanted(params) do
+    case {valid_uuid(params["recomendacao"]), valid_uuid(params["faixa"])} do
+      {nil, nil} -> nil
+      {nil, track_id} -> {:track, track_id}
+      {id, _track_id} -> {:recommendation, id}
+    end
+  end
 
-    if (current && current.id) == requested_id do
-      socket
-    else
-      socket
-      |> cancel_async(:preview)
-      |> reset_preview(requested_id && Repertoire.get_recommendation(requested_id))
+  defp review_recommendation(socket, wanted) do
+    if subject(socket.assigns.recommendation) == wanted,
+      do: socket,
+      else: socket |> cancel_async(:preview) |> reset_preview(find_wanted(wanted))
+  end
+
+  defp subject(nil), do: nil
+  defp subject(%{track_id: id, id: nil}), do: {:track, id}
+  defp subject(%{id: id}), do: {:recommendation, id}
+
+  defp find_wanted(nil), do: nil
+  defp find_wanted({:recommendation, id}), do: Repertoire.get_recommendation(id)
+
+  # No id: the download answers no saved suggestion.
+  defp find_wanted({:track, id}) do
+    with %{} = track <- Tracks.get(id) do
+      %{
+        id: nil,
+        track_id: id,
+        artist: track.tag_artist,
+        song: track_title(track),
+        youtube_query: nil
+      }
     end
   end
 
@@ -695,30 +718,13 @@ defmodule BeatgridWeb.ImportsLive do
          error: "Não foi possível consultar as faixas. Tente novamente."
        )}
 
-  defp download_issue(%{state: state, errors: errors})
-       when state in ["retryable", "discarded", "cancelled"] do
-    message = get_in(List.last(errors), ["error"]) || ""
+  # Only a batch song held back by YouTube's limit waits to try again without having failed.
+  defp download_issue(%{state: "retryable", errors: []}),
+    do: "Esperando o limite do YouTube nesta conexão passar."
 
-    cond do
-      message =~ "429" ->
-        "O YouTube limitou o acesso nesta conexão (429)."
-
-      message =~ "403" ->
-        "O YouTube recusou o áudio (403). Confira a versão do yt-dlp e tente novamente."
-
-      message =~ "verification_required" ->
-        "O YouTube pediu verificação para este vídeo."
-
-      message =~ "video_unavailable" ->
-        "O vídeo está privado, restrito ou indisponível."
-
-      message != "" ->
-        "Consulte a última tentativa na fila."
-
-      true ->
-        nil
-    end
-  end
+  defp download_issue(%{state: state, errors: [_ | _]} = job)
+       when state in ["retryable", "discarded", "cancelled"],
+       do: Jobs.Failure.cause(job).message || "Consulte a última tentativa na fila."
 
   defp download_issue(_), do: nil
 

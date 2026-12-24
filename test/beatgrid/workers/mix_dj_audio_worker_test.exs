@@ -23,14 +23,16 @@ defmodule Beatgrid.Workers.MixDjAudioWorkerTest do
     assert Enum.all?(parts, &(&1.source == :audio))
   end
 
-  test "no audio candidates keep the prior division" do
+  test "no audio candidates end the detection, keep the prior division and tell the page" do
     mix = insert(:mix, duration_ms: 600_000, audio_path: "/tmp/_Mixes/empty.mp3")
     previous = insert(:dj_part, mix: mix, source: :image, dj_name: "Keep")
     expect(Beatgrid.Audio.SetSegmenterMock, :dj_candidates, fn _path -> {:ok, []} end)
+    Mixes.subscribe()
 
-    assert {:error, %Beatgrid.Error{code: :invalid_dj_parts}} =
+    assert {:cancel, %Beatgrid.Error{code: :no_dj_found}} =
              perform_job(MixDjAudioWorker, %{mix_id: mix.id})
 
+    assert_receive {:mix_progress, %{stage: "dj_none"}}
     assert [retained] = Mixes.get_with_dj_parts(mix.id).dj_parts
     assert retained.id == previous.id
   end

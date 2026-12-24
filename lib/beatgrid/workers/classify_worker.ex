@@ -14,9 +14,9 @@ defmodule Beatgrid.Workers.ClassifyWorker do
     queue: :ai,
     max_attempts: 1,
     unique: [
-      period: 3600,
+      period: :infinity,
       keys: [:folder],
-      states: [:available, :scheduled, :executing, :retryable, :suspended]
+      states: :incomplete
     ]
 
   alias Beatgrid.Library.GenreFolders

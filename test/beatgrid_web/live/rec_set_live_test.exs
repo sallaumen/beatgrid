@@ -665,9 +665,10 @@ defmodule BeatgridWeb.RecSetLiveTest do
 
   test "invalid or unavailable proposed recordings never enter a set", %{conn: conn} do
     missing = track_with("8A", 112.0, integrity_status: :missing_file)
+    unreadable = track_with("8A", 112.0, quality_issues: [:corrupt])
     {:ok, set} = Sets.create("Baile")
 
-    for id <- ["invalid", Ecto.UUID.generate(), missing.id] do
+    for id <- ["invalid", Ecto.UUID.generate(), missing.id, unreadable.id] do
       {:ok, view, _html} = live(conn, ~p"/set/#{set.id}?track_id=#{id}")
       refute has_element?(view, "#set-add-proposed-track")
       assert has_element?(view, "#flash-error", "Faixa indisponível")

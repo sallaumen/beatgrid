@@ -12,21 +12,20 @@ defmodule Beatgrid.Workers.EnrichWorker do
 
   Soundcharts is button-triggered: this worker is only ever *enqueued by a UI
   click*, never auto. Budget exhaustion returns `:ok` (so Oban doesn't retry
-  pointlessly) and carries `budget_exhausted: true` on the final broadcast;
-  transient crashes propagate and Oban retries up to 3×.
+  pointlessly) and carries `budget_exhausted: true` on the final broadcast. A crash
+  on one track is logged and the batch goes on; any other crash propagates and Oban
+  retries up to 3×.
   """
   # `unique` so a double-click (or a Lifeline-rescued retry while one is still in
   # flight) can't stack duplicate jobs: at most one in-flight job per scope+id
   # (the "pending" batch shares scope only; per-track jobs key on the track id).
+  # No time limit: a job can wait out a whole set while the queue is paused.
   require Logger
 
   use Oban.Worker,
     queue: :soundcharts,
     max_attempts: 3,
-    unique: [
-      keys: [:scope, :id],
-      states: [:scheduled, :available, :executing, :retryable, :suspended]
-    ]
+    unique: [period: :infinity, keys: [:scope, :id], states: :incomplete]
 
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Review
@@ -37,9 +36,16 @@ defmodule Beatgrid.Workers.EnrichWorker do
   def enqueue(scope, opts \\ []) do
     %{"scope" => scope, "batch_id" => opts[:batch_id] || Uniq.UUID.uuid7()}
     |> put_id(opts[:id])
-    |> new()
+    |> new(job_opts(scope))
     |> Oban.insert()
   end
+
+  # A running "pending" batch listed its tracks when it started, so a request made during it
+  # needs one more run. A waiting batch has not listed anything yet and covers the request.
+  defp job_opts("pending"),
+    do: [unique: [states: [:available, :scheduled, :retryable, :suspended]]]
+
+  defp job_opts(_scope), do: []
 
   defp put_id(args, nil), do: args
   defp put_id(args, id), do: Map.put(args, "id", id)
@@ -201,7 +207,7 @@ defmodule Beatgrid.Workers.EnrichWorker do
   end
 
   defp resolve_step(track, id, {done, res, _b, acc}, ctx) do
-    case YouTube.resolve_track_enrich(track) do
+    case resolve_track(track) do
       :budget_exhausted ->
         {:halt, {done, res, true, acc}}
 
@@ -213,5 +219,18 @@ defmodule Beatgrid.Workers.EnrichWorker do
 
         {:cont, {done, res, false, [id | acc]}}
     end
+  end
+
+  # One song the app cannot take must not hold back the tracks after it, and a retried
+  # job would pay for its search again.
+  defp resolve_track(track) do
+    YouTube.resolve_track_enrich(track)
+  rescue
+    error ->
+      Logger.error("enrich: track #{track.id} failed: #{Exception.message(error)}",
+        track_id: track.id
+      )
+
+      :no_match
   end
 end

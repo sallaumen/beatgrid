@@ -43,6 +43,8 @@ defmodule BeatgridWeb.MixAudioCacheTest do
     refute first.audio_path == second.audio_path
     assert response(get(conn, ~p"/sets-online/#{first.id}/audio"), 200) == "provider audio"
     assert response(get(conn, ~p"/sets-online/#{second.id}/audio"), 200) == "provider audio"
+    # The first analysis still waits for the file, and a file somebody needs is not deleted.
+    Oban.cancel_all_jobs(Oban.Job)
     assert {:ok, _} = Mixes.purge_audio(first)
     refute File.exists?(first.audio_path)
     assert response(get(conn, ~p"/sets-online/#{second.id}/audio"), 200) == "provider audio"

@@ -201,6 +201,18 @@ defmodule BeatgridWeb.TrackLiveBenchTest do
       assert_enqueued(worker: IntegrityCheckWorker, args: %{track_id: track.id})
     end
 
+    test "a file the scan could not read opens as corrupt, whatever the integrity check says",
+         %{conn: conn} do
+      for integrity <- [:unchecked, :ok] do
+        {view, _} =
+          open(conn, bench(integrity_status: integrity, quality_issues: [:corrupt]))
+
+        assert has_element?(view, "#track-health-file", "Corrompido")
+        refute has_element?(view, "#play-track")
+        refute has_element?(view, "#track-use-in-set")
+      end
+    end
+
     test "pending gain is applied through the batch worker, after a confirmation", %{conn: conn} do
       track = bench(loudness_lufs: -22.0, true_peak_dbtp: -9.0)
       {view, _} = open(conn, track)

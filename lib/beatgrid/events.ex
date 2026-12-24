@@ -170,7 +170,10 @@ defmodule Beatgrid.Events do
   Stage ticks of an online-set pipeline (download/analyze/recognize/DJ
   detection). A `"dj_vision"` tick marks an OCR grid in progress.
   `"dj_vision_done"` means the image-derived DJ parts have been stored and
-  can be read. `"cut_done"` carries the new library track's id and title.
+  can be read. `"dj_none"` means a detection ended without finding a DJ and
+  kept the division. `"analysis_kept"` means an analysis changed nothing
+  because the segments were edited after its request.
+  `"cut_done"` carries the new library track's id and title.
   """
   @type mix_progress :: %{
           :mix_id => Ecto.UUID.t(),
