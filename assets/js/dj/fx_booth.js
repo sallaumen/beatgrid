@@ -37,7 +37,7 @@ const REASONS = {
   "sem-ponto": "não cabe uma frase inteira até o fim da faixa",
   "sem-linha": "nenhuma linha cantada nos próximos 16 tempos",
   transicao: "a transição está com o filtro deste deck",
-  ocupado: "esse efeito já está armado",
+  ocupado: "este trecho já está com outro efeito ou com o loop",
   "sem-textura": "camada tonal indisponível para este trecho ou tempo",
   "sem-harmonia": "não há harmonia estável em um trecho sem voz",
   "sem-margem": "a faixa não tem margem segura para acrescentar harmônicos",

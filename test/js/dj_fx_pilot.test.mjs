@@ -1691,6 +1691,13 @@ test("a queued profile change does not wait on a move that is held past the DJ's
   assert.equal(profileId(w.fx.settings()), "roots")
 })
 
+test("a Repete refused by the DJ's loop is not explained as already armed", t => {
+  const w = world(t, {level: "alta", compose: () => [{...block("repete", 12_000, 14_000), sliceBeats: 2}]})
+  w.decks.a.loop = {on: true, startMs: 0, endMs: 60_000}
+  w.run(11_000)
+  assert.deepEqual(w.said(/pulou Repete/), ["deck A · Auto pulou Repete: este trecho já está com outro efeito ou com o loop · até a virada"])
+})
+
 test("Baixa can arm a separate bus behind a manual filter that ends before the pickup", t => {
   const w = world(t, {lyrics: three()})
   w.run(15_000)
