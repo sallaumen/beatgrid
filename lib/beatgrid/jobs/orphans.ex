@@ -28,8 +28,7 @@ defmodule Beatgrid.Jobs.Orphans do
 
   @impl GenServer
   def init(opts) do
-    {:ok, %{booted_at: Keyword.fetch!(opts, :booted_at), seen: MapSet.new()},
-     {:continue, :sweep}}
+    {:ok, %{booted_at: Keyword.fetch!(opts, :booted_at), seen: MapSet.new()}, {:continue, :sweep}}
   end
 
   @impl GenServer
