@@ -1,0 +1,36 @@
+/* The booth's keys, shown over it by "?" (booth_keys.js). Nothing here takes the pointer. */
+#dj-keys:not([hidden]) { position: fixed; inset: 0; z-index: 45; pointer-events: none; }
+.dj-keycap {
+  display: inline-block;
+  min-width: 1.25rem;
+  padding: 0 .25rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--surface-deep);
+  color: var(--text-primary);
+  font: 600 var(--text-body-sm)/1.25rem var(--font-mono);
+  text-align: center;
+  white-space: nowrap;
+}
+/* Ink on the dark: the one mark that has to beat every lamp of the booth. */
+.dj-keymark {
+  position: absolute;
+  translate: -80% -40%;
+  border-color: transparent;
+  background: var(--text-primary);
+  color: var(--bg-base);
+}
+.dj-keys-bar {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .375rem 1rem;
+  padding: .5rem 1rem;
+  border-top: 1px solid var(--border-strong);
+  background: var(--surface-deep);
+  color: var(--text-secondary);
+  font-size: var(--text-body-sm);
+}
+.dj-keys-bar li { display: flex; align-items: center; gap: .25rem; white-space: nowrap; }

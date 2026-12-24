@@ -2216,6 +2216,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <button
                 type="button"
                 phx-click="toggle_auto"
+                aria-keyshortcuts="A"
                 aria-pressed={to_string(@auto?)}
                 title="Com AUTO ligado, o console dispara as transições na janela marcada."
                 class={[
@@ -2711,6 +2712,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
             </footer>
           </dialog>
 
+          <%!-- As teclas da cabine sobre os controles; booth_keys.js desenha tudo aqui. --%>
+          <div id="dj-keys" phx-update="ignore" role="region" aria-label="Teclas da cabine" hidden>
+          </div>
           <%!-- Resposta visual dos atalhos: pílula temporária sobre o console
           (o hook escreve e esconde sozinho — o servidor nunca toca aqui). --%>
           <div

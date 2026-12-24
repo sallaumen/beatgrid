@@ -2,8 +2,8 @@
 .dj-show-timeline {
   grid-column: 1 / -1;
   display: grid;
-  grid-template: "arm cues clock placar history" minmax(1.25rem, auto) "arm axis axis placar history" .5rem /
-    5.75rem minmax(0, 1fr) auto auto auto;
+  grid-template: "arm cues clock placar history keys" minmax(1.25rem, auto) "arm axis axis placar history keys" .5rem /
+    5.75rem minmax(0, 1fr) auto auto auto auto;
   align-items: center;
   column-gap: .625rem;
   padding-inline-end: .625rem;
@@ -82,6 +82,7 @@
 }
 
 #dj-show-history-toggle { grid-area: history; align-self: stretch; }
+#dj-keys-toggle { grid-area: keys; align-self: stretch; }
 #dj-show-history {
   inset: 0;
   margin: auto;

@@ -245,6 +245,8 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     render_hook(view, "deck_loaded", %{"deck" => "a", "track_id" => open_end.id})
     assert view |> element("#dj-voice-a .font-mono") |> render() =~ ~r/>\s*0:08\s*</
     assert has_element?(view, ".dj-tool-shortcuts", "Letra")
+    # booth_keys.js draws the list and the marks; the page only gives it the place and the switch.
+    assert has_element?(view, "#dj-keys[hidden][phx-update=ignore]")
   end
 
   test "a song found by its title loads from the start even when it also sings the phrase",

@@ -36,6 +36,18 @@ try {
   }
   await page.evaluate(() => document.fonts.ready)
 
+  // "?" puts each key on its control, and the booth still answers them.
+  await page.keyboard.press("Shift+?")
+  const caps = await page.locator("#dj-keys .dj-keymark").allTextContents()
+  for (const cap of ["E", "⇧E", "A", "/", "← →"]) assert.ok(caps.includes(cap), `the ${cap} key shows on the booth: ${caps}`)
+  const fader = () => page.locator("#dj-xfader").inputValue()
+  const rest = await fader()
+  await page.keyboard.press("ArrowRight")
+  await page.waitForFunction(was => document.querySelector("#dj-xfader").value !== was, rest)
+  await page.keyboard.press("ArrowLeft")
+  await page.keyboard.press("Escape")
+  assert.ok(await page.locator("#dj-keys").isHidden(), "Escape puts the keys away")
+
   // At 1920px both crates dock, leaving less room for each deck than on the notebook.
   await page.setViewportSize({width: 1920, height: 1080})
   assert.ok(await page.locator("#dj-lib-query").isVisible())
