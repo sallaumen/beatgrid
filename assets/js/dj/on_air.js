@@ -15,19 +15,20 @@ export function reading(snap, tracks) {
   return {track, title, artist, ms, at: snap[deck].posMs / 1000}
 }
 
-export function announceOnAir() {
+// On a timer and not on the booth's paint loop: that one stops while the booth's window is
+// covered, and the hall still has to know. `read` answers [snapshot, tracks].
+export function announceOnAir(read, everyMs = 500) {
   const channel = globalThis.BroadcastChannel && new BroadcastChannel(NAME)
   let sounding = false
-  return {
-    tell(snap, tracks) {
-      const now = reading(snap, tracks)
-      if (now || sounding) channel?.postMessage(now)
-      sounding = Boolean(now)
-    },
-    close() {
-      if (sounding) channel?.postMessage(null)
-      channel?.close()
-    },
+  const timer = channel && setInterval(() => {
+    const now = reading(...read())
+    if (now || sounding) channel.postMessage(now)
+    sounding = Boolean(now)
+  }, everyMs)
+  return () => {
+    clearInterval(timer)
+    if (sounding) channel.postMessage(null)
+    channel?.close()
   }
 }
 

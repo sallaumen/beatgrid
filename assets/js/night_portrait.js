@@ -270,9 +270,9 @@ function toggle() {
   const first = night.tracks.find(t => !t.gone)
   first ? playFrom(first.i) : toast('Nenhuma gravação daqui toca. Conserte em Recuperação de arquivos.', CORAL)
 }
-// The booth, playing in another window of this browser, tells its needle four times a second.
+// The booth, playing in another window of this browser, tells its needle twice a second.
 let far = null
-const booth = () => far && performance.now() - far.told < 2_000 ? far : null
+const booth = () => far && performance.now() - far.told < 3_000 ? far : null
 const follows = () => toast('A cabine está tocando. Esta tela só acompanha.', MUTED)
 // Where the record on is, in seconds, and whether it moves.
 function needle() {

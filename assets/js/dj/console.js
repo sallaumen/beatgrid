@@ -52,7 +52,6 @@ export const DjConsole = {
   mounted() {
     this.setId = this.el.dataset.setId || null
     this.tracks = {a: null, b: null}
-    this.announcer = announceOnAir()
     this.played = new Set()
     this.waves = {a: null, b: null}
     this.paintCrossfader = mountCrossfader(
@@ -522,6 +521,8 @@ export const DjConsole = {
       },
     })
 
+    this.stopAnnouncing = announceOnAir(() => [this.engine.snapshot(), this.tracks])
+
     // Loop de pintura: SÓ espelha a UI — o áudio nunca depende dele.
     const masterRms = byId("dj-master-rms")
     let nextReading = 0
@@ -537,7 +538,6 @@ export const DjConsole = {
           db = levels.master > 0 ? String(Math.round(20 * Math.log10(levels.master))) : "−∞"
         }
         if (masterRms.textContent !== db) masterRms.textContent = db
-        this.announcer.tell(this.engine.snapshot(), this.tracks)
         nextReading = now + 250
       }
       for (const d of ["a", "b"]) {
@@ -589,7 +589,7 @@ export const DjConsole = {
 
   destroyed() {
     cancelAnimationFrame(this.raf)
-    this.announcer.close()
+    this.stopAnnouncing()
     this.fxBooth?.destroy()
     this.placar?.destroy()
     for (const pauta of Object.values(this.pautas || {})) pauta.destroy()
