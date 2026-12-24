@@ -2356,8 +2356,8 @@ defmodule BeatgridWeb.TrackLive do
   attr :track, :map, required: true
   attr :lines, :list, required: true
 
-  # The whole recording at a glance: markers in their type color and the stretches
-  # with transcribed voice as bars. Positions only; the words stay in the Letra tab.
+  # The whole recording at a glance: its real waveform, markers in their type color and
+  # the stretches with transcribed voice as bars. Positions only; the words stay in the Letra tab.
   defp ruler(assigns) do
     track = assigns.track
     opening = if MusicalOpening.youtube?(track), do: MusicalOpening.info(track)
@@ -2370,8 +2370,15 @@ defmodule BeatgridWeb.TrackLive do
         aria-hidden="true"
         data-duration-ms={@track.duration_ms}
         title="Clique para ouvir a partir deste ponto"
-        class="relative h-9 cursor-pointer overflow-hidden rounded-sm border border-white/8 bg-input"
+        class="relative h-14 cursor-pointer overflow-hidden rounded-sm border border-white/8 bg-input"
       >
+        <canvas
+          id={"track-wave-#{@track.id}"}
+          phx-hook=".TrackWave"
+          phx-update="ignore"
+          data-src={~p"/audio/#{@track.id}/waveform?v=#{DateTime.to_unix(@track.updated_at)}"}
+          class="absolute inset-0 size-full text-ink-faint/60"
+        />
         <span
           :if={@opening && @opening.start_ms > 0}
           id="track-opening-region"
@@ -2412,6 +2419,42 @@ defmodule BeatgridWeb.TrackLive do
         <span>0:00</span>
         <span>{format_ms(@track.duration_ms)}</span>
       </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".TrackWave">
+        // Drawn once from the file. A recording that cannot be read keeps the plain lane.
+        export default {
+          async mounted() {
+            this.life = new AbortController();
+            try {
+              const answer = await fetch(this.el.dataset.src, {signal: this.life.signal});
+              if (!answer.ok) return;
+              this.levels = new Uint8Array(await answer.arrayBuffer());
+            } catch { return; }
+            this.watch = new ResizeObserver(() => this.draw());
+            this.watch.observe(this.el);
+          },
+          draw() {
+            const {clientWidth: w, clientHeight: h} = this.el;
+            if (!w || !h) return;
+            const scale = devicePixelRatio || 1, pen = this.el.getContext("2d");
+            this.el.width = w * scale;
+            this.el.height = h * scale;
+            pen.scale(scale, scale);
+            pen.fillStyle = getComputedStyle(this.el).color;
+            // One bar every 3 px, the loudest slice it covers, against the record's own peak.
+            const bars = Math.floor(w / 3), peak = Math.max(1, ...this.levels);
+            for (let n = 0; n < bars; n++) {
+              const from = Math.floor(n * this.levels.length / bars);
+              const to = Math.max(from + 1, Math.floor((n + 1) * this.levels.length / bars));
+              const tall = Math.max(1, Math.max(...this.levels.subarray(from, to)) / peak * (h - 8));
+              pen.fillRect(n * w / bars, (h - tall) / 2, 2, tall);
+            }
+          },
+          destroyed() {
+            this.life.abort();
+            this.watch?.disconnect();
+          },
+        };
+      </script>
     </div>
     """
   end

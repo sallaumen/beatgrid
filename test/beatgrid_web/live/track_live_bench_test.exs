@@ -120,6 +120,16 @@ defmodule BeatgridWeb.TrackLiveBenchTest do
       assert ruler =~ "left:25.0%;width:5.0%"
       refute ruler =~ @secret
     end
+
+    test "the ruler carries the waveform of the record on screen", %{conn: conn} do
+      track = bench(cue_points: [])
+      {view, _} = open(conn, track)
+
+      assert has_element?(
+               view,
+               ~s(#track-ruler canvas#track-wave-#{track.id}[data-src^="/audio/#{track.id}/waveform"])
+             )
+    end
   end
 
   describe "faixa-3: exit verdict" do
