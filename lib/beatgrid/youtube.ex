@@ -11,8 +11,8 @@ defmodule Beatgrid.YouTube do
   """
   require Logger
 
-  alias Beatgrid.{Library, Review, Soundcharts, Workspace}
   alias Beatgrid.Imports.PlaylistMatches
+  alias Beatgrid.{Library, Review, Soundcharts, Workspace}
   alias Beatgrid.Library.{FileInfo, NameSync, Preparation, Track, Tracks}
   alias Beatgrid.Library.MetadataAI
   alias Beatgrid.Organization.ClassificationAI
@@ -129,21 +129,18 @@ defmodule Beatgrid.YouTube do
     # An interrupted conversion leaves a playable, truncated mp3 under the final
     # name, so nothing from one attempt may reach the library or the next attempt.
     Workspace.within(Workspace.path(inbox), fn dir ->
-      case @adapter.download(url, dir) do
-        {:ok, [%{path: path} = item]} ->
-          case File.stat(path) do
-            {:ok, %{type: :regular, size: size}} when size > 0 -> ingest(item, playlist)
-            {:error, reason} -> {:error, reason}
-            _ -> missing_audio()
-          end
-
-        {:ok, _items} ->
-          missing_audio()
-
-        error ->
-          error
-      end
+      with {:ok, item} <- fetch_audio(url, dir), do: ingest(item, playlist)
     end)
+  end
+
+  defp fetch_audio(url, dir) do
+    with {:ok, [%{path: path} = item]} <- @adapter.download(url, dir),
+         {:ok, %{type: :regular, size: size}} when size > 0 <- File.stat(path) do
+      {:ok, item}
+    else
+      {:ok, _nothing_playable} -> missing_audio()
+      error -> error
+    end
   end
 
   defp missing_audio do
@@ -365,16 +362,19 @@ defmodule Beatgrid.YouTube do
     attrs = ingest_attrs(file, TitleParser.parse(item.title), item, rel)
     attrs = if fresh?, do: Map.merge(attrs, Track.unmeasured()), else: attrs
 
-    published =
-      Library.transact_publication(fn ->
-        # The file can play immediately; preparation continues even during a set.
-        with {:ok, track} <- save_track(attrs, item, playlist),
-             :ok <- Preparation.start(track),
-             :ok <- if(fresh?, do: Library.replace_file(item.path, rel), else: :ok),
-             do: {:ok, track}
-      end)
+    source = if fresh?, do: item.path
 
-    with {:ok, track} <- published, do: Tracks.maybe_mark_gold_candidate(track)
+    with {:ok, track} <-
+           Library.transact_publication(fn -> publish(attrs, item, playlist, source, rel) end),
+         do: Tracks.maybe_mark_gold_candidate(track)
+  end
+
+  # The file can play immediately; preparation continues even during a set.
+  defp publish(attrs, item, playlist, source, rel) do
+    with {:ok, track} <- save_track(attrs, item, playlist),
+         :ok <- Preparation.start(track),
+         :ok <- if(source, do: Library.replace_file(source, rel), else: :ok),
+         do: {:ok, track}
   end
 
   defp save_track(attrs, item, playlist) do
