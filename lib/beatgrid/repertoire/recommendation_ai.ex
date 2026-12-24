@@ -9,6 +9,7 @@ defmodule Beatgrid.Repertoire.RecommendationAI do
 
   alias Beatgrid.AI
   alias Beatgrid.AI.Schema
+  alias Beatgrid.Library
   alias Beatgrid.Library.{GenreFolders, Track}
   alias Beatgrid.Repo
 
@@ -114,9 +115,7 @@ defmodule Beatgrid.Repertoire.RecommendationAI do
   end
 
   defp build_matches_prompt(track, count) do
-    song = track.soundcharts_song
-    bpm = (song && song.tempo_bpm) || track.bpm_detected
-    key = (song && song.camelot) || track.camelot_detected
+    %{bpm: bpm, camelot: key} = Library.effective(track)
 
     """
     You are a Brazilian-music DJ's crate assistant. Suggest #{count} songs that pair well in a SET with this

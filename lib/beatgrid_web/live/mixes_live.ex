@@ -4,6 +4,7 @@ defmodule BeatgridWeb.MixesLive do
 
   import BeatgridWeb.UI
 
+  alias Beatgrid.Library.Normalize
   alias Beatgrid.Mixes
   alias BeatgridWeb.MixPresentation
 
@@ -384,12 +385,12 @@ defmodule BeatgridWeb.MixesLive do
   end
 
   defp search_mixes(mixes, query) do
-    query = query |> String.trim() |> String.downcase()
+    query = Normalize.normalize(query)
 
     Enum.filter(mixes, fn mix ->
       [mix.title, mix.dj, mix.source_url]
       |> Enum.reject(&is_nil/1)
-      |> Enum.any?(&String.contains?(String.downcase(&1), query))
+      |> Enum.any?(&String.contains?(Normalize.normalize(&1), query))
     end)
   end
 
@@ -569,6 +570,5 @@ defmodule BeatgridWeb.MixesLive do
   end
 
   defp format_date(nil), do: "—"
-  defp format_date(%DateTime{} = dt), do: Calendar.strftime(dt, "%d/%m/%Y")
-  defp format_date(%NaiveDateTime{} = dt), do: Calendar.strftime(dt, "%d/%m/%Y")
+  defp format_date(at), do: local_time(at, "%d/%m/%Y")
 end

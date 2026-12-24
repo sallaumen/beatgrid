@@ -100,6 +100,9 @@ defmodule Beatgrid.Library.Tracks do
   @spec bpm_histogram(pos_integer()) :: %{integer() => non_neg_integer()}
   defdelegate bpm_histogram(bucket), to: TrackQuery
 
+  @spec tempo_map(pos_integer()) :: %{{String.t(), integer()} => pos_integer()}
+  defdelegate tempo_map(bucket), to: TrackQuery
+
   @spec list_by(keyword()) :: [Track.t()]
   def list_by(opts \\ []), do: TrackQuery.list_by(opts)
 
@@ -600,6 +603,10 @@ defmodule Beatgrid.Library.Tracks do
   @doc "Present paths not observed when the scanner enumerated the library."
   @spec present_paths_except([String.t()]) :: [String.t()]
   defdelegate present_paths_except(observed), to: TrackQuery
+
+  @doc "Tracks with these exact bytes whose file may have been moved outside the app."
+  @spec movable_copies(String.t()) :: [Track.t()]
+  defdelegate movable_copies(sha), to: TrackQuery
 
   @doc "Marks only confirmed absent paths whose tracks are still present in the catalogue."
   @spec mark_missing([String.t()]) :: non_neg_integer()

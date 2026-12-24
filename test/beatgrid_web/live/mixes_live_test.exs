@@ -372,6 +372,18 @@ defmodule BeatgridWeb.MixesLiveTest do
     assert has_element?(view, "input[name=url][value='https://vimeo.com/1']")
   end
 
+  test "the search ignores accents and still finds a pasted link", %{conn: conn} do
+    forro = insert(:mix, title: "Forró do Sítio", source_url: "https://youtu.be/aB3-xYz_9")
+    other = insert(:mix, title: "Samba na Lapa", source_url: "https://youtu.be/zzz")
+    {:ok, view, _html} = live(conn, ~p"/sets-online")
+
+    for query <- ["forro do sitio", "FORRÓ", "youtu.be/aB3-xYz"] do
+      view |> form("#mix-search", query: query) |> render_change()
+      assert has_element?(view, "#recorded-mix-#{forro.id}"), query
+      refute has_element?(view, "#recorded-mix-#{other.id}"), query
+    end
+  end
+
   test "searches recordings by title or DJ and can clear the search", %{conn: conn} do
     insert(:mix, title: "Baile de domingo", dj: "DJ Raízes", status: :ready)
     insert(:mix, title: "Outra gravação", dj: "DJ X", status: :ready)

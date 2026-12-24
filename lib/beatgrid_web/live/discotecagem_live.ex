@@ -675,6 +675,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       |> update(:place, &%{&1 | loop: Map.get(params, "loop", &1.loop) != false})
       |> assign(
         auto?: params["auto"] == true,
+        played: params["played"] |> List.wrap() |> Enum.filter(&is_binary/1) |> MapSet.new(),
         room_available?:
           Map.get(params, "room_available", socket.assigns.room_available?) != false
       )
@@ -1336,6 +1337,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
     end
   end
 
+  # A deck keeps the file it was given, even if gain writes another one while it plays.
+  defp audio_version(track) do
+    case File.stat(Path.join(Library.library_root(), track.rel_path)) do
+      {:ok, %{size: size}} -> %{size: size}
+      _missing -> %{}
+    end
+  end
+
   defp track_payload(track) do
     transcript = transcript_payload(track.id)
     {art_a, art_b} = cover_gradient(track.tag_artist)
@@ -1343,7 +1352,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     %{
       id: playback_id(track),
       recording_id: track.id,
-      src: ~p"/audio/#{track.id}",
+      src: ~p"/audio/#{track.id}?#{audio_version(track)}",
       title: track.tag_title || track.filename,
       artist: track.tag_artist,
       rel_path: track.rel_path,

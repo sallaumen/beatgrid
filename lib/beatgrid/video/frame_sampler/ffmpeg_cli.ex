@@ -145,7 +145,7 @@ defmodule Beatgrid.Video.FrameSampler.FfmpegCli do
       |> Enum.join(" | ")
       |> String.slice(0, 500)
 
-  defp ytdlp, do: Application.get_env(:beatgrid, __MODULE__, [])[:ytdlp] || "yt-dlp"
+  defp ytdlp, do: Application.get_env(:beatgrid, __MODULE__, [])[:ytdlp] || Cli.yt_dlp()
   defp ffmpeg, do: Application.get_env(:beatgrid, __MODULE__, [])[:ffmpeg] || "ffmpeg"
 
   defp timeout,

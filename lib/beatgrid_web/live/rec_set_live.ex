@@ -5,17 +5,18 @@ defmodule BeatgridWeb.RecSetLive do
 
   import BeatgridWeb.UI
 
+  alias Beatgrid.Analysis
   alias Beatgrid.Imports.PlaylistSets
   alias Beatgrid.Library.{GenreFolders, Health, MusicalOpening, Tracks}
   alias Beatgrid.Loudness
   alias Beatgrid.Lyrics
+  alias Beatgrid.Markers
   alias Beatgrid.Mixing
   alias Beatgrid.Mixing.StyleAffinity
   alias Beatgrid.Playback
   alias Beatgrid.Sets
   alias Beatgrid.Sets.VocalPreview
   alias Beatgrid.VocalReview
-  alias Beatgrid.Workers.{AnalyzeWorker, GainApplyWorker, MarkerAnalyzeWorker}
   alias BeatgridWeb.SetChoices
   alias BeatgridWeb.SetEditor
   alias BeatgridWeb.SetPassages
@@ -1244,23 +1245,18 @@ defmodule BeatgridWeb.RecSetLive do
     end
   end
 
-  # Every fix is the ordinary worker on its ordinary queue; the gain writer
-  # backs the file up under _Backups/Gain and the batch is undone in Manutenção.
+  # Each context owns its queue; the gain writer backs the file up under _Backups/Gain
+  # and the batch is undone in Manutenção.
   defp enqueue_fix(:no_lyrics, tracks), do: VocalReview.enqueue_tracks(tracks)
+  defp enqueue_fix(:no_exit, tracks), do: Markers.enqueue_tracks(ids(tracks))
+  defp enqueue_fix(:no_bpm, tracks), do: Analysis.enqueue_tracks(ids(tracks))
 
   defp enqueue_fix(:gain_pending, tracks) do
-    batch_id = Uniq.UUID.uuid7()
-    {:ok, count_queued(tracks, &GainApplyWorker.enqueue(&1.id, batch_id))}
+    {:ok, count, _batch_id} = Loudness.enqueue_apply_for(ids(tracks))
+    {:ok, count}
   end
 
-  defp enqueue_fix(:no_exit, tracks),
-    do: {:ok, count_queued(tracks, &MarkerAnalyzeWorker.enqueue(&1.id))}
-
-  defp enqueue_fix(:no_bpm, tracks),
-    do: {:ok, count_queued(tracks, &AnalyzeWorker.enqueue(&1.id))}
-
-  defp count_queued(tracks, enqueue),
-    do: Enum.count(tracks, &match?({:ok, %Oban.Job{conflict?: false}}, enqueue.(&1)))
+  defp ids(tracks), do: Enum.map(tracks, & &1.id)
 
   defp fix_flash(socket, _problem, {:error, error}), do: put_flash(socket, :error, error.message)
 

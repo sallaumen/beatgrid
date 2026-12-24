@@ -27,6 +27,18 @@ defmodule BeatgridWeb.UITest do
       assert Format.local_time(DateTime.to_naive(at), "%d/%m/%Y") =~ ~r/\A\d\d\/12\/2026\z/
     end
 
+    test "no screen stamps a date on its own: after 21h, UTC is already tomorrow" do
+      # The session list falls back to UTC, and says so, until its hook writes the browser's time.
+      allowed = ~w(lib/beatgrid_web/ui/format.ex lib/beatgrid_web/live/set_group_live.ex)
+
+      offenders =
+        for path <- Path.wildcard("lib/beatgrid_web/**/*.{ex,heex}") -- allowed,
+            File.read!(path) =~ "Calendar.strftime",
+            do: path
+
+      assert offenders == []
+    end
+
     test "the domain's reason for an unplayable file uses the health chip's wording" do
       assert Preview.unplayable_reason(:corrupt) ==
                String.downcase(BeatgridWeb.UI.health_label(:corrupt))

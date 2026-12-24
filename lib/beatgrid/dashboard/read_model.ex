@@ -78,9 +78,9 @@ defmodule Beatgrid.Dashboard.ReadModel do
       attention: attention(),
       genres: Repertoire.genre_distribution() |> Enum.sort_by(fn {_key, count} -> -count end),
       artists: Repertoire.top_artists(10),
-      bpm: tempo_distribution(),
       decades: Repertoire.decade_distribution() |> Enum.sort()
     }
+    |> Map.merge(tempo())
   end
 
   @doc """
@@ -100,9 +100,14 @@ defmodule Beatgrid.Dashboard.ReadModel do
     }
   end
 
-  @doc "Returns the repertoire's effective tempo distribution in ascending order."
-  @spec tempo_distribution() :: [{integer(), non_neg_integer()}]
-  def tempo_distribution, do: Repertoire.bpm_histogram() |> Enum.sort()
+  @doc "The effective tempo of the repertoire: overall in ascending order, and per folder."
+  @spec tempo() :: %{
+          bpm: [{integer(), non_neg_integer()}],
+          tempo_map: %{{String.t(), integer()} => pos_integer()}
+        }
+  def tempo do
+    %{bpm: Repertoire.bpm_histogram() |> Enum.sort(), tempo_map: Repertoire.tempo_map()}
+  end
 
   @doc "Returns the library maintenance snapshot."
   @spec maintenance_snapshot() :: map()

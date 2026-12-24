@@ -54,6 +54,16 @@ defmodule Beatgrid.Library.TrackQuery do
     )
   end
 
+  @doc "Tracks with these exact bytes, except copies the DJ replaced in Duplicatas."
+  @spec movable_copies(String.t()) :: [Track.t()]
+  def movable_copies(sha) do
+    Repo.all(
+      from t in Track,
+        where: t.content_sha256 == ^sha,
+        where: is_nil(fragment("?->'dedup_replacement'", t.raw_tags))
+    )
+  end
+
   @doc "Count present recordings with at least one automatic cue and the total in the library."
   @spec marker_progress() :: %{mapped: non_neg_integer(), total: non_neg_integer()}
   def marker_progress do
@@ -496,6 +506,27 @@ defmodule Beatgrid.Library.TrackQuery do
         {selected_as(fragment("(floor(? / ?) * ?)::int", t.bpm, ^bucket, ^bucket), :bucket),
          count()},
       group_by: selected_as(:bucket)
+    )
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  @doc "Filed present tracks by genre folder and positive effective BPM bucket."
+  @spec tempo_map(pos_integer()) :: %{{String.t(), integer()} => pos_integer()}
+  def tempo_map(bucket) do
+    tempos =
+      library_base(%{})
+      |> where([t], not is_nil(t.genre_folder))
+      |> select([t], %{folder: t.genre_folder})
+      |> select_merge(^%{bpm: effective_bpm()})
+
+    from(t in subquery(tempos),
+      where: t.bpm > 0,
+      select:
+        {{t.folder,
+          selected_as(fragment("(floor(? / ?) * ?)::int", t.bpm, ^bucket, ^bucket), :bucket)},
+         count()},
+      group_by: [t.folder, selected_as(:bucket)]
     )
     |> Repo.all()
     |> Map.new()
@@ -1016,6 +1047,7 @@ defmodule Beatgrid.Library.TrackQuery do
     |> where(^text_match(term))
     |> order_by([t], asc: t.tag_title, asc: t.tag_artist, asc: t.id)
     |> limit(^limit)
+    |> preload(:soundcharts_song)
     |> Repo.all()
   end
 

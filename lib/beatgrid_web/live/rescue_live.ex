@@ -930,10 +930,16 @@ defmodule BeatgridWeb.RescueLive do
           class="px-3 py-2 text-body-sm text-ink-secondary"
         >
           <%= if @missing? do %>
-            Nenhuma cópia encontrada no disco, na quarentena ou nos backups. Baixe a faixa de novo em Importações.
+            Nenhuma cópia encontrada no disco, na quarentena ou nos backups.
           <% else %>
-            Sem backup de ganho para este arquivo. Baixe a faixa de novo em Importações.
+            Sem backup de ganho para este arquivo.
           <% end %>
+          <.link
+            navigate={~p"/importados?faixa=#{@item.track.id}"}
+            class="booth-feedback ml-1 inline-flex items-center gap-1 font-semibold text-primary-soft hover:underline"
+          >
+            Buscar outra versão <.icon name="hero-arrow-right-mini" class="size-4" />
+          </.link>
         </li>
       </ul>
       <p :if={@item.candidates != []} class="mt-1.5 text-body-sm text-ink-muted">

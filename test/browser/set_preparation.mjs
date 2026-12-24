@@ -221,6 +221,10 @@ async function locatePassage(page) {
   } else {
     assert.equal(await choice.inputValue(), focusedTrack);
   }
+  // A bar of the arc is a pointer shortcut to its track.
+  await page.locator('#set-index-tick-' + trackId).click();
+  assert.equal(await page.locator('#set-passage-strip [data-selected]').getAttribute('data-track'), trackId);
+  assert(await focused(connect), 'A bar of the arc must lead to its passage');
 }
 
 async function chooseTransition(page) {

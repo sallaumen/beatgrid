@@ -26,4 +26,12 @@ export function keepPageWhilePlaying(liveSocket, retryMs = 2000) {
   }
   // Cmd+R, closing the tab or a code reload in the middle of a set: the browser asks first.
   window.addEventListener("beforeunload", event => { if (boothSounding()) event.preventDefault() })
+  // The back gesture swaps the page without unloading it, so the browser does not ask.
+  // LiveView returns to the booth's history entry when the navigation is refused.
+  window.addEventListener("phx:before-navigate", event => {
+    const {pop, href} = event.detail
+    if (!pop || !boothSounding() || new URL(href).pathname === "/discotecagem") return
+    event.preventDefault()
+    window.dispatchEvent(new Event("beatgrid:kept-booth"))
+  })
 }

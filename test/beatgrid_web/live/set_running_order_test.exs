@@ -38,6 +38,18 @@ defmodule BeatgridWeb.SetRunningOrderTest do
     refute has_element?(view, heading.(3), "Intenção")
   end
 
+  test "the arc draws each track's energy without opening anything", %{conn: conn} do
+    {:ok, set} = Sets.create("Arco da noite")
+    quiet = insert(:track, soundcharts_song: build(:soundcharts_song, energy: 0.2))
+    loud = insert(:track, soundcharts_song: build(:soundcharts_song, energy: 0.9))
+    for track <- [quiet, loud], do: Sets.append_quiet(set, track)
+
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+
+    assert has_element?(view, "#set-index-tick-#{quiet.id}[style*='--energy:0.2;']")
+    assert has_element?(view, "#set-index-tick-#{loud.id}[style*='--energy:0.9;'][title*='90%']")
+  end
+
   test "both versions of the running order group incoming passages by their destination trio", %{
     conn: conn
   } do
