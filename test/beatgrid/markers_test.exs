@@ -216,7 +216,10 @@ defmodule Beatgrid.MarkersTest do
       ]
 
       insert(:track, status: :present, rel_path: "markers/mapped.mp3", cue_points: mixed)
-      manual = insert(:track, status: :present, rel_path: "markers/z.mp3", cue_points: [manual(1000)])
+
+      manual =
+        insert(:track, status: :present, rel_path: "markers/z.mp3", cue_points: [manual(1000)])
+
       empty = insert(:track, status: :present, rel_path: "markers/c.mp3", cue_points: [])
       old = insert(:track, status: :present, rel_path: "markers/b.mp3", cue_points: legacy)
       unscanned = insert(:track, status: :present, rel_path: "markers/a.mp3", cue_points: nil)
