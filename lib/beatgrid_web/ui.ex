@@ -363,7 +363,7 @@ defmodule BeatgridWeb.UI do
                 do: "min-h-7 px-1.5 text-caption",
                 else: "min-h-6 min-w-6 px-1 text-[9px] uppercase"
               ),
-              (Marker.type(m) == t && "text-black") || "text-ink-faint hover:text-ink"
+              (Marker.type(m) == t && "text-black") || "text-ink-muted hover:text-ink"
             ]}
             style={
               if(Marker.type(m) == t,
