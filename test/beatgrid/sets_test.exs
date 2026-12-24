@@ -693,8 +693,7 @@ defmodule Beatgrid.SetsTest do
       {:ok, _} = Sets.append(set, old, "pico")
       {:ok, _} = Sets.append(set, c)
 
-      {:ok, _} =
-        Sets.connect(set, old, %{"type" => "echo", "reason" => "medido na gravação antiga"})
+      {:ok, _} = Sets.connect(set, old, %{"type" => "echo"})
 
       Sets.subscribe_set(set.id)
       assert {:ok, _seat} = Sets.replace(set, old, new)
@@ -706,6 +705,22 @@ defmodule Beatgrid.SetsTest do
       assert seat.position == 2
       assert seat.role == "pico"
       assert seat.transition == %{"enabled" => true, "type" => "echo"}
+    end
+
+    test "a suggested pair stays a suggestion for the new recording and keeps its ending" do
+      {:ok, set} = Sets.create("Baile")
+      [a, old, new] = for _ <- 1..3, do: insert(:track, duration_ms: 200_000)
+      {:ok, _} = Sets.append(set, a)
+      {:ok, _} = Sets.append(set, old)
+      {:ok, _} = Sets.connect_all(set)
+      assert %{"finish_at_end" => true} = Sets.entry_after(set.id, a.id).transition
+
+      assert {:ok, _seat} = Sets.replace(set, old, new)
+
+      assert %{"finish_at_end" => true, "from_ms" => 200_000, "reason" => reason} =
+               Sets.entry_after(set.id, a.id).transition
+
+      assert is_binary(reason)
     end
 
     test "a recording already in the set, or a seat that is gone, changes nothing" do

@@ -1012,17 +1012,18 @@ defmodule Beatgrid.Sets do
 
   @doc """
   Hands the seat of `old` to `new`, another recording, at the same position.
-  The seat keeps its section role, the transition type and the DJ's pause and
-  trio choices. The reason and the timings measured on the old recording are
-  dropped, so the booth derives them again from the new one. Both recordings
-  stay in the library. The booth can require the displayed one-based position,
-  counting surviving rows even when stored positions have gaps.
+  The seat keeps its section role, the pause and trio choices, and a transition
+  type the DJ picked. A suggested pair is suggested again for the new recording;
+  timings measured on the old one are dropped, so the booth derives them from the
+  new one. Both recordings stay in the library. The booth can require the
+  displayed one-based position, counting surviving rows even when stored
+  positions have gaps.
   """
   @spec replace(RecSet.t(), Library.Track.t(), Library.Track.t(), pos_integer() | nil) ::
           {:ok, SetTrack.t()} | {:error, Error.t() | Ecto.Changeset.t()}
   def replace(%RecSet{id: id}, old, new, expected_position \\ nil) do
     result =
-      with_locked_set(id, fn _set ->
+      with_locked_set(id, fn set ->
         rows = RecSetQuery.lock_rows(id)
         {before, seats} = Enum.split_while(rows, &(&1.track_id != old.id))
 
@@ -1037,7 +1038,8 @@ defmodule Beatgrid.Sets do
             {:error, Error.new(:already_in_set, "The replacement already has a seat in this set")}
 
           true ->
-            replace_seat(seats, new.id)
+            with {:ok, seat} <- replace_seat(seats, new.id),
+                 do: suggest_again(set, seat, hd(seats).transition)
         end
       end)
 
@@ -1054,6 +1056,20 @@ defmodule Beatgrid.Sets do
       |> Repo.update()
     end
   end
+
+  # Without its reason a suggestion would read as the DJ's own pick, which no
+  # longer waits for the record's real ending.
+  defp suggest_again(set, seat, %{"reason" => reason} = saved) when is_binary(reason) do
+    pairs = set |> entries() |> Enum.chunk_every(2, 1, :discard)
+    pair = Enum.find(pairs, fn [_prev, next] -> next.track.id == seat.track_id end)
+
+    case {keep_decision?(saved), pair} do
+      {false, [prev, next]} -> suggest_pair(set, prev, next)
+      _kept_or_opener -> {:ok, seat}
+    end
+  end
+
+  defp suggest_again(_set, seat, _hand_picked), do: {:ok, seat}
 
   # A legacy exit time lives on the next seat, even when only the outgoing
   # recording changes. Preserve it for a later return to the original pair.
@@ -1715,18 +1731,17 @@ defmodule Beatgrid.Sets do
     pairs = set |> entries() |> Enum.chunk_every(2, 1, :discard)
 
     Enum.each(pairs, fn [prev, next] ->
-      saved = next.transition || %{}
-
-      unless keep_decision?(saved) do
-        suggestion =
-          suggest_transition(prev.track, next.track, next.position)
-          |> Map.merge(Map.take(saved, ["breather", "trio"]))
-
-        {:ok, _} = connect_quiet(set, next.track, suggestion)
-      end
+      unless keep_decision?(next.transition || %{}),
+        do: {:ok, _} = suggest_pair(set, prev, next)
     end)
 
     length(pairs)
+  end
+
+  defp suggest_pair(set, prev, next) do
+    choices = Map.take(next.transition || %{}, ["breather", "trio"])
+    suggestion = suggest_transition(prev.track, next.track, next.position)
+    connect_quiet(set, next.track, Map.merge(suggestion, choices))
   end
 
   # Existing rows distinguish hand-picked effects from suggestions by their absent reason.
