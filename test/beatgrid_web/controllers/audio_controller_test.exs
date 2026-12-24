@@ -2,6 +2,8 @@ defmodule BeatgridWeb.AudioControllerTest do
   # async: false — overrides :library_root and reads files from disk.
   use BeatgridWeb.ConnCase, async: false
 
+  import Phoenix.LiveViewTest
+
   import Beatgrid.Factory
 
   alias Beatgrid.Operations
@@ -80,6 +82,45 @@ defmodule BeatgridWeb.AudioControllerTest do
     assert ranged.status == 206
     assert get_resp_header(ranged, "content-range") == ["bytes 0-7/14"]
     assert ranged.resp_body == "original"
+  end
+
+  @tag :tmp_dir
+  test "a deck keeps reading the file it started with after gain replaces it",
+       %{conn: conn, tmp_dir: root} do
+    backup_rel = "_Backups/Gain/batch/attempt/song.mp3"
+    for dir <- ["MPB", Path.dirname(backup_rel)], do: File.mkdir_p!(Path.join(root, dir))
+    File.write!(Path.join(root, "MPB/song.mp3"), "original-audio")
+    track = insert(:track, rel_path: "MPB/song.mp3", filename: "song.mp3")
+
+    tail = fn size ->
+      conn
+      |> put_req_header("range", "bytes=9-")
+      |> get(~p"/audio/#{track.id}?#{%{size: size}}")
+      |> Map.fetch!(:resp_body)
+    end
+
+    assert tail.(14) == "audio"
+    {:ok, booth, _html} = live(conn, ~p"/discotecagem")
+    render_click(booth, "load_deck", %{"deck" => "a", "track_id" => track.id})
+    src = "/audio/#{track.id}?size=14"
+    assert_push_event(booth, "dj_load", %{track: %{src: ^src}})
+
+    File.rename!(Path.join(root, "MPB/song.mp3"), Path.join(root, backup_rel))
+    File.write!(Path.join(root, "MPB/song.mp3"), "levelled")
+
+    {:ok, _} =
+      Operations.record(%{
+        track_id: track.id,
+        kind: :gain,
+        from: track.rel_path,
+        to: backup_rel,
+        batch_id: Ecto.UUID.generate()
+      })
+
+    assert tail.(14) == "audio"
+    assert get(conn, ~p"/audio/#{track.id}?size=8").resp_body == "levelled"
+    assert get(conn, ~p"/audio/#{track.id}?size=999").resp_body == "levelled"
+    assert get(conn, ~p"/audio/#{track.id}").resp_body == "levelled"
   end
 
   @tag :tmp_dir
