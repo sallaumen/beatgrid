@@ -915,7 +915,8 @@ defmodule Beatgrid.Library.TrackQuery do
   end
 
   @doc """
-  Candidates for the set scorer: present, not in `exclude`, carrying at least one
+  Candidates for the set scorer: present, playable (nothing `Health` calls blocking),
+  not in `exclude`, carrying at least one
   mixing signal (Soundcharts match, manual or detected key/BPM), optionally gated
   by `:min_rating` / `:exclude_styles`, with the song preloaded.
   """
@@ -924,6 +925,7 @@ defmodule Beatgrid.Library.TrackQuery do
     Track
     |> join(:left, [t], s in assoc(t, :soundcharts_song), as: :song)
     |> where([t], t.status == :present)
+    |> where([t], t.integrity_status not in ^@unplayable and :corrupt not in t.quality_issues)
     |> where([t], t.id not in ^exclude)
     |> where(
       [t],

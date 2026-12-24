@@ -2,6 +2,7 @@ defmodule Beatgrid.SetsTest do
   # async: false — export_m3u/1 writes under the (overridden) library root.
   use Beatgrid.DataCase, async: false
 
+  alias Beatgrid.Library.Health
   alias Beatgrid.Sets
 
   setup :isolate_library_root
@@ -401,6 +402,29 @@ defmodule Beatgrid.SetsTest do
       expected = Sets.suggest_transition(a.track, b.track, b.position)
       assert Map.take(b.transition || %{}, Map.keys(expected)) == expected
     end
+  end
+
+  test "nothing the app picks seats a recording the booth refuses" do
+    playable = track_with("8A", 120.0)
+
+    broken = [
+      track_with("8A", 120.0, integrity_status: :missing_file),
+      track_with("8A", 120.0, integrity_status: :corrupt),
+      track_with("8A", 120.0, integrity_status: :ok, quality_issues: [:corrupt])
+    ]
+
+    assert Enum.all?(broken, &Health.blocking_problem/1)
+    {:ok, set} = Sets.create("Baile")
+
+    assert [%{track: %{id: id}}] = Sets.next_candidates(set)
+    assert id == playable.id
+    assert [%{track: %{id: ^id}}] = Sets.suggest_opening(set)
+
+    {:ok, _} = Sets.auto_fill(set, count: 4)
+    assert Enum.map(Sets.tracks(set), & &1.id) == [id]
+
+    {:ok, _} = Sets.plan(set, %{"mode" => "tracks", "track_count" => "4"})
+    assert Enum.map(Sets.tracks(set), & &1.id) == [id]
   end
 
   test "auto_fill greedily extends the set harmonically" do

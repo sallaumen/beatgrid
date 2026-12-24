@@ -135,8 +135,8 @@ defmodule BeatgridWeb.RecSetLive do
 
   defp available_proposal(id) do
     with {:ok, uuid} <- Ecto.UUID.cast(id),
-         %{status: :present, integrity_status: status} = track <- Tracks.get(uuid),
-         true <- status not in [:missing_file, :corrupt] do
+         %{} = track <- Tracks.get(uuid),
+         nil <- Health.blocking_problem(track) do
       track
     else
       _ -> nil
