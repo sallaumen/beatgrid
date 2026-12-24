@@ -100,7 +100,7 @@ defmodule Beatgrid.Library do
       items
       |> Enum.with_index(1)
       |> Enum.reduce(initial, fn {item, done}, acc ->
-        acc = record_import(import_reviewed(item), item, acc)
+        acc = item |> import_isolated() |> record_import(item, acc)
         broadcast_import(%{progress | done: done, imported: acc.imported})
         acc
       end)
@@ -114,6 +114,13 @@ defmodule Beatgrid.Library do
   defp record_import({:error, reason}, item, acc) do
     failure = %{file: Path.basename(item["source_path"]), reason: inspect(reason)}
     %{acc | failed: acc.failed + 1, failures: [failure | acc.failures]}
+  end
+
+  # One file the catalogue refuses must not cost the DJ the files after it.
+  defp import_isolated(item) do
+    import_reviewed(item)
+  rescue
+    error in [Postgrex.Error, Ecto.ConstraintError] -> {:error, Exception.message(error)}
   end
 
   defp import_reviewed(%{"source_path" => src} = item) do
