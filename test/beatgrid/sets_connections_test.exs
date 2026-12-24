@@ -370,6 +370,26 @@ defmodule Beatgrid.SetsConnectionsTest do
       assert Sets.entry_after(set.id, a.id).transition["from_ms"] == 192_000
     end
 
+    test "an exit the DJ marked before the last third is where the record leaves" do
+      a = record(cue_points: [%{"ms" => 120_000, "type" => "outro", "source" => "manual"}])
+      {:ok, set} = Sets.create_filled("Saída marcada", [a, record([])])
+
+      hint = Sets.entry_after(set.id, a.id).transition
+      assert %{"type" => "cut", "from_ms" => 120_000} = hint
+      assert hint["timing_reason"] =~ "O DJ marcou esta saída"
+    end
+
+    test "a mark in the front half cannot chop the ending: the record plays out" do
+      a = record(cue_points: [%{"ms" => 60_000, "type" => "outro", "source" => "manual"}])
+      {:ok, set} = Sets.create_filled("Marca cedo", [a, record([])])
+
+      assert %{"finish_at_end" => true, "from_ms" => 200_000} =
+               Sets.entry_after(set.id, a.id).transition
+    end
+
+    defp record(attrs),
+      do: insert(:track, [status: :present, duration_ms: 200_000, bpm_detected: 120.0] ++ attrs)
+
     test "timing is derived from CURRENT markers, never from the persisted row" do
       {:ok, set} = Sets.create("S")
 
@@ -517,6 +537,75 @@ defmodule Beatgrid.SetsConnectionsTest do
     assert Sets.entry_after(set.id, b.id) == nil
     assert Sets.entry_after(set.id, Ecto.UUID.generate()) == nil
     assert Sets.entry_after(set.id, a.id).transition == nil
+  end
+
+  describe "a suggestion follows the pair, not the track" do
+    setup do
+      marks = [%{"ms" => 500, "type" => "intro"}, %{"ms" => 193_000, "type" => "outro"}]
+      marks = Enum.map(marks, &Map.put(&1, "source", "auto"))
+
+      record = fn bpm ->
+        insert(:track,
+          duration_ms: 200_000,
+          bpm_detected: bpm,
+          camelot_detected: "8A",
+          cue_points: marks
+        )
+      end
+
+      [a, b, fast] = Enum.map([120.0, 121.0, 165.0], record)
+      {:ok, set} = Sets.create_filled("Ordem", [a, b, fast])
+      assert types(set) == [nil, "crossfade", "brake"]
+      %{set: set, a: a, b: b, fast: fast}
+    end
+
+    defp types(set), do: for(e <- Sets.entries(set), do: e.transition && e.transition["type"])
+
+    test "moving a track suggests again every pair the move created", ctx do
+      :ok = Sets.move(ctx.set, ctx.b, :bottom)
+
+      assert ["brake", "lowpass"] = ctx.set |> types() |> tl()
+      assert List.last(Sets.entries(ctx.set)).transition["reason"] =~ "Queda forte"
+
+      :ok = Sets.move(ctx.set, ctx.b, :up)
+      assert ["crossfade", "brake"] = ctx.set |> types() |> tl()
+    end
+
+    test "removing or replacing a track suggests its successor's pair again", ctx do
+      {:ok, _} =
+        Sets.replace(
+          ctx.set,
+          ctx.a,
+          insert(:track, bpm_detected: 90.0, cue_points: ctx.a.cue_points, duration_ms: 200_000)
+        )
+
+      assert ["brake", "brake"] = ctx.set |> types() |> tl()
+
+      same =
+        insert(:track,
+          bpm_detected: 164.0,
+          camelot_detected: "8A",
+          cue_points: ctx.a.cue_points,
+          duration_ms: 200_000
+        )
+
+      {:ok, [_]} = Sets.append_many(ctx.set, [same])
+      {:ok, _} = Sets.connect_all(ctx.set)
+      assert List.last(types(ctx.set)) == "crossfade"
+      :ok = Sets.remove(ctx.set, ctx.fast)
+      assert List.last(types(ctx.set)) == "brake"
+    end
+
+    test "the DJ's own effect, pause and taught exit ride along", ctx do
+      {:ok, _} = Sets.connect(ctx.set, ctx.b, %{"type" => "echo"})
+      {:ok, _} = Sets.learn_fire_point(ctx.set.id, ctx.fast.id, ctx.b.id, 150_000)
+      {:ok, _} = Sets.set_breather(ctx.set, ctx.b, false)
+      :ok = Sets.move(ctx.set, ctx.b, :bottom)
+
+      [_a, fast, b] = Sets.entries(ctx.set)
+      assert %{"type" => "echo", "reason" => nil, "breather" => false} = b.transition
+      assert %{"type" => "brake", "learned_from_ms" => 150_000} = fast.transition
+    end
   end
 
   test "structural mutations broadcast {:set_changed, id} for hint revalidation" do

@@ -118,6 +118,24 @@ test("a breather fired during a Repete opens the outgoing dry at once", async t 
   assert.ok(deck.dry.gain.value > 0.8, `outgoing dry is ${deck.dry.gain.value.toFixed(2)} 50 ms into the breather`)
 })
 
+for (const first of ["fade", "echo"]) {
+  test(`a drop that falls back to a cut opens a record the ${first} was still bringing in`, async t => {
+    const cuts = []
+    const {engine, run} = await onAir(t, 9, {dropUnavailable: () => cuts.push(1)})
+    assert.equal(engine.fireManual(first).ok, true)
+    await Promise.resolve()
+    run(700)
+    assert.ok(engine.decks.b.gain.gain.value < 0.5, "the record is still coming in")
+    assert.equal(engine.fireManual("spinback").ok, true)
+    await Promise.resolve()
+    run(2_000)
+    const live = engine.decks[engine.snapshot().activeDeck]
+    assert.deepEqual(cuts, [1])
+    assert.equal(live.audible(), true)
+    assert.ok(Math.abs(live.gain.gain.value - 1) < 0.01, `deck ${live.id} is on air at level ${live.gain.gain.value.toFixed(2)}`)
+  })
+}
+
 const midway = armed => (armed.startMs + armed.endMs) / 2
 for (const [kind, param, rest, held] of [["tremolo", deck => deck.dry.gain, 1, armed => armed.plan.fromMs + armed.plan.stepMs * 2.5],
   ["radio", deck => deck.lpf.frequency, 20_000, midway]]) {
@@ -191,6 +209,23 @@ test("a jump re-times every armed effect even when one of them takes another's p
   assert.deepEqual([fx.state("subida"), fx.state("horizonte")], ["armed", "off"])
 })
 
+test("a hand on the finished record while the pause runs out does not hold the next one back for good", async t => {
+  const {engine, run, a, track} = await onAir(t)
+  engine.setAuto(true)
+  engine.armHint({track: track("two"), transition: {type: "cut", enabled: true, breather: true, from_ms: 50_000, to_ms: 0, gap_ms: 3_000}})
+  a.currentTime = a.duration
+  a.ended = a.paused = true
+  a.dispatchEvent(new Event("ended"))
+  run(2_000)
+  engine.jogTouch("a", true)
+  for (let i = 0; i < 20; i++) { run(100); await null }
+  assert.equal(engine.snapshot().activeDeck, "a", "nothing starts under the hand")
+  engine.jogTouch("a", false)
+  for (let i = 0; i < 5; i++) { run(100); await null }
+  assert.equal(engine.snapshot().activeDeck, "b")
+  assert.equal(engine.decks.b.audible(), true)
+})
+
 test("PLAY after an interrupted echo-out starts the DJ's echo from rest", async t => {
   const {engine, run} = await onAir(t, 20)
   const deck = engine.decks.a, rest = deck.feedback.gain.value
@@ -204,6 +239,25 @@ test("PLAY after an interrupted echo-out starts the DJ's echo from rest", async 
   assert.ok(Math.abs(deck.feedback.gain.value - rest) < 0.005, `feedback is ${deck.feedback.gain.value}`)
 })
 
+for (const type of ["crossfade", "lowpass", "echo"]) {
+  test(`the record that comes in ending before the ${type} is over leaves the other one on air`, async t => {
+    const {engine, run, b} = await onAir(t)
+    const deck = engine.decks.a
+    assert.equal(engine.fireManual(type).ok, true)
+    await Promise.resolve()
+    run(600)
+    b.currentTime = b.duration
+    b.ended = b.paused = true
+    b.dispatchEvent(new Event("ended"))
+    assert.equal(engine.snapshot().activeDeck, "a")
+    run(20_000)
+    assert.equal(deck.audible(), true, "the other record is still playing")
+    assert.ok(Math.abs(deck.gain.gain.value - 1) < 0.01, `its level is ${deck.gain.gain.value.toFixed(2)}`)
+    assert.ok(Math.abs(deck.dry.gain.value - 1) < 0.01, `its dry is ${deck.dry.gain.value.toFixed(2)}`)
+    assert.ok(deck.lpf.frequency.value > 19_900, `its low-pass is at ${deck.lpf.frequency.value.toFixed(0)} Hz`)
+    assert.equal(engine.snapshot().xfadePos, 0)
+  })
+}
 // A record that comes back quieter at its chorus: Show answers it with the beat_tuck, on the dry.
 async function showOnAir(t, id, chorusMs) {
   const pcm = Float32Array.from({length: 60_000}, (_, i) => i < chorusMs ? .3 : .1)

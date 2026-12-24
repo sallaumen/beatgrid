@@ -84,6 +84,14 @@ defmodule Beatgrid.Library.Tracks do
   @spec search_present(String.t(), pos_integer()) :: [Track.t()]
   defdelegate search_present(term, limit), to: TrackQuery
 
+  @doc "Present tracks matching every word of the term in the artist or title, at most `limit`."
+  @spec find_present(String.t(), pos_integer()) :: [Track.t()]
+  defdelegate find_present(term, limit), to: TrackQuery
+
+  @doc "The present tracks that entered the library last, newest first."
+  @spec latest_present(pos_integer()) :: [Track.t()]
+  defdelegate latest_present(limit), to: TrackQuery
+
   @doc "How many present tracks carry each normalized title."
   @spec present_title_counts([String.t()]) :: %{String.t() => pos_integer()}
   defdelegate present_title_counts(norm_titles), to: TrackQuery

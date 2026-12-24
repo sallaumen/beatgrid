@@ -642,6 +642,7 @@ defmodule BeatgridWeb.UI do
         {render_slot(@inner_block)}
       </main>
       {live_render(@socket, BeatgridWeb.PlayerLive, id: "player", sticky: true)}
+      {live_render(@socket, BeatgridWeb.FindLive, id: "find-view", sticky: true)}
     </div>
     """
   end

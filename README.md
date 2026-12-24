@@ -82,7 +82,8 @@ Na Discotecagem, abra o nome ao lado de **FX Auto** para [comparar perfis de DJ]
 | Sets e palco | Retrato da noite | Em **Retrato**, no set ou no grupo, ver a noite inteira desenhada com a onda de cada gravação, tocar de qualquer ponto e salvar o pôster ou copiar a lista das músicas. |
 | Sets e palco | [Grupos de sets](docs/performance.md#grupos-de-sets) | Use **Escolher grupo** no set para vincular os originais e organizar blocos. Na cabine, **Grupos** abre uma **Nova fila** independente ou permite **Retomar** a última fila salva. Ambas aceitam repetições. |
 | Sets e palco | Sets gravados | Estudar uma gravação longa, identificar trechos e abrir a faixa criada por um recorte. O reconhecimento pago com AudD pede confirmação. |
-| Sets e palco | Discotecagem | Mixar nos dois decks com vinil, scratch, efeitos, transições, fones e MIDI. Na vista **Faixas**, escolha a próxima gravação com o transporte à mão. A tecla `/` abre a busca. |
+| Sets e palco | Discotecagem | Mixar nos dois decks com vinil, scratch, efeitos, transições, fones e MIDI. Na vista **Faixas**, escolha a próxima gravação com o transporte à mão. A tecla `/` abre a busca e `T` começa o set. |
+| Em qualquer tela | Achar | `⌘K` ou `Ctrl+K`: digite parte do nome e use só as setas e `Enter` para ouvir uma música, pô-la num set, abrir um set ou levá-lo para a cabine. |
 | Sistema | Fila de tarefas | Filtrar downloads, importações e análises por tipo e estado, inspecionar erros e repetir uma tentativa. |
 | Sistema | Manutenção | Analisar a biblioteca, medir volume, aplicar ou desfazer ganho em lote, preparar marcadores, enriquecer metadados e gerar backups da curadoria. |
 | Sistema | Ajustes | Alterar preferências de sets, discotecagem, áudio, backup e curadoria. |
@@ -106,6 +107,7 @@ Na Discotecagem, abra o nome ao lado de **FX Auto** para [comparar perfis de DJ]
   cole o link da própria lista. A fila mostra o estado de cada download e permite tentar de novo.
 - **Playlists públicas do Spotify** servem de repertório. A tela lê as faixas da prévia
   pública, indica coincidências de artista e título na biblioteca e busca versões no YouTube.
+  A prévia traz até 100 faixas e a tela avisa quando ela pode estar cortada.
   O DJ escolhe o vídeo antes de baixar. A disponibilidade do áudio depende do YouTube.
 - Toda mudança de disco passa por **propor → revisar → aplicar → desfazer**,
   registrada num log de operações.

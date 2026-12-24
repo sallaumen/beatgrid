@@ -84,4 +84,43 @@ defmodule Beatgrid.SpotifyPlaylistTest do
     assert first == %{artist: "Joaozinho Do Exu", title: "Queijinho do Amor"}
     assert second.title == "Toque Tocador"
   end
+
+  test "says when the preview stops at its ceiling and when an entry carries no title" do
+    full = for n <- 1..100, do: %{title: "Faixa #{n}", subtitle: "Trio"}
+    assert {:ok, %{tracks: tracks, partial?: true, unread: 0}} = fetch_entries(full)
+    assert length(tracks) == 100
+
+    entries = [
+      %{title: "Vem morena", subtitle: "Trio"},
+      %{title: "Gravação do baile", subtitle: nil},
+      %{title: "", subtitle: ""},
+      %{uri: "spotify:track:4uLU6hMCjMI75M1A2tKUQC"}
+    ]
+
+    assert {:ok, %{tracks: tracks, partial?: false, unread: 2}} = fetch_entries(entries)
+
+    assert tracks == [
+             %{artist: "Trio", title: "Vem morena"},
+             %{artist: "", title: "Gravação do baile"}
+           ]
+  end
+
+  test "a preview whose entries changed shape is an error, never an empty playlist" do
+    assert {:error, %Beatgrid.Error{code: :spotify_unavailable}} =
+             fetch_entries([%{name: "Vem morena", artists: ["Trio"]}])
+
+    assert {:ok, %{tracks: []}} = fetch_entries([])
+  end
+
+  defp fetch_entries(entries) do
+    entity = %{title: "Baile", trackList: entries}
+    json = Jason.encode!(%{props: %{pageProps: %{state: %{data: %{entity: entity}}}}})
+
+    Req.Test.stub(
+      Embed,
+      &Req.Test.html(&1, ~s(<script id="__NEXT_DATA__">#{json}</script>))
+    )
+
+    Embed.fetch("2qq0JHZ3xzT6YNlVAWIr73", plug: {Req.Test, Embed})
+  end
 end

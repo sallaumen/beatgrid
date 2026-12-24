@@ -1363,6 +1363,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         fireTransition(deck, decks[hint.deck], transition, "auto", "ended")
       })
     } else if ((other.audible() || platterWillResume(other)) && !other.cueState) {
+      // The record that was coming in ran out first: the one going out keeps the floor,
+      // so its scheduled fade and pause must not run.
+      if (ownsOutgoing(other, state.transitionToken) && !state.rescue.done) {
+        const keepFader = state.faderVersion !== faderVersion
+        restoreOutgoing(other, deck, keepFader ? xfade.pos : sideOf(other.id), false)
+      }
       state.activeDeck = other.id
       state.firedForTrack = null
       emit("deckStarted", {deck: other.id, trackId: other.trackId})
@@ -1540,6 +1546,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const audio = delayed && !wasPlaying ? getDeckAudio(to.trackId) : null
     const fallback = (cue, reason = "dropUnavailable") => {
       if (from.loop.on) clearLoop(from)
+      // The drop would have opened this level on its landing. A cut never does, and an
+      // interrupted transition may have left the record halfway in, or still shut.
+      to.controls.level = 1
+      to.settleParam(to.gain.gain)
+      to.gain.gain.linearRampToValueAtTime(1, ctx.currentTime + 0.2)
       cut(from, to, cue, {...event, type: "cut"})
       emit(reason)
     }
@@ -3059,6 +3070,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function releaseDeck(deck) {
     if (!deckBusy(deck.id)) emit("deckFreed", {deck: deck.id})
     retryReadyHint(deck)
+    // The pause ran out under this hand: the next record was waiting for it to let go.
+    const gap = activeBreatherGap()
+    if (deck.id === state.activeDeck && gap && gap.deadline <= performance.now()) gap.start(true)
   }
 
   function deckBusy(id) {
