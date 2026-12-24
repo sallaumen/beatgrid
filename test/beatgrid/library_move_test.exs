@@ -179,6 +179,23 @@ defmodule Beatgrid.LibraryMoveTest do
     refute File.exists?(Path.join(root, legacy.dir_name))
   end
 
+  @tag :tmp_dir
+  test "a rename that only changes the case or the accents keeps the name asked for", ctx do
+    File.write!(Path.join(ctx.tmp_dir, "forro\u0301.mp3"), "audio")
+    track = insert(:track, rel_path: "forro\u0301.mp3", filename: "forro\u0301.mp3")
+
+    assert {:ok, %{rel_path: "Forró.mp3"} = track} = Library.rename(track, "Forró.mp3")
+    assert {:ok, %{rel_path: "FORRÓ.mp3"} = track} = Library.rename_reviewed(track, "FORRÓ.mp3")
+
+    assert {:ok, %{rel_path: "Trio - Forró.mp3"} = track} =
+             Library.rename_reviewed(track, {"Trio", "Forró", 1})
+
+    assert {:ok, %{rel_path: "TRIO - Forró.mp3"}} =
+             Library.rename_reviewed(track, {"TRIO", "Forró", 1})
+
+    assert "TRIO - Forró.mp3" in File.ls!(ctx.tmp_dir)
+  end
+
   describe "move_many/2" do
     @tag :tmp_dir
     test "moves several tracks under one batch and counts moved/failed", %{tmp_dir: root} do

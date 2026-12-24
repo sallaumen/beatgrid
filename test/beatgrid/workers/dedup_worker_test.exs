@@ -32,6 +32,14 @@ defmodule Beatgrid.Workers.DedupWorkerTest do
     assert_enqueued(worker: DedupWorker)
   end
 
+  test "imports waiting for a set to end share one search, and one made during a search waits" do
+    {:ok, first} = DedupWorker.enqueue()
+    assert {:ok, %{conflict?: true}} = DedupWorker.enqueue()
+
+    first |> Ecto.Changeset.change(state: "executing") |> Repo.update!()
+    assert {:ok, %{conflict?: false}} = DedupWorker.enqueue()
+  end
+
   test "perform/1 broadcasts :running then :done progress" do
     insert(:track, content_sha256: "abc", rel_path: "a.mp3")
     insert(:track, content_sha256: "abc", rel_path: "b.mp3")

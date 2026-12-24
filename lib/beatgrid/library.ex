@@ -504,7 +504,7 @@ defmodule Beatgrid.Library do
   defp reviewed_path(track, name) do
     with {:ok, safe} <- safe_filename(name) do
       requested = replace_filename(track.rel_path, safe)
-      rel = if requested == track.rel_path, do: requested, else: ensure_unique(requested)
+      rel = free_path(requested, track.rel_path)
       with :ok <- Filename.check_path(rel), do: {:ok, rel}
     end
   end
@@ -625,7 +625,7 @@ defmodule Beatgrid.Library do
     do: Tracks.update(track, extra_attrs)
 
   defp move_file(track, dest_rel, extra_attrs),
-    do: move_to_path(track, ensure_unique(dest_rel), extra_attrs)
+    do: move_to_path(track, free_path(dest_rel, track.rel_path), extra_attrs)
 
   defp move_to_path(%Track{rel_path: rel} = track, rel, extra_attrs),
     do: Tracks.update(track, extra_attrs)
@@ -704,6 +704,23 @@ defmodule Beatgrid.Library do
   @spec unique_rel_path(String.t()) :: String.t()
   def unique_rel_path(rel), do: ensure_unique(rel)
 
+  defp free_path(rel, owned), do: if(own_path?(rel, owned), do: rel, else: ensure_unique(rel))
+
+  # macOS sees "xote.mp3" and "Xote.mp3" as one file, so a track's new spelling is not a
+  # collision with itself.
+  defp own_path?(rel, rel), do: true
+  defp own_path?(_rel, nil), do: false
+
+  defp own_path?(rel, owned) do
+    fold(rel) == fold(owned) and file_id(rel) == file_id(owned) and not reserved_path?(rel, nil)
+  end
+
+  defp fold(rel), do: rel |> String.normalize(:nfc) |> String.downcase()
+
+  defp file_id(rel) do
+    with {:ok, stat} <- File.stat(abs_path(rel)), do: {stat.major_device, stat.inode}
+  end
+
   defp ensure_unique(rel, restore_sha \\ nil) do
     if File.exists?(abs_path(rel)) or reserved_path?(rel, restore_sha),
       do: ensure_unique(bump(rel), restore_sha),
@@ -724,7 +741,7 @@ defmodule Beatgrid.Library do
     with {:ok, name} <- Filename.canonical(artist, title, ext, dir, version) do
       rel = if dir == ".", do: name, else: Path.join(dir, name)
 
-      if rel != owned and (File.exists?(abs_path(rel)) or reserved_path?(rel, nil)),
+      if not own_path?(rel, owned) and (File.exists?(abs_path(rel)) or reserved_path?(rel, nil)),
         do: available_credit_path(artist, title, ext, dir, owned, version + 1),
         else: {:ok, rel}
     end
