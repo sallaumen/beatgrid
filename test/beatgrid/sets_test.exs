@@ -35,12 +35,13 @@ defmodule Beatgrid.SetsTest do
     {:ok, _} = Sets.append(set, b)
     Sets.subscribe_set(set.id)
 
-    assert {:ok, 2} = Sets.append_many(set, [c, b, a])
+    assert {:ok, [%{id: first}, %{id: last}]} = Sets.append_many(set, [c, b, a])
+    assert {first, last} == {c.id, a.id}
     assert Enum.map(Sets.tracks(set), & &1.id) == [b.id, c.id, a.id]
     assert_receive {:set_changed, _}
     refute_receive {:set_changed, _}, 20
 
-    assert {:ok, 0} = Sets.append_many(set, [a])
+    assert {:ok, []} = Sets.append_many(set, [a])
     refute_receive {:set_changed, _}, 20
   end
 

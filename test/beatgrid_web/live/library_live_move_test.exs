@@ -373,6 +373,11 @@ defmodule BeatgridWeb.LibraryLiveMoveTest do
     assert has_element?(view, "#library-set-toast a[href='/set/#{set.id}']", "Abrir set")
     refute has_element?(view, "#batch-set")
 
+    view |> element("#library-set-toast button", "Desfazer") |> render_click()
+    assert Enum.map(Beatgrid.Sets.tracks(set), & &1.id) == [b.id]
+    assert has_element?(view, "#library-set-toast", "2 faixas fora de “Sexta”.")
+    refute has_element?(view, "#library-set-toast button", "Desfazer")
+
     pick.([a, c])
     view |> form("#batch-set", %{set: "new"}) |> render_submit()
     {"/set/" <> new_id, _flash} = assert_redirect(view)
