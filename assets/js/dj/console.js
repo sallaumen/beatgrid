@@ -14,6 +14,7 @@ import {mountController} from "./controller.js"
 import {mountSourceWorkspace} from "./source_workspace.js"
 import {mountQueueEdit} from "./queue_edit.js"
 import {mountBoothKeyboard} from "./booth_keyboard.js"
+import {mountBoothKeys} from "./booth_keys.js"
 import {markPlanned, mountHandoff} from "./booth_tools.js"
 import {lyricStepDeck, needleMs, stepLine} from "./lyric_step.js"
 import {mountPassageScore} from "./passage_score_view.js"
@@ -510,6 +511,7 @@ export const DjConsole = {
       this.toast(`Deck ${result.deck.toUpperCase()} posicionado em ${fmt(result.ms)}`)
     }
     this.el.closest("#dj-booth").addEventListener("click", this.onChorusCue)
+    this.keys = mountBoothKeys(document, () => this.fxBooth?.keyDeck() ?? "a")
     this.releaseKeyboard = mountBoothKeyboard(this, byId("dj-rehearse-dialog"))
 
     this.trip = mountTrip({
@@ -605,6 +607,7 @@ export const DjConsole = {
     window.removeEventListener("beatgrid:playing", this.onForeignPlay)
     window.removeEventListener("beatgrid:kept-booth", this.onKeptBooth)
     this.releaseKeyboard()
+    this.keys.destroy()
     this.sourceWorkspace.destroy()
     this.queueEdit.destroy()
     this.el.closest("#dj-booth")?.removeEventListener("click", this.onChorusCue)

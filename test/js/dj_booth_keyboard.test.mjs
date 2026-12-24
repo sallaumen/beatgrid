@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {mountBoothKeyboard} from "../../assets/js/dj/booth_keyboard.js"
+import {keyMarks} from "../../assets/js/dj/booth_keys.js"
 
 function fixture() {
   const doc = new EventTarget()
@@ -13,6 +14,7 @@ function fixture() {
     actCancel: () => calls.push("cancel"), actAuto: () => calls.push("auto"),
     actThrow: (kind, other) => calls.push(`${kind}${other ? "+shift" : ""}`),
     actLyricStep: dir => calls.push(`lyric${dir}`),
+    keys: {toggle: () => calls.push("keys")},
     actSkipFx: other => calls.push(`skip${other ? "+shift" : ""}`),
     engine: {snapshot: () => ({xfadePos: .5}), setCrossfader: pos => calls.push(pos)}
   }
@@ -217,4 +219,22 @@ test("shortcuts still reach the booth when focus rests on the page region around
   doc.activeElement = {tagName: "ASIDE", outside: true, contains: () => false}
   assert.equal(key("T"), false)
   assert.deepEqual(calls, ["fire"])
+})
+
+test("? shows the keys, and a field being typed in keeps the character", () => {
+  const {doc, rehearsal, body, key, calls} = fixture()
+  rehearsal.open = false
+  doc.activeElement = body
+  assert.equal(key("?"), true)
+  doc.activeElement = {tagName: "INPUT", type: "search"}
+  assert.equal(key("?"), false)
+  assert.deepEqual(calls, ["keys"])
+})
+
+test("the plain effect letters sit on the deck on air and Shift on the other one", () => {
+  const marks = Object.fromEntries(keyMarks("b"))
+  assert.equal(marks["#dj-throw-b-eco"], "E")
+  assert.equal(marks["#dj-throw-a-eco"], "⇧E")
+  assert.equal(marks["#dj-pauta-b .booth-pauta-head"], "N")
+  assert.equal(marks["#dj-pauta-a .booth-pauta-head"], "⇧N")
 })

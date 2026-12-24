@@ -44,6 +44,8 @@ export function mountBoothKeyboard(booth, rehearsal) {
     } else if (k === "n") {
       // Not this one: Auto's next effect leaves the roteiro (again, it comes back).
       booth.actSkipFx(e.shiftKey)
+    } else if (k === "?") {
+      booth.keys.toggle()
     } else if (k === "," || k === ".") {
       // The < > pair, unshifted on every layout: previous / next sung line.
       booth.actLyricStep(k === "." ? 1 : -1)
