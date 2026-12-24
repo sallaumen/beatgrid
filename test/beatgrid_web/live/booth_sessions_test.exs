@@ -17,9 +17,9 @@ defmodule BeatgridWeb.BoothSessionsTest do
   import Beatgrid.Factory
   import Phoenix.LiveViewTest, except: [render: 1]
 
-  alias Beatgrid.Library.{Track, Tracks}
   alias Beatgrid.{BoothQueue, GroupSessions, Playback, SetGroups, Sets, SimulatedConsole}
   alias Beatgrid.GroupSessions.Session
+  alias Beatgrid.Library.{Track, Tracks}
 
   @actions 45
 
