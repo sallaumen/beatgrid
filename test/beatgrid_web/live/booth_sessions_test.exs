@@ -128,6 +128,7 @@ defmodule BeatgridWeb.BoothSessionsTest do
       armed ++
       [
         {"pause", &SimulatedConsole.pause/1},
+        {"play the other deck", &SimulatedConsole.take_over/1},
         {"the record ends", &SimulatedConsole.run_out/1},
         {"the record on air breaks", &SimulatedConsole.break(&1, &1.active)},
         {"stop", &SimulatedConsole.report(&1, "stop_all", %{})},
