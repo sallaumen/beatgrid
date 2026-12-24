@@ -999,7 +999,13 @@ defmodule BeatgridWeb.TrackLive do
 
             <div class="min-w-0 flex-1">
               <div class="flex min-w-0 items-start gap-1">
-                <h1 class="min-w-0 break-words text-[24px] font-semibold leading-tight [overflow-wrap:anywhere] sm:text-[28px]">
+                <h1 class={[
+                  "min-w-0 break-words font-semibold leading-tight [overflow-wrap:anywhere]",
+                  if(String.length(title(@track)) > 48,
+                    do: "text-title",
+                    else: "text-[24px] sm:text-[28px]"
+                  )
+                ]}>
                   {title(@track)}
                 </h1>
                 <.edit_trigger field={:title} label="Título" />

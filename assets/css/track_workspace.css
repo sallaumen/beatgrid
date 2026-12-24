@@ -22,6 +22,8 @@
   }
   #track-sections { grid-area: sections; }
   .track-identity { grid-template-columns: auto minmax(0, 1fr); }
+  /* Five answers across 28rem would break the words themselves. */
+  #track-health { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .track-transport {
     grid-column: 1 / -1;
     grid-row: auto;
@@ -29,4 +31,12 @@
     justify-self: start;
     align-items: center;
   }
+}
+
+/* On a laptop the tempo and key sit beside the name, so the markers start higher. */
+@media (min-width: 80rem) and (max-width: 1999px) and (min-height: 36rem) {
+  .track-identity { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+  #track-mix-data { grid-column: 3; grid-row: 1; flex-wrap: nowrap; }
+  #track-header-edit { grid-column: 2 / 4; }
+  .track-transport { grid-column: 4; }
 }
