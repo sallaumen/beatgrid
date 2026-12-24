@@ -269,7 +269,9 @@ async function locateCatalogRecording(page) {
   await page.goto(base + '/set/' + set);
   await connected(page);
   const search = page.locator('#track-search-input');
-  if (!await search.isVisible()) await page.locator('#set-panel-toggle-search').press('Enter');
+  // A wide desk opens the search by itself once connected. This control only ever
+  // opens it; the panel's own toggle would close it when it loses that race.
+  await page.locator('#set-find-track').press('Enter');
   await search.fill('Passagem 38');
   const action = page.locator('#search-results button[aria-controls]');
   await action.waitFor();
