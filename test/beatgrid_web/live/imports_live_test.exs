@@ -1032,6 +1032,35 @@ defmodule BeatgridWeb.ImportsLiveTest do
     assert has_element?(view, "#recommendation-review h2", first.song)
   end
 
+  test "a track whose file is gone arrives with its name and answers no suggestion", %{conn: conn} do
+    track =
+      insert(:track,
+        tag_artist: "Trio Candeeiro",
+        tag_title: "Xote da serra",
+        integrity_status: :missing_file
+      )
+
+    untitled = insert(:track, tag_title: nil, filename: "03 baião.mp3")
+
+    {:ok, view, _} = live(conn, ~p"/importados?faixa=#{track.id}")
+    assert has_element?(view, "#recommendation-review h2", "Xote da serra")
+    assert has_element?(view, "#recommendation-review p", "Trio Candeeiro")
+
+    expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn
+      "ytsearch3:Trio Candeeiro Xote da serra" ->
+        {:ok, [%{id: "aaaaaaaaaaa", title: "Xote da serra (estúdio)"}]}
+    end)
+
+    view |> element("button[phx-click=find_recommendation]") |> render_click()
+    assert render_async(view) =~ "Xote da serra (estúdio)"
+
+    render_patch(view, ~p"/importados?faixa=#{untitled.id}")
+    assert has_element?(view, "#recommendation-review h2", "03 baião.mp3")
+
+    render_patch(view, ~p"/importados?faixa=#{Ecto.UUID.generate()}")
+    refute has_element?(view, "#recommendation-review")
+  end
+
   test "changing recommendations cancels the previous version lookup", %{conn: conn} do
     first = insert(:recommendation, youtube_query: "primeira")
     second = insert(:recommendation, youtube_query: "segunda")
