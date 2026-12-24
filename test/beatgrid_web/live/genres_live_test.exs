@@ -527,4 +527,13 @@ defmodule BeatgridWeb.GenresLiveTest do
 
     suggestion
   end
+
+  test "an empty library asks for music instead of praising its filing", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/generos")
+    assert has_element?(view, "#triage #genres-import[href='/importados']")
+    refute has_element?(view, "#triage", "Tudo o que está na biblioteca tem pasta")
+
+    {:ok, library, _html} = live(conn, ~p"/")
+    assert has_element?(library, "#library-empty-links[href='/importados']")
+  end
 end

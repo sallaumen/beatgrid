@@ -604,6 +604,7 @@ defmodule BeatgridWeb.GenresLive do
           <.triage
             :if={@selected == :inbox}
             inbox={@inbox}
+            filed={@filed}
             tracks={@inbox_tracks}
             suggestions={@inbox_suggestions}
             picked={@picked}
@@ -787,6 +788,7 @@ defmodule BeatgridWeb.GenresLive do
   end
 
   attr :inbox, :map, required: true
+  attr :filed, :integer, required: true
   attr :tracks, :list, required: true
   attr :suggestions, :map, required: true
   attr :picked, :any, required: true
@@ -876,8 +878,18 @@ defmodule BeatgridWeb.GenresLive do
         </button>
       </form>
 
-      <p :if={@tracks == []} class="p-3 text-body text-ink-secondary">
+      <p :if={@tracks == [] and @filed > 0} class="p-3 text-body text-ink-secondary">
         Nenhuma faixa sem gênero. Tudo o que está na biblioteca tem pasta.
+      </p>
+      <p :if={@tracks == [] and @filed == 0} class="p-3 text-body text-ink-secondary">
+        A biblioteca ainda não tem faixas.
+        <.link
+          id="genres-import"
+          navigate={~p"/importados"}
+          class="font-semibold text-primary hover:underline"
+        >
+          Importar músicas
+        </.link>
       </p>
 
       <div :if={@tracks != []} class="min-w-0 desk:min-h-0 desk:flex-1 desk:overflow-y-auto">

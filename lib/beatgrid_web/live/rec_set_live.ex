@@ -1824,7 +1824,7 @@ defmodule BeatgridWeb.RecSetLive do
           <div :if={@proposed_track} class="p-4">
             <.proposed_recording track={@proposed_track} set={nil} query={@proposal_query} />
           </div>
-          <.empty_state :if={is_nil(@proposed_track)} />
+          <.empty_state :if={is_nil(@proposed_track)} sets?={@sets != []} />
         </div>
 
         <div
@@ -2962,11 +2962,23 @@ defmodule BeatgridWeb.RecSetLive do
     """
   end
 
+  attr :sets?, :boolean, required: true
+
   defp empty_state(assigns) do
     ~H"""
     <div class="flex h-full min-h-56 flex-col items-center justify-center gap-3 px-4 py-8 text-center">
       <span class="hero-queue-list size-10 text-ink-disabled" />
-      <p class="text-body text-ink-muted">Escolha Novo set em Meus sets para começar a montar.</p>
+      <p class="text-body text-ink-muted">
+        {if @sets?, do: "Escolha um set em Meus sets ou comece outro.", else: "Nenhum set ainda."}
+      </p>
+      <button
+        id="set-create-first"
+        type="button"
+        phx-click="new_set"
+        class="booth-press rounded-md bg-primary-deep px-3 py-2 text-body-sm font-semibold text-white"
+      >
+        Novo set
+      </button>
       <.criteria_button />
     </div>
     """

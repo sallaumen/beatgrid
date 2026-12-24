@@ -2729,6 +2729,14 @@ defmodule BeatgridWeb.LibraryLive do
       >
         Importar arquivos
       </.link>
+      <.link
+        :if={!@filtered?}
+        id="library-empty-links"
+        navigate={~p"/importados"}
+        class="text-body-sm font-semibold text-primary hover:underline"
+      >
+        Importar do YouTube ou do Spotify
+      </.link>
     </div>
     """
   end
