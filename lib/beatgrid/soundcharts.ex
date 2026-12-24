@@ -283,21 +283,7 @@ defmodule Beatgrid.Soundcharts do
     store_song(SongQuery.get_by_sc_uuid(attrs.sc_uuid) || %Song{}, attrs)
   end
 
-  # `raw` is the paid answer and the columns only mirror it. When PostgreSQL refuses a
-  # text longer than its column, the mirror is cut and the answer is still kept.
-  defp store_song(song, attrs) do
-    song |> Song.changeset(attrs) |> Repo.insert_or_update()
-  rescue
-    Postgrex.Error ->
-      clipped = Map.new(attrs, fn {key, value} -> {key, clip(value)} end)
-      song |> Song.changeset(clipped) |> Repo.insert_or_update()
-  end
-
-  # PostgreSQL counts codepoints in varchar columns.
-  defp clip(text) when is_binary(text),
-    do: text |> String.codepoints() |> Enum.take(255) |> Enum.join()
-
-  defp clip(other), do: other
+  defp store_song(song, attrs), do: song |> Song.changeset(attrs) |> Repo.insert_or_update()
 
   # Search by "artist title" when an artist tag is present — title-only search
   # mismatches on common/short titles and on artist-name collisions.
