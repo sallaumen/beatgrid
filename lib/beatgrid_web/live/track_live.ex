@@ -830,7 +830,7 @@ defmodule BeatgridWeb.TrackLive do
     with {:ok, uuid} <- Ecto.UUID.cast(id),
          %{} = set <- Sets.get(uuid) do
       %{
-        path: ~p"/set/#{set.id}",
+        path: ~p"/set/#{set.id}?#{%{faixa: params["id"]}}",
         label: "Voltar ao set · #{set.name}",
         set: set,
         active: :sets,
