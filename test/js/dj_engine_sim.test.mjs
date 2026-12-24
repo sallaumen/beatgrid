@@ -5,8 +5,8 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {engineRig, fxRig, stereoRecord} from "./support/sim_rig.mjs"
 
-async function onAir(t, atS = 9) {
-  const rig = await engineRig(t)
+async function onAir(t, atS = 9, callbacks = {}) {
+  const rig = await engineRig(t, callbacks)
   const {engine, track, run, a} = rig
   engine.loadDeck("a", track("one"), {autoplay: true})
   await Promise.resolve()
@@ -176,4 +176,18 @@ test("PLAY after an interrupted echo-out starts the DJ's echo from rest", async 
   engine.playPause("a")
   run(1_000)
   assert.ok(Math.abs(deck.feedback.gain.value - rest) < 0.005, `feedback is ${deck.feedback.gain.value}`)
+})
+
+test("changing the crossfader curve during a blend lets the blend finish", async t => {
+  const cancelled = []
+  const {engine, run, a, b} = await onAir(t, 9, {transitionCancelled: e => cancelled.push(e)})
+  assert.equal(engine.fireManual("crossfade").ok, true)
+  await Promise.resolve()
+  run(1_000)
+  engine.setCrossfaderCurve("sharp")
+  t.after(() => engine.setCrossfaderCurve("smooth"))
+  run(15_000)
+  assert.deepEqual(cancelled, [])
+  assert.equal(engine.snapshot().xfadePos, 1)
+  assert.deepEqual([a.paused, b.paused], [true, false])
 })

@@ -2421,7 +2421,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const next = mode === "sharp" ? "sharp" : "smooth"
     if (xfade.curve !== next) passage.mixChanged()
     xfade.curve = next
-    setCrossfader(xfade.pos)
+    // Mid-glide the hand has not moved the fader, and both curves meet where the glide ends.
+    if (xfade.pos === xfade.goal) setCrossfader(xfade.pos)
   }
 
   function setLiveDeckControl(deckId, key, value, apply) {
