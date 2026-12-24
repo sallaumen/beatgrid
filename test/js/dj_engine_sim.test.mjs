@@ -179,33 +179,6 @@ test("PLAY after an interrupted echo-out starts the DJ's echo from rest", async 
   assert.ok(Math.abs(deck.feedback.gain.value - rest) < 0.005, `feedback is ${deck.feedback.gain.value}`)
 })
 
-test("changing the crossfader curve during a blend lets the blend finish", async t => {
-  const cancelled = []
-  const {engine, run, a, b} = await onAir(t, 9, {transitionCancelled: e => cancelled.push(e)})
-  assert.equal(engine.fireManual("crossfade").ok, true)
-  await Promise.resolve()
-  run(1_000)
-  engine.setCrossfaderCurve("sharp")
-  t.after(() => engine.setCrossfaderCurve("smooth"))
-  run(15_000)
-  assert.deepEqual(cancelled, [])
-  assert.equal(engine.snapshot().xfadePos, 1)
-  assert.deepEqual([a.paused, b.paused], [true, false])
-})
-
-test("changing the crossfader curve in a breather's pause leaves the fader to the next record", async t => {
-  const {engine, run, a, track} = await onAir(t)
-  engine.setAuto(true)
-  engine.armHint({track: track("two"), transition: {type: "cut", enabled: true, breather: true, from_ms: 50_000, to_ms: 0, gap_ms: 3_000}})
-  a.currentTime = a.duration
-  a.ended = a.paused = true
-  a.dispatchEvent(new Event("ended"))
-  run(1_000)
-  engine.setCrossfaderCurve("sharp")
-  t.after(() => engine.setCrossfaderCurve("smooth"))
-  for (let i = 0; i < 40; i++) { run(100); await null }
-  assert.equal(engine.decks.b.audible(), true)
-  assert.equal(engine.snapshot().xfadePos, 1)
 // A record that comes back quieter at its chorus: Show answers it with the beat_tuck, on the dry.
 async function showOnAir(t, id, chorusMs) {
   const pcm = Float32Array.from({length: 60_000}, (_, i) => i < chorusMs ? .3 : .1)
@@ -249,4 +222,33 @@ test("a Show gesture a knob interrupts does not reopen the dry a Repete has take
   assert.deepEqual(settled, ["interrupted"])
   const peak = loudest(endMs - 10)
   assert.ok(peak < .01, `the record came back at ${peak.toFixed(2)} over its own loop`)
+})
+
+test("changing the crossfader curve during a blend lets the blend finish", async t => {
+  const cancelled = []
+  const {engine, run, a, b} = await onAir(t, 9, {transitionCancelled: e => cancelled.push(e)})
+  assert.equal(engine.fireManual("crossfade").ok, true)
+  await Promise.resolve()
+  run(1_000)
+  engine.setCrossfaderCurve("sharp")
+  t.after(() => engine.setCrossfaderCurve("smooth"))
+  run(15_000)
+  assert.deepEqual(cancelled, [])
+  assert.equal(engine.snapshot().xfadePos, 1)
+  assert.deepEqual([a.paused, b.paused], [true, false])
+})
+
+test("changing the crossfader curve in a breather's pause leaves the fader to the next record", async t => {
+  const {engine, run, a, track} = await onAir(t)
+  engine.setAuto(true)
+  engine.armHint({track: track("two"), transition: {type: "cut", enabled: true, breather: true, from_ms: 50_000, to_ms: 0, gap_ms: 3_000}})
+  a.currentTime = a.duration
+  a.ended = a.paused = true
+  a.dispatchEvent(new Event("ended"))
+  run(1_000)
+  engine.setCrossfaderCurve("sharp")
+  t.after(() => engine.setCrossfaderCurve("smooth"))
+  for (let i = 0; i < 40; i++) { run(100); await null }
+  assert.equal(engine.decks.b.audible(), true)
+  assert.equal(engine.snapshot().xfadePos, 1)
 })
