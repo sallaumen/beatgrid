@@ -1363,6 +1363,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         fireTransition(deck, decks[hint.deck], transition, "auto", "ended")
       })
     } else if ((other.audible() || platterWillResume(other)) && !other.cueState) {
+      // The record that was coming in ran out first: the one going out keeps the floor,
+      // so its scheduled fade and pause must not run.
+      if (ownsOutgoing(other, state.transitionToken) && !state.rescue.done) {
+        const keepFader = state.faderVersion !== faderVersion
+        restoreOutgoing(other, deck, keepFader ? xfade.pos : sideOf(other.id), false)
+      }
       state.activeDeck = other.id
       state.firedForTrack = null
       emit("deckStarted", {deck: other.id, trackId: other.trackId})

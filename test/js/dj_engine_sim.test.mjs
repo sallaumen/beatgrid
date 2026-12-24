@@ -204,6 +204,25 @@ test("PLAY after an interrupted echo-out starts the DJ's echo from rest", async 
   assert.ok(Math.abs(deck.feedback.gain.value - rest) < 0.005, `feedback is ${deck.feedback.gain.value}`)
 })
 
+for (const type of ["crossfade", "lowpass", "echo"]) {
+  test(`the record that comes in ending before the ${type} is over leaves the other one on air`, async t => {
+    const {engine, run, b} = await onAir(t)
+    const deck = engine.decks.a
+    assert.equal(engine.fireManual(type).ok, true)
+    await Promise.resolve()
+    run(600)
+    b.currentTime = b.duration
+    b.ended = b.paused = true
+    b.dispatchEvent(new Event("ended"))
+    assert.equal(engine.snapshot().activeDeck, "a")
+    run(20_000)
+    assert.equal(deck.audible(), true, "the other record is still playing")
+    assert.ok(Math.abs(deck.gain.gain.value - 1) < 0.01, `its level is ${deck.gain.gain.value.toFixed(2)}`)
+    assert.ok(Math.abs(deck.dry.gain.value - 1) < 0.01, `its dry is ${deck.dry.gain.value.toFixed(2)}`)
+    assert.ok(deck.lpf.frequency.value > 19_900, `its low-pass is at ${deck.lpf.frequency.value.toFixed(0)} Hz`)
+    assert.equal(engine.snapshot().xfadePos, 0)
+  })
+}
 // A record that comes back quieter at its chorus: Show answers it with the beat_tuck, on the dry.
 async function showOnAir(t, id, chorusMs) {
   const pcm = Float32Array.from({length: 60_000}, (_, i) => i < chorusMs ? .3 : .1)
