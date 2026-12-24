@@ -538,7 +538,10 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
 
   // One pending choice per booth. Read both decks' actual reports, including
   // the DJ's armed pads and the full decay, not just the old roteiro's end.
-  const busy = () => DECKS.some(d => Object.keys(live[d]).length > 0)
+  // A move of Auto's waiting past a loop is not one of them: it cannot sound while the loop
+  // holds, and the switch takes it back if the new roteiro does not have it.
+  const waitsLoop = (d, fx) => fx.moveId && fx.state === "armed" && engine.decks[d].loop?.on && fx.startMs >= engine.decks[d].loop.endMs
+  const busy = () => DECKS.some(d => Object.values(live[d]).some(fx => !waitsLoop(d, fx)))
 
   function queueProfile(next, air) {
     const deck = engine.decks[air]

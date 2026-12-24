@@ -1566,12 +1566,14 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     for (const other of Object.keys(live)) if (other !== kind && FX_GROUP[other] === FX_GROUP[kind]) cancel(other, "filter")
     const waitMs = (spot.startMs - deck.positionMs()) / rate()
     live[kind] = {token: deck.loadToken, context, spot, plan, rest, swell, texture, trackedEcho, landMs: context.move?.landMs ?? hitMs(found),
-      timer: setTimeout(() => land(kind), Math.max(0, waitMs - LEAD_MS))}
+      timer: wake(kind, waitMs)}
     if (previous?.startMs !== spot.startMs || previous.endMs !== spot.endMs) {
       report(kind, "armed", {waitMs: Math.round(waitMs), ...describe(live[kind])})
     }
     return {ok: true, state: "armed", spot}
   }
+
+  const wake = (kind, waitMs) => setTimeout(() => land(kind), Math.max(0, waitMs - LEAD_MS))
 
   function land(kind) {
     const armed = live[kind]
@@ -2044,14 +2046,22 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         // The media clock may cross the boundary a render quantum before
         // Web Audio. Keep the sweep deliberately scheduled on that wrap.
         const landing = armed.spot.loop && armed.spot.loop === deck.loop
+        const begun = armed.sounding && armed.startS <= ctx.currentTime
         // A layer rendered from the record (Foco, Oitava, Reverso) fits only the bars it was made
         // from: on the next pass it would play them over other ones.
-        if (loopWrap && armed.sounding && (armed.startS <= ctx.currentTime || landing) && !DRY_FX.includes(kind) && !armed.source) {
+        if (loopWrap && armed.sounding && (begun || landing) && !DRY_FX.includes(kind) && !armed.source) {
           armed.wrapped = true
           continue
         }
-        if (armed.sounding) cancel(kind, "moved")
-        else rearm(kind)
+        if (armed.sounding) {
+          cancel(kind, "moved")
+          // Scheduled for just past the loop and not heard yet: it is still ahead on this pass.
+          if (loopWrap && !begun) arm(kind, armed.context)
+        } else if (loopWrap && armed.context.move) {
+          // The move is still ahead on this pass. Handing it back would have Auto arm it on every lap.
+          clearTimeout(armed.timer)
+          armed.timer = wake(kind, (armed.spot.startMs - deck.positionMs()) / rate())
+        } else rearm(kind)
       }
     },
     // The DJ took the filter knob: the band is theirs again, makeup gain included.

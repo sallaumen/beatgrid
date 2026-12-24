@@ -1660,6 +1660,37 @@ test("a manual pad can sound over Auto during a beat loop, and each tail finishe
   assert.deepEqual(w.events.filter(e => e.state === "off").map(e => e.reason), ["done", "done"])
 })
 
+test("Auto arms a move past the DJ's loop once, not on every lap, and it sounds when the loop is let go", t => {
+  const w = world(t, {level: "alta", compose: () => [block("jato", 12_000, 16_000)]})
+  w.run(10_400)
+  w.decks.a.loop = {on: true, startMs: 9_900, endMs: 10_400, beats: 1}
+  for (let lap = 0; lap < 8; lap++) {
+    w.decks.a.position -= 500
+    w.decks.a.fx.moved({loopWrap: true})
+    w.run(10_400)
+  }
+  assert.equal(w.said(/Auto armou Jato/).length, 1)
+  w.decks.a.loop = {on: false}
+  w.run(17_000)
+  assert.deepEqual(w.sounded().map(e => [e.kind, e.startMs]), [["jato", 12_000]])
+})
+
+test("a queued profile change does not wait on a move that is held past the DJ's loop", t => {
+  const beats = Array.from({length: 400}, (_, i) => i * 500)
+  const w = world(t, {level: "alta", compose: () => [block("jato", 17_000, 21_000)]})
+  w.tracks.a.beats = beats
+  w.run(15_500)
+  assert.equal(w.decks.a.fx.state("jato"), "armed")
+  w.decks.a.loop = {on: true, startMs: 15_500, endMs: 16_500, beats: 2}
+  w.choose("roots")
+  for (let lap = 0; lap < 4; lap++) {
+    w.run(16_500)
+    w.decks.a.position -= 1_000
+    w.decks.a.fx.moved({loopWrap: true})
+  }
+  assert.equal(profileId(w.fx.settings()), "roots")
+})
+
 test("Baixa can arm a separate bus behind a manual filter that ends before the pickup", t => {
   const w = world(t, {lyrics: three()})
   w.run(15_000)
