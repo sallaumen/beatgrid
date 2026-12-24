@@ -1,0 +1,65 @@
+// Start with library_keys.exs: sixty tracks, enough to scroll.
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const { webkit } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const base = process.argv[2];
+const browser = await webkit.launch();
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  page.setDefaultTimeout(15_000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(String(error)));
+  const connected = () => page.locator('[data-phx-main].phx-connected').waitFor();
+  const cursor = () => page.locator('[data-row][data-cursor]').evaluate(row => {
+    const pane = document.querySelector('#library-rows');
+    const box = row.getBoundingClientRect(), view = pane.getBoundingClientRect();
+    return { index: [...pane.querySelectorAll('[data-row]')].indexOf(row), seen: box.top >= view.top && box.bottom <= view.bottom + 1 };
+  });
+  await page.goto(base + '/');
+  await connected();
+
+  // J starts at the top of an untouched list and follows a scroll.
+  await page.keyboard.press('j');
+  assert.equal((await cursor()).index, 0);
+  const scrollTo = top => page.locator('#library-rows').evaluate((pane, y) => { pane.scrollTop = y; }, top);
+  await scrollTo(1200);
+  await page.keyboard.press('j');
+  const after = await cursor();
+  assert(after.index > 10 && after.seen, `J must go on from the screen, got ${JSON.stringify(after)}`);
+  assert(await page.locator('#library-rows').evaluate(pane => pane.scrollTop > 1000), 'J must not throw the list back');
+  await page.keyboard.press('j');
+  assert.equal((await cursor()).index, after.index + 1);
+
+  // Space previews the row under the cursor, not the button focused in the row before.
+  await page.locator('[data-row]').nth(after.index + 1).locator('button').last().focus();
+  await page.keyboard.press('j');
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
+
+  // Typing 140 digit by digit in Mixagem keeps the selection.
+  await page.goto(base + '/?view=mix');
+  await connected();
+  await page.locator('[data-row] [data-select]').first().click();
+  const selected = page.locator('#library-table.has-selection');
+  await selected.waitFor();
+  const fastest = page.locator('input[name="bpm_max"]');
+  await fastest.click();
+  await fastest.pressSequentially('140', { delay: 180 });
+  await page.waitForURL(url => url.searchParams.get('bpm_max') === '140');
+  await selected.waitFor();
+
+  // A dropped connection comes back in the same order.
+  await page.locator('#library-sort-field').selectOption('bpm');
+  await page.waitForURL(url => url.searchParams.get('sort') === 'bpm');
+  const first = await page.locator('[data-row]').first().getAttribute('data-row');
+  await page.evaluate(() => new Promise(done => window.liveSocket.disconnect(done)));
+  await page.evaluate(() => window.liveSocket.connect());
+  await connected();
+  await page.waitForTimeout(800);
+  assert.notEqual(new URL(page.url()).searchParams.get('dir'), 'desc');
+  assert.equal(await page.locator('[data-row]').first().getAttribute('data-row'), first);
+  assert.deepEqual(errors, []);
+  console.log('webkit keys after a scroll, whole-number filters and order after a reconnect passed');
+} finally {
+  await browser.close();
+}

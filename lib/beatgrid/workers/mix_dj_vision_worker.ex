@@ -4,14 +4,14 @@ defmodule Beatgrid.Workers.MixDjVisionWorker do
     queue: :mixes,
     max_attempts: 10,
     unique: [
-      period: 86_400,
+      period: :infinity,
       keys: [:mix_id],
-      states: [:available, :scheduled, :executing, :retryable, :suspended]
+      states: :incomplete
     ]
 
   require Logger
 
-  alias Beatgrid.Mixes
+  alias Beatgrid.{Error, Mixes}
   alias Beatgrid.Mixes.{DjVisionAI, MixQuery}
 
   @sampler Application.compile_env(
@@ -171,10 +171,22 @@ defmodule Beatgrid.Workers.MixDjVisionWorker do
       mix_id: mix.id
     )
 
+    apply_parts(mix, parts, opts)
+  end
+
+  # The video was read and shows no name: an answer, and reading it again would not change it.
+  defp apply_parts(mix, [], _opts) do
+    Mixes.broadcast_completion(%{mix_id: mix.id, stage: "dj_none"})
+
+    {:cancel,
+     Error.new(:no_dj_found, "Nenhum nome de DJ apareceu no vídeo. A divisão atual foi mantida.")}
+  end
+
+  defp apply_parts(mix, parts, opts) do
     case Mixes.replace_dj_parts(mix, :image, parts, opts) do
       {:ok, _} -> Mixes.broadcast_completion(%{mix_id: mix.id, stage: "dj_vision_done"})
       {:error, :manual_present} -> :ok
-      {:error, %Beatgrid.Error{code: :mix_not_found}} -> {:cancel, :mix_not_found}
+      {:error, %Error{code: :mix_not_found}} -> {:cancel, :mix_not_found}
       {:error, _reason} = error -> error
     end
   end

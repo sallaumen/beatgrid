@@ -161,8 +161,15 @@ function focusFixture() {
   }
   doc.getElementById = () => ({querySelector: () => locate})
   booth.querySelector = selector => selector === "#dj-queue-list" ? list : null
-  let reply
-  const editor = mountQueueEdit(booth, (_, __, callback) => { reply = callback })
+  // Like pushEvent: a promise when no callback is given.
+  let reply, fail
+  const sent = []
+  const editor = mountQueueEdit(booth, (event, _, callback) => {
+    sent.push(event)
+    if (callback) reply = callback
+    else return new Promise((resolve, reject) => { reply = resolve; fail = reject })
+  })
+  const settled = () => new Promise(resolve => setImmediate(resolve))
   function send(key) {
     const adding = key === "Enter" || key === "click"
     const target = doc.activeElement = {
@@ -174,33 +181,50 @@ function focusFixture() {
     })
     Object.defineProperty(event, "target", {value: target})
     booth.dispatchEvent(event)
-    return () => reply?.()
+    return () => { reply?.(); return settled() }
   }
-  return {doc, list, locate, send, editor}
+  const drop = () => { fail(new Error("LiveView not connected")); return settled() }
+  return {doc, list, locate, sent, send, drop, editor}
 }
 
-test("adding a focused library track hands focus to its new queue locator", () => {
+test("adding a focused library track hands focus to its new queue locator", async () => {
   for (const key of ["click", "Enter"]) {
     const {doc, locate, send, editor} = focusFixture()
     const finish = send(key)
     doc.activeElement = doc.body
-    finish()
+    await finish()
     assert.equal(doc.activeElement, locate)
     editor.destroy()
   }
 })
 
-test("a delayed edit cannot pull focus from search or into another set", () => {
+test("a double click on + queues the record once, and a lost connection allows another try", async () => {
+  for (const key of ["click", "Enter"]) {
+    const {sent, send, drop, editor} = focusFixture()
+    send(key)
+    const finish = send(key)
+    assert.deepEqual(sent, ["queue_add"])
+    await finish()
+    send(key)
+    assert.equal(sent.length, 2)
+    await drop()
+    send(key)
+    assert.equal(sent.length, 3)
+    editor.destroy()
+  }
+})
+
+test("a delayed edit cannot pull focus from search or into another set", async () => {
   for (const key of ["ArrowDown", "Delete", "Enter"]) {
     const {doc, list, send, editor} = focusFixture()
     const finish = send(key)
     const search = doc.activeElement = {}
-    finish()
+    await finish()
     assert.equal(doc.activeElement, search)
     const switched = send(key)
     doc.activeElement = doc.body
     list.dataset.setId = "another"
-    switched()
+    await switched()
     assert.equal(doc.activeElement, doc.body)
     editor.destroy()
   }

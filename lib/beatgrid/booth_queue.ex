@@ -63,8 +63,8 @@ defmodule Beatgrid.BoothQueue do
 
   def replace(%RecSet{} = s, old, new, position, :booth), do: Sets.replace(s, old, new, position)
 
-  def add(%Session{} = s, track, place, pointer, _, :booth),
-    do: GroupSessions.add(s, track, place, pointer, :booth)
+  def add(%Session{} = s, track, place, pointer, predecessors, :booth),
+    do: GroupSessions.add(s, track, place, pointer, predecessors, :booth)
 
   def add(%RecSet{} = set, track, place, pointer, predecessors, :booth) do
     result =

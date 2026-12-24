@@ -21,8 +21,8 @@ defmodule Beatgrid.Dashboard do
   @spec collection_stats() :: map()
   defdelegate collection_stats(), to: ReadModel
 
-  @spec tempo_distribution() :: [{integer(), non_neg_integer()}]
-  defdelegate tempo_distribution, to: ReadModel
+  @spec tempo() :: %{bpm: list(), tempo_map: map()}
+  defdelegate tempo, to: ReadModel
 
   @spec maintenance_snapshot() :: map()
   defdelegate maintenance_snapshot, to: ReadModel

@@ -98,6 +98,10 @@ defmodule Beatgrid.Repertoire do
   @spec bpm_histogram(pos_integer()) :: %{integer() => non_neg_integer()}
   defdelegate bpm_histogram(bucket \\ 5), to: Tracks
 
+  @doc "Filed present tracks by folder and effective BPM bucket (default width 5)."
+  @spec tempo_map(pos_integer()) :: %{{String.t(), integer()} => pos_integer()}
+  defdelegate tempo_map(bucket \\ 5), to: Tracks
+
   @doc "Present resolved-track counts bucketed by release decade."
   @spec decade_distribution() :: %{integer() => non_neg_integer()}
   def decade_distribution do

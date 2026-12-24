@@ -93,6 +93,19 @@ defmodule BeatgridWeb.SetReviewTest do
       assert is_binary(batch)
     end
 
+    test "gain is never queued for a file that is gone", %{conn: conn} do
+      quiet = [bpm_detected: 100.0, loudness_lufs: -20.0, true_peak_dbtp: -9.0]
+      here = on_disk(quiet)
+      gone = insert(:track, [status: :present, integrity_status: :missing_file] ++ quiet)
+      {_set, view} = open_set(conn, [here, gone])
+
+      view |> element("#set-problem-gain_pending") |> render_click()
+      view |> element("#set-fix") |> render_click()
+
+      assert [%{args: %{"track_id" => id}}] = all_enqueued(worker: GainApplyWorker)
+      assert id == here.id
+    end
+
     test "a recording is replaced in its seat from the search", %{conn: conn} do
       a = on_disk(tag_title: "Abre")
       broken = insert(:track, status: :quarantined, tag_title: "Quebrada")
@@ -376,6 +389,16 @@ defmodule BeatgridWeb.SetReviewTest do
       html = view |> element("button[phx-click=sort_sets][phx-value-by=name]") |> render_click()
       at = fn set -> html |> :binary.match("set-choice-#{set.id}") |> elem(0) end
       assert at.(sick) < at.(big)
+    end
+
+    test "a set filled in another window is listed with its tracks, not as empty", %{conn: conn} do
+      {:ok, open} = Sets.create_filled("Aberto", [on_disk([])])
+      {:ok, view, _html} = live(conn, ~p"/set/#{open.id}")
+
+      {:ok, other} = Sets.create_filled("De outra janela", [on_disk([]), on_disk([])])
+
+      assert has_element?(view, "#set-choice-#{other.id} [data-set-size]", "2 · 6 min")
+      refute has_element?(view, "#set-empties-toggle")
     end
 
     test "a listed set is duplicated or deleted without opening it", %{conn: conn} do

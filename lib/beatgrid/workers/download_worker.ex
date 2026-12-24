@@ -6,9 +6,11 @@ defmodule Beatgrid.Workers.DownloadWorker do
 
   Retry policy is YouTube-aware, branching on the `Beatgrid.Error` code the
   yt-dlp adapter classifies (`Beatgrid.YtDlpError`): `:rate_limited` retries
-  with a long backoff — even when yt-dlp *also* reported "video unavailable"
-  (the unavailability is the rate limit talking) — while `:video_unavailable`
-  is permanent, so the job is cancelled rather than burning all its attempts.
+  at least every five minutes without spending attempts — even when yt-dlp *also*
+  reported "video unavailable" (the unavailability is the rate limit talking) —
+  while `:video_unavailable` is permanent, so the job is cancelled rather than
+  burning all its attempts. The limit covers the whole connection, so a refused
+  batch song keeps the rest of the batch from asking too.
   """
   use Oban.Worker,
     queue: :youtube,
@@ -19,6 +21,9 @@ defmodule Beatgrid.Workers.DownloadWorker do
   alias Beatgrid.{Jobs, Repo, YouTube}
   alias Beatgrid.Library.Tracks
   alias Beatgrid.YouTube.{DownloadRecommendations, Link}
+
+  # Ten attempts of its own plus the ones a rate limit gives back: about three hours of waits.
+  @attempts_with_limits 40
 
   @spec enqueue(String.t(), keyword()) :: {:ok, Oban.Job.t()} | {:error, term()}
   def enqueue(url, opts \\ []) do
@@ -56,11 +61,13 @@ defmodule Beatgrid.Workers.DownloadWorker do
     }
 
     batch = opts[:batch_id]
+    bulk? = Keyword.get(opts, :bulk, not is_nil(opts[:playlist_url]))
+    options = [tags: List.wrap(batch)] ++ dispatch_options(bulk?)
 
-    options = dispatch_options(Keyword.get(opts, :bulk, not is_nil(opts[:playlist_url])))
-
-    with {:ok, job} <- Oban.insert(new(args, [tags: List.wrap(batch)] ++ options)),
+    with {:ok, job} <- Oban.insert(new(args, options)),
          {:ok, job} <- Jobs.follow_download(job, batch) do
+      # Asking for one song again ends its retry delay; a queued or running job is left alone.
+      if job.conflict? and not bulk?, do: Jobs.retry(job.id)
       DownloadRecommendations.follow(job, opts[:recommendation_id])
     end
   end
@@ -87,6 +94,7 @@ defmodule Beatgrid.Workers.DownloadWorker do
         end
 
       {:error, %Beatgrid.Error{code: :rate_limited} = error} ->
+        wait_out_limit(job)
         {:error, error}
 
       {:error, %Beatgrid.Error{code: code} = error}
@@ -96,6 +104,13 @@ defmodule Beatgrid.Workers.DownloadWorker do
       {:error, reason} ->
         {:error, reason}
     end
+  end
+
+  defp wait_out_limit(job) do
+    max_attempts = min(job.max_attempts + 1, @attempts_with_limits)
+    Oban.update_job(job, %{max_attempts: max_attempts})
+
+    if job.priority == 1, do: Jobs.hold_batch_downloads(300)
   end
 
   defp acquire_track(url, args) do

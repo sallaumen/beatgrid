@@ -1,4 +1,4 @@
-import {LAYER, NAMES} from "../../assets/js/dj/fx_roteiro.js"
+import {FX_NAMES as NAMES, LAYER} from "../../assets/js/dj/fx_traits.js"
 
 // The longest names a lane can put on the jog, as the booth joins them (fx_booth.js paintCaption).
 const longest = (layer, count) => Object.keys(NAMES).filter(kind => LAYER[kind] === layer).map(kind => NAMES[kind])

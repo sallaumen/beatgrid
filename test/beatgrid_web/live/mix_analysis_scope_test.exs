@@ -55,7 +55,7 @@ defmodule BeatgridWeb.MixAnalysisScopeTest do
 
     expect(SetSegmenterMock, :analyze, fn _, [], _ -> segments() end)
     expect(SetSegmenterMock, :dj_candidates, fn _ -> {:ok, [%{start_ms: 0, strength: 1.0}]} end)
-    assert %{success: 1, failure: 0} = Oban.drain_queue(queue: :mixes)
+    assert %{success: 2, failure: 0} = Oban.drain_queue(queue: :mixes, with_recursion: true)
     assert %{status: :ready, dj_parts: [%{source: :audio}]} = Mixes.get_with_dj_parts(mix.id)
   end
 

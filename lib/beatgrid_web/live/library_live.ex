@@ -613,6 +613,13 @@ defmodule BeatgridWeb.LibraryLive do
      |> load_tracks()}
   end
 
+  def handle_info(
+        {:batch_undone, %{batch_id: batch_id, failed: failed}},
+        %{assigns: %{move_toast: {:undoing, batch_id}}} = socket
+      )
+      when failed > 0,
+      do: {:noreply, incomplete_undo(socket)}
+
   def handle_info({:batch_undone, %{batch_id: batch_id}}, socket) do
     toast =
       case socket.assigns.move_toast do
@@ -628,13 +635,8 @@ defmodule BeatgridWeb.LibraryLive do
   def handle_info(
         {:batch_undo_failed, %{batch_id: batch_id}},
         %{assigns: %{move_toast: {:undoing, batch_id}}} = socket
-      ) do
-    {:noreply,
-     socket
-     |> assign(move_toast: nil)
-     |> put_flash(:error, "Não consegui desfazer a movimentação inteira. Confira as pastas.")
-     |> load_tracks()}
-  end
+      ),
+      do: {:noreply, incomplete_undo(socket)}
 
   def handle_info({:batch_undo_failed, _other}, socket), do: {:noreply, load_tracks(socket)}
 
@@ -1475,7 +1477,12 @@ defmodule BeatgridWeb.LibraryLive do
                   let index = rows.findIndex(row => row.dataset.row === this.cursor);
 
                   if (key === "j" || key === "k") {
-                    index = index < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, index + (key === "j" ? 1 : -1)));
+                    // After a scroll the keys go on from what is on screen, not from the top of the list.
+                    const seen = this.onScreen(rows);
+                    if (seen.length && !seen.includes(rows[index])) index = rows.indexOf(key === "j" ? seen[0] : seen.at(-1));
+                    else index = Math.max(0, Math.min(rows.length - 1, index + (key === "j" ? 1 : -1)));
+                    // A button left focused in another row would take the next Space for itself.
+                    if (!rows[index].contains(target)) target.blur();
                     this.setCursor(rows[index].dataset.row, true);
                   } else if (index < 0) {
                     return;
@@ -1511,6 +1518,14 @@ defmodule BeatgridWeb.LibraryLive do
                 };
                 window.addEventListener("keydown", this.onKey);
                 this.el.addEventListener("click", this.onClick, true);
+              },
+              onScreen(rows) {
+                const {bottom} = this.pane.getBoundingClientRect();
+                const top = this.el.firstElementChild.getBoundingClientRect().bottom;
+                return rows.filter(row => {
+                  const box = row.getBoundingClientRect();
+                  return box.top >= top - 1 && box.bottom <= bottom + 1;
+                });
               },
               setCursor(id, reveal) {
                 this.cursor = this.pane.libraryCursor = id;
@@ -1675,6 +1690,7 @@ defmodule BeatgridWeb.LibraryLive do
     <form
       id="library-compact-sort"
       phx-change="sort"
+      phx-auto-recover="ignore"
       class={["mt-3 flex items-center gap-2", @section != "mix" && "min-[95rem]:hidden"]}
     >
       <label for="library-sort-field" class="text-body-sm text-ink-muted">Ordenar por</label>
@@ -1858,6 +1874,8 @@ defmodule BeatgridWeb.LibraryLive do
         </button>
       </div>
 
+      <%!-- The wait lets a whole number land: at the "1" of 140 the list would empty and
+           take the selection with it. --%>
       <form
         id="library-filters"
         phx-change="filter"
@@ -1869,6 +1887,7 @@ defmodule BeatgridWeb.LibraryLive do
           <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
             <input
               type="number"
+              phx-debounce="700"
               name="rating_min"
               min="0"
               max="10"
@@ -1880,6 +1899,7 @@ defmodule BeatgridWeb.LibraryLive do
             <span class="text-ink-faint">–</span>
             <input
               type="number"
+              phx-debounce="700"
               name="rating_max"
               min="0"
               max="10"
@@ -1898,6 +1918,7 @@ defmodule BeatgridWeb.LibraryLive do
           <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
             <input
               type="number"
+              phx-debounce="700"
               name="energy_min"
               min="0"
               max="100"
@@ -1909,6 +1930,7 @@ defmodule BeatgridWeb.LibraryLive do
             <span class="text-ink-faint">–</span>
             <input
               type="number"
+              phx-debounce="700"
               name="energy_max"
               min="0"
               max="100"
@@ -1927,6 +1949,7 @@ defmodule BeatgridWeb.LibraryLive do
           <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
             <input
               type="number"
+              phx-debounce="700"
               name="bpm_min"
               aria-label="BPM mínimo"
               placeholder="min"
@@ -1936,6 +1959,7 @@ defmodule BeatgridWeb.LibraryLive do
             <span class="text-ink-faint">–</span>
             <input
               type="number"
+              phx-debounce="700"
               name="bpm_max"
               aria-label="BPM máximo"
               placeholder="max"
@@ -2713,6 +2737,13 @@ defmodule BeatgridWeb.LibraryLive do
   # result carrying the batch_id behind a "Desfazer", then "desfazendo…".
   attr :toast, :any, required: true
 
+  defp incomplete_undo(socket) do
+    socket
+    |> assign(move_toast: nil)
+    |> put_flash(:error, "Não consegui desfazer a movimentação inteira. Confira as pastas.")
+    |> load_tracks()
+  end
+
   defp move_toast(assigns) do
     {label, undoable} =
       case assigns.toast do
@@ -2729,7 +2760,7 @@ defmodule BeatgridWeb.LibraryLive do
           {suggestion_label(n) <> " no disco." <> not_applied_label(failed), n > 0}
 
         {:moved, n, failed, _batch_id} ->
-          {move_toast_label(n) <> left_behind_label(failed), n > 0}
+          {moved_label(n, failed), n > 0}
       end
 
     assigns = assign(assigns, label: label, undoable: undoable)
@@ -2819,16 +2850,6 @@ defmodule BeatgridWeb.LibraryLive do
     </div>
     """
   end
-
-  defp move_toast_label(0), do: "Nada foi movido."
-  defp move_toast_label(1), do: "1 faixa movida."
-  defp move_toast_label(n), do: "#{n} faixas movidas."
-
-  # "Failed" covers a track already in the folder as well as a real disk error,
-  # so the label states what happened without guessing why.
-  defp left_behind_label(0), do: ""
-  defp left_behind_label(1), do: " 1 ficou onde estava."
-  defp left_behind_label(n), do: " #{n} ficaram onde estavam."
 
   # Bottom action bar while anything is selected: fix, mark, quarantine.
   attr :count, :integer, required: true

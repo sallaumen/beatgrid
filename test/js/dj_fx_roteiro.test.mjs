@@ -8,7 +8,8 @@ import {filler, planRoteiro, roteiroGrid, sections} from "../../assets/js/dj/fx_
 import {defaultFxSettings, setEffect, setLevel, setMix, setProfile} from "../../assets/js/dj/fx_settings.js"
 import {AUTO_LEVELS, AUTO_LEVEL_ORDER} from "../../assets/js/dj/fx_visuals.js"
 import {lineSpans} from "../../assets/js/dj/lyrics_lane.js"
-import {FX_GROUP, ONE_CLICK_FX, REVERSO_BEATS, findSpot, planFor, plannedSpot, sizeSpot, voiceReturnWindow} from "../../assets/js/dj/one_click_fx.js"
+import {REVERSO_BEATS, findSpot, planFor, plannedSpot, sizeSpot, voiceReturnWindow} from "../../assets/js/dj/one_click_fx.js"
+import {FX_GROUP, ONE_CLICK_FX} from "../../assets/js/dj/fx_traits.js"
 
 // 120 BPM: one beat = 500 ms. The voice enters at 10 s; "vem dançar" is the refrão.
 const lines = [

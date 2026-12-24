@@ -10,9 +10,9 @@ defmodule Beatgrid.Workers.RecommendWorker do
     queue: :ai,
     max_attempts: 2,
     unique: [
-      period: 3600,
+      period: :infinity,
       keys: [:scope, :folder, :track_id],
-      states: [:available, :scheduled, :executing, :retryable, :suspended]
+      states: :incomplete
     ]
 
   alias Beatgrid.Library.{GenreFolders, Tracks}

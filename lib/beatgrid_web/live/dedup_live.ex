@@ -496,7 +496,7 @@ defmodule BeatgridWeb.DedupLive do
         row("Soundcharts", tracks, &resolved_part/1, &if(&1.soundcharts_song_id, do: 1, else: 0)),
         row("Alertas", tracks, &quality_summary/1),
         row("Integridade", tracks, &integrity_part(&1.integrity_status), &integrity_rank/1),
-        row("Entrou em", tracks, &Calendar.strftime(&1.inserted_at, "%d/%m/%Y"))
+        row("Entrou em", tracks, &local_time(&1.inserted_at, "%d/%m/%Y"))
       ] ++ isrc
   end
 

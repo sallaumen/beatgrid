@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import {muteSpeakers} from "./mute_speakers.mjs"
 import {createRequire} from "node:module"
+import {loadWithController} from "./controller_input.mjs"
 
 const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
@@ -158,12 +159,7 @@ try {
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Próximo verso com a frase",
     "Stepping keeps keyboard focus on the step")
   // The controller's LOAD on that row lands on the verse it shows.
-  await page.evaluate(id => {
-    const booth = Object.values(liveSocket.main.viewHooks).find(hook => hook.loadCursor)
-    booth.railTab = "biblioteca"
-    booth.cursorTrackId = id
-    booth.loadCursor("a")
-  }, track)
+  await loadWithController(page, {list: "biblioteca", track, deck: "a"})
   await page.waitForFunction(() => document.querySelector("#dj-media-status-a").dataset.state === "ready")
   await page.waitForFunction(() =>
     Math.abs(Number(document.querySelector("#dj-strip-a input[type=range]").value) - 20) < 0.3)
@@ -220,7 +216,7 @@ try {
   const cursor = await page.locator("#dj-lib-direction").evaluate(button => {
     button.click()
     window.dispatchEvent(new CustomEvent("dj:midi", {detail: {type: "browse", delta: 1}}))
-    return Object.values(liveSocket.main.viewHooks).find(hook => hook.loadCursor).cursorTrackId
+    return [...document.querySelectorAll("[data-dj-entry]")].find(row => row.style.outline)?.dataset.trackId ?? null
   })
   assert.equal(cursor, null)
   await page.locator('#dj-lib-direction[aria-label="Usar ordem crescente"]').waitFor({timeout: 3000})

@@ -59,10 +59,10 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
       :ok
     end
 
-    test "is configured for long-job resilience: 10 attempts, 24h unique window on mix_id" do
+    test "is configured for long-job resilience: 10 attempts, one at a time per mix_id" do
       opts = MixDjVisionWorker.__opts__()
       assert opts[:max_attempts] == 10
-      assert opts[:unique][:period] == 86_400
+      assert opts[:unique][:period] == :infinity
       assert opts[:unique][:keys] == [:mix_id]
     end
 
@@ -181,6 +181,36 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
       stub(Beatgrid.AI.Mock, :complete, fn _p, _s, _o -> {:ok, %{"names" => ["A"]}} end)
 
       assert :ok = perform_job(%{job | attempt: 2})
+    end
+
+    test "a video without names is read once, keeps the previous division and tells the page" do
+      Application.put_env(:beatgrid, MixDjVisionWorker,
+        frame_interval_ms: 4_000,
+        tiles_per_grid: 9
+      )
+
+      mix = insert(:mix, duration_ms: 8_000, source_url: "https://youtu.be/x")
+      previous = insert(:dj_part, mix: mix, source: :audio)
+      job = build_job(MixDjVisionWorker, %{mix_id: mix.id})
+      on_exit(fn -> File.rm_rf(MixDjVisionWorker.work_dir(mix.id, job.id)) end)
+      Mixes.subscribe()
+
+      stub(Beatgrid.Video.FrameSamplerMock, :download_video, fn _u, dir ->
+        {:ok, Path.join(dir, "video.mp4")}
+      end)
+
+      stub(Beatgrid.Video.FrameSamplerMock, :extract_frames, fn _v, %{dir: dir} ->
+        {:ok, [Path.join(dir, "f00001.jpg"), Path.join(dir, "f00002.jpg")]}
+      end)
+
+      stub(Beatgrid.Video.FrameSamplerMock, :montage, fn _p, dest -> {:ok, dest} end)
+      expect(Beatgrid.AI.Mock, :complete, fn _, _, _ -> {:ok, %{"names" => [nil, nil]}} end)
+
+      assert {:cancel, %Beatgrid.Error{code: :no_dj_found}} = perform_job(job)
+      assert_receive {:mix_progress, %{stage: "dj_none"}}
+      assert [%{id: id}] = Mixes.get_with_dj_parts(mix.id).dj_parts
+      assert id == previous.id
+      refute File.exists?(MixDjVisionWorker.work_dir(mix.id, job.id))
     end
 
     test "invalid OCR names return the changeset and keep the previous division" do
@@ -309,12 +339,8 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
     mix = insert(:mix, duration_ms: 8_000)
     assert {:ok, first} = MixDjVisionWorker.enqueue(mix)
 
-    first =
-      first
-      |> Ecto.Changeset.change(inserted_at: DateTime.add(DateTime.utc_now(), -2, :day))
-      |> Repo.update!()
-
-    assert {:ok, %Oban.Job{conflict?: false} = second} = MixDjVisionWorker.enqueue(mix)
+    # Uniqueness allows one at a time now, but two can be left from an older version.
+    second = %{mix_id: mix.id} |> MixDjVisionWorker.new(unique: false) |> Oban.insert!()
     first = Repo.reload!(first)
     second = Repo.reload!(second)
     owner = self()

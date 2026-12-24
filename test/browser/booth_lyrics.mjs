@@ -22,9 +22,9 @@ const toggleInk = page => page.evaluate(() => {
   probe.remove()
   return same && summary.getAnimations().length === 1
 })
-const hook = "Object.values(liveSocket.main.viewHooks).find(h => h.followLyrics)"
+const hook = "Object.values(liveSocket.main.viewHooks).find(h => h.faces)"
 // Nothing plays: the paint loop is told the deck became audible for one call.
-const goOnAir = page => page.evaluate(`${hook}.followLyrics("b", 9, true)`)
+const goOnAir = page => page.evaluate(`${hook}.faces.b.followLyrics(9, true)`)
 // Squeeze the list so the next row is out of view, move the needle and report how the list followed.
 const handoff = (page, seconds) => page.evaluate(async seconds => {
   const box = document.querySelector("#dj-lyrics-b ol")

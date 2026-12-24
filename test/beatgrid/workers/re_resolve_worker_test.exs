@@ -6,7 +6,7 @@ defmodule Beatgrid.Workers.ReResolveWorkerTest do
 
   alias Beatgrid.Library.{NameSync, Tracks}
   alias Beatgrid.Review
-  alias Beatgrid.Soundcharts.{Mock, Response}
+  alias Beatgrid.Soundcharts.{ApiCall, Mock, Response}
   alias Beatgrid.Workers.ReResolveWorker
 
   setup :verify_on_exit!
@@ -101,6 +101,43 @@ defmodule Beatgrid.Workers.ReResolveWorkerTest do
     assert_receive {:re_resolve_done, %{outcome: :no_match}}
     assert NameSync.get(flagged.id).status == :rejected
     assert Tracks.get(track.id).soundcharts_song_id == nil
+  end
+
+  test "without quota: snoozes and leaves the track and the suggestion as they were" do
+    song = insert(:soundcharts_song, credit_name: "Wrong", name: "Song", tempo_bpm: 98.0)
+
+    track = insert(:track, filename: "old.mp3", rel_path: "MPB/old.mp3", soundcharts_song: song)
+    flagged = flagged_suggestion()
+
+    %ApiCall{}
+    |> ApiCall.changeset(%{
+      provider: "soundcharts",
+      endpoint: "song/get",
+      success: true,
+      quota_remaining: 0,
+      occurred_at: DateTime.truncate(DateTime.utc_now(), :second)
+    })
+    |> Repo.insert!()
+
+    Review.subscribe()
+
+    assert {:snooze, 3600} = perform_job(ReResolveWorker, %{"suggestion_id" => flagged.id})
+
+    assert_receive {:re_resolve_done, %{outcome: :budget_exhausted}}
+    assert NameSync.get(flagged.id).status == :pending
+    assert Tracks.get_with_song(track.id).soundcharts_song.tempo_bpm == 98.0
+  end
+
+  test "a click while the first request still waits does not pay for a second search" do
+    id = Ecto.UUID.generate()
+    {:ok, waiting} = ReResolveWorker.enqueue(id)
+    long_ago = DateTime.add(DateTime.utc_now(), -2, :hour)
+
+    waiting
+    |> Ecto.Changeset.change(state: "scheduled", inserted_at: long_ago)
+    |> Repo.update!()
+
+    assert {:ok, %{conflict?: true}} = ReResolveWorker.enqueue(id)
   end
 
   test "cancels when the suggestion no longer exists" do

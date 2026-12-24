@@ -351,6 +351,13 @@ defmodule BeatgridWeb.GenresLive do
     {:noreply, socket |> assign(move_toast: toast) |> assign_folders()}
   end
 
+  def handle_info(
+        {:batch_undone, %{batch_id: batch_id, failed: failed}},
+        %{assigns: %{move_toast: {:undoing, batch_id}}} = socket
+      )
+      when failed > 0,
+      do: {:noreply, incomplete_undo(socket)}
+
   def handle_info({:batch_undone, %{batch_id: batch_id}}, socket) do
     toast =
       case socket.assigns.move_toast do
@@ -365,13 +372,8 @@ defmodule BeatgridWeb.GenresLive do
   def handle_info(
         {:batch_undo_failed, %{batch_id: batch_id}},
         %{assigns: %{move_toast: {:undoing, batch_id}}} = socket
-      ) do
-    {:noreply,
-     socket
-     |> assign(move_toast: nil)
-     |> put_flash(:error, "Não consegui desfazer a movimentação inteira. Confira as pastas.")
-     |> assign_folders()}
-  end
+      ),
+      do: {:noreply, incomplete_undo(socket)}
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
@@ -940,7 +942,7 @@ defmodule BeatgridWeb.GenresLive do
                 <% end %>
               </td>
               <td class="hidden py-1.5 pl-2 pr-3 text-right font-mono text-body-sm tabular-nums text-ink-muted wide:table-cell">
-                {Calendar.strftime(t.inserted_at, "%d/%m/%y")}
+                {local_time(t.inserted_at, "%d/%m/%y")}
               </td>
             </tr>
           </tbody>
@@ -1281,15 +1283,20 @@ defmodule BeatgridWeb.GenresLive do
 
   attr :toast, :any, required: true
 
+  defp incomplete_undo(socket) do
+    socket
+    |> assign(move_toast: nil)
+    |> put_flash(:error, "Não consegui desfazer a movimentação inteira. Confira as pastas.")
+    |> assign_folders()
+  end
+
   # Same three states as the Biblioteca's batch move: asked, done (undoable), undoing.
   defp move_toast(assigns) do
     {label, undoable} =
       case assigns.toast do
         {:moving, n} -> {"Movimentação solicitada · #{track_count(n)}", false}
         {:undoing, _batch_id} -> {"Desfazendo o último lote…", false}
-        {:moved, 0, _failed, _batch_id} -> {"Nada foi movido.", false}
-        {:moved, 1, _failed, _batch_id} -> {"1 faixa movida.", true}
-        {:moved, n, _failed, _batch_id} -> {"#{n} faixas movidas.", true}
+        {:moved, n, failed, _batch_id} -> {moved_label(n, failed), n > 0}
       end
 
     assigns = assign(assigns, label: label, undoable: undoable)

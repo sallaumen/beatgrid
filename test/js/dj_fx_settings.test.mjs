@@ -3,7 +3,7 @@ import test from "node:test"
 import {FX_AMOUNTS, FX_CAPS, FX_SETTINGS_KEY, MIX_CONTROLS, clearTuning, defaultFxSettings, levelUses, readFxSettings,
   setEffect, setLevel, setMix, setOn, tunedRules, tuningCount, tuningKey, writeFxSettings} from "../../assets/js/dj/fx_settings.js"
 import {AUTO_LEVELS, AUTO_LEVEL_ORDER, DEFAULT_AUTO_LEVEL} from "../../assets/js/dj/fx_visuals.js"
-import {ONE_CLICK_FX} from "../../assets/js/dj/one_click_fx.js"
+import {ONE_CLICK_FX} from "../../assets/js/dj/fx_traits.js"
 
 function fakeStorage(initial = {}) {
   const data = new Map(Object.entries(initial))

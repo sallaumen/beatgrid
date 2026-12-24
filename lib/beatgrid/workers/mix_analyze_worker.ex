@@ -3,22 +3,23 @@ defmodule Beatgrid.Workers.MixAnalyzeWorker do
   Analyzes a downloaded mix: parses the description tracklist (AI), determines
   segment boundaries (description timestamps when present, else audio detection),
   analyzes each segment's BPM/Camelot (librosa), matches names to the library, and
-  persists the segments. Marks the mix `:ready` and schedules a cancelable 24h audio
-  cleanup. Quota-free (local librosa + Claude-Max).
+  persists the segments with the `:ready` status. Quota-free (local librosa + Claude-Max).
+
+  Replacing segments discards the names and links on them, so `args["replaces"]` carries the
+  version of the segments the DJ agreed to lose. A run that finds other segments changes
+  nothing, whether it is late, retried or repeated after an interruption.
   """
   use Oban.Worker,
     queue: :mixes,
     max_attempts: 3,
     unique: [
-      period: 3600,
+      period: :infinity,
       keys: [:mix_id],
-      states: [:available, :scheduled, :executing, :retryable, :suspended]
+      states: :incomplete
     ]
 
-  require Logger
-
-  alias Beatgrid.Mixes
-  alias Beatgrid.Mixes.TracklistAI
+  alias Beatgrid.{Error, Mixes}
+  alias Beatgrid.Mixes.{MixQuery, TracklistAI}
   alias Beatgrid.Soundcharts.Camelot
 
   @segmenter Application.compile_env(
@@ -28,68 +29,58 @@ defmodule Beatgrid.Workers.MixAnalyzeWorker do
              )
 
   @spec enqueue(Beatgrid.Mixes.Mix.t(), keyword()) :: {:ok, Oban.Job.t()} | {:error, term()}
-  def enqueue(%Beatgrid.Mixes.Mix{id: id}, opts \\ []) do
-    args = if opts[:free_djs], do: %{mix_id: id, free_djs: true}, else: %{mix_id: id}
+  def enqueue(%Beatgrid.Mixes.Mix{} = mix, opts \\ []),
+    do: mix |> args(opts) |> new() |> Oban.insert()
 
-    args |> new() |> Oban.insert()
+  @doc "What a request made now asks for. A set without segments has nothing to replace."
+  @spec args(Beatgrid.Mixes.Mix.t(), keyword()) :: map()
+  def args(%Beatgrid.Mixes.Mix{id: id}, opts) do
+    %{mix_id: id, free_djs: opts[:free_djs], replaces: MixQuery.lock_segments_version(id)}
+    |> Map.reject(fn {_key, value} -> value in [nil, false] end)
   end
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"mix_id" => mix_id}} = job) do
     case Mixes.get_mix(mix_id) do
       nil -> {:cancel, :mix_not_found}
-      %{audio_path: nil} = mix -> fail(mix, :no_audio, :cancel)
+      %{audio_path: nil, status: :analyzing} = mix -> fail(mix, :no_audio, :cancel)
+      # A repeated job must not turn a finished set whose audio was deleted into a failed one.
+      %{audio_path: nil} -> {:cancel, :no_audio}
       mix -> run(job, mix)
     end
   end
 
-  defp run(job, mix) do
-    tracklist = TracklistAI.parse(mix.description)
-    boundaries = boundaries_for(mix, tracklist)
-
+  defp run(%Oban.Job{args: args} = job, mix) do
     on_progress = fn p -> Mixes.broadcast(Map.put(p, :mix_id, mix.id)) end
 
-    with {:ok, raw_segments} <-
+    with :ok <- Mixes.verify_segments(mix, args["replaces"]),
+         {:ok, tracklist, note} <- read_tracklist(mix, job),
+         boundaries = boundaries_for(mix, tracklist),
+         {:ok, raw_segments} <-
            @segmenter.analyze(mix.audio_path, boundaries, on_progress: on_progress),
-         {:ok, _n} <- Mixes.replace_segments(mix, build_segments(raw_segments, tracklist)),
-         {:ok, _} <-
-           Mixes.set_status(mix, :ready, %{
-             analyzed_at: DateTime.utc_now() |> DateTime.truncate(:second),
-             error: nil
-           }) do
+         {:ok, _mix} <-
+           Mixes.save_analysis(mix, build_segments(raw_segments, tracklist), args, note) do
       Mixes.broadcast(%{mix_id: mix.id, status: :ready})
-      maybe_free_djs(job, mix)
-      :ok
     else
-      {:error, reason} ->
-        fail(mix, reason)
+      {:error, %Error{code: :segments_changed} = reason} -> keep(mix, reason)
+      {:error, reason} -> fail(mix, reason)
     end
   end
 
-  defp maybe_free_djs(%Oban.Job{args: %{"free_djs" => true}}, mix) do
-    # A manual division would refuse the result, so skip the audio pass for it.
-    if Mixes.audio_dj_analysis?(mix) do
-      with {:ok, cands} <- @segmenter.dj_candidates(mix.audio_path),
-           parts = Enum.map(cands, &%{start_ms: &1.start_ms, dj_name: nil}),
-           {:ok, _n} <- Mixes.replace_dj_parts(mix, :audio, parts) do
-        Mixes.broadcast(%{mix_id: mix.id, stage: "dj_audio", done: 1, total: 1})
-      else
-        {:error, :manual_present} ->
-          :ok
+  # The tracklist carries the names. While Claude does not answer, a set that already has
+  # segments keeps them; a new one is still split by its audio, and says the names are missing.
+  defp read_tracklist(mix, %Oban.Job{args: args, attempt: attempt, max_attempts: max}) do
+    case TracklistAI.parse(mix.description) do
+      {:ok, entries} ->
+        {:ok, entries, nil}
 
-        {:error, reason} ->
-          # Optional enrichment must not invalidate a completed segment analysis,
-          # nor announce that a DJ division was saved when it was not.
-          Logger.warning("DJ audio division not applied: #{inspect(reason, limit: 5)}",
-            mix_id: mix.id
-          )
-      end
+      {:error, _reason} when attempt >= max and not is_map_key(args, "replaces") ->
+        {:ok, [], "tracklist_unread"}
+
+      {:error, _reason} = error ->
+        error
     end
-
-    :ok
   end
-
-  defp maybe_free_djs(_job, _mix), do: :ok
 
   defp boundaries_for(mix, tracklist) do
     case boundaries_from(tracklist) do
@@ -153,6 +144,13 @@ defmodule Beatgrid.Workers.MixAnalyzeWorker do
       matched_track_id: match && match.track_id,
       match_confidence: match && match.confidence
     }
+  end
+
+  defp keep(mix, reason) do
+    with {:ok, _mix} <- Mixes.set_status(mix, :ready) do
+      Mixes.broadcast(%{mix_id: mix.id, status: :ready, stage: "analysis_kept"})
+      {:cancel, reason}
+    end
   end
 
   defp fail(mix, reason, outcome \\ :error) do

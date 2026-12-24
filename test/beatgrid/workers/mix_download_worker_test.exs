@@ -126,6 +126,18 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
     assert DateTime.diff(due, DateTime.utc_now()) <= 30
   end
 
+  test "the nine waits of a rate-limited set outlive YouTube's one-hour limit" do
+    limited = [%{"attempt" => 1, "error" => "HTTP Error 429: Too Many Requests"}]
+
+    waits =
+      for attempt <- 1..9 do
+        MixDownloadWorker.backoff(%Oban.Job{queue: "mixes", attempt: attempt, errors: limited})
+      end
+
+    assert Enum.sum(waits) > 3600
+    assert Enum.max(waits) <= 900
+  end
+
   @tag :tmp_dir
   test "a conversion cut by the deadline is never the audio of the next attempt" do
     mix = insert(:mix, status: :downloading, audio_path: nil)

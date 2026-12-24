@@ -54,6 +54,16 @@ defmodule Beatgrid.Library.TrackQuery do
     )
   end
 
+  @doc "Tracks with these exact bytes, except copies the DJ replaced in Duplicatas."
+  @spec movable_copies(String.t()) :: [Track.t()]
+  def movable_copies(sha) do
+    Repo.all(
+      from t in Track,
+        where: t.content_sha256 == ^sha,
+        where: is_nil(fragment("?->'dedup_replacement'", t.raw_tags))
+    )
+  end
+
   @doc "Count present recordings with at least one automatic cue and the total in the library."
   @spec marker_progress() :: %{mapped: non_neg_integer(), total: non_neg_integer()}
   def marker_progress do
@@ -501,6 +511,27 @@ defmodule Beatgrid.Library.TrackQuery do
     |> Map.new()
   end
 
+  @doc "Filed present tracks by genre folder and positive effective BPM bucket."
+  @spec tempo_map(pos_integer()) :: %{{String.t(), integer()} => pos_integer()}
+  def tempo_map(bucket) do
+    tempos =
+      library_base(%{})
+      |> where([t], not is_nil(t.genre_folder))
+      |> select([t], %{folder: t.genre_folder})
+      |> select_merge(^%{bpm: effective_bpm()})
+
+    from(t in subquery(tempos),
+      where: t.bpm > 0,
+      select:
+        {{t.folder,
+          selected_as(fragment("(floor(? / ?) * ?)::int", t.bpm, ^bucket, ^bucket), :bucket)},
+         count()},
+      group_by: [t.folder, selected_as(:bucket)]
+    )
+    |> Repo.all()
+    |> Map.new()
+  end
+
   @doc """
   What `Beatgrid.Library.Health` contributes to a library read: `:problem_ids`, the
   tracks behind the `:problema` filter, and `:state_order`, the unhealthy tracks
@@ -915,7 +946,8 @@ defmodule Beatgrid.Library.TrackQuery do
   end
 
   @doc """
-  Candidates for the set scorer: present, not in `exclude`, carrying at least one
+  Candidates for the set scorer: present, playable (nothing `Health` calls blocking),
+  not in `exclude`, carrying at least one
   mixing signal (Soundcharts match, manual or detected key/BPM), optionally gated
   by `:min_rating` / `:exclude_styles`, with the song preloaded.
   """
@@ -924,6 +956,7 @@ defmodule Beatgrid.Library.TrackQuery do
     Track
     |> join(:left, [t], s in assoc(t, :soundcharts_song), as: :song)
     |> where([t], t.status == :present)
+    |> where([t], t.integrity_status not in ^@unplayable and :corrupt not in t.quality_issues)
     |> where([t], t.id not in ^exclude)
     |> where(
       [t],
@@ -1016,6 +1049,7 @@ defmodule Beatgrid.Library.TrackQuery do
     |> where(^text_match(term))
     |> order_by([t], asc: t.tag_title, asc: t.tag_artist, asc: t.id)
     |> limit(^limit)
+    |> preload(:soundcharts_song)
     |> Repo.all()
   end
 

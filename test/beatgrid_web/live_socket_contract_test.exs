@@ -14,5 +14,10 @@ defmodule BeatgridWeb.LiveSocketContractTest do
 
     assert source =~ ~r/^\s+reloadWithJitter\(view, log\) \{/m
     assert source =~ "this.liveSocket.reloadWithJitter(this)"
+    # The back gesture is refused through this event, and only LiveView's own handler asks.
+    assert source =~ ~s|dispatchEvent(window, "phx:before-navigate", { detail })|
+
+    assert source =~
+             ~r/pop: true,\s+direction\s+\};\s+if \(!this\.dispatchBeforeNavigate\(detail\)\)/
   end
 end
