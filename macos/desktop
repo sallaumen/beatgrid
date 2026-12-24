@@ -28,9 +28,18 @@ if [[ $1 == prepare ]]; then
 fi
 test -f "$tools/.ready"
 
+# After a power cut the database lock can name a process number that another program
+# now has: pg_ctl would report the database as running, or signal that program.
+lock="$PGDATA/postmaster.pid"
+if [[ -s $lock ]] && read -r owner <"$lock" && [[ $owner =~ ^[0-9]+$ ]]; then
+  owner=$(/bin/ps -p "$owner" -o command= || true)
+  if [[ -n $owner && $owner != *postgres* ]]; then rm -f "$lock"; fi
+fi
+
+# An interrupted update can leave the server of another installed version playing: it is ours too.
 running() {
   [[ -s server.pid ]] && read -r pid <server.pid && [[ $pid =~ ^[0-9]+$ ]] &&
-    /bin/ps -p "$pid" -o command= | grep -F "$package/erts-" >/dev/null
+    /bin/ps -p "$pid" -o command= | grep -F -e "$package/erts-" -e "$state/mac-" >/dev/null
 }
 stop_server() {
   if running; then
@@ -78,6 +87,11 @@ if [[ $1 == install ]]; then
     end)'
 fi
 if ! running; then
+  # The check below would take any program answering on this port for Beatgrid.
+  if (: <"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
+    echo "A porta $PORT já está em uso por outro programa neste Mac. Feche esse programa e abra o Beatgrid de novo." >&2
+    exit 1
+  fi
   nohup "$package/bin/beatgrid" start </dev/null >server.log 2>&1 &
   echo $! >server.pid
 fi

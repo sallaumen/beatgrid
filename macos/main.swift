@@ -46,7 +46,7 @@ final class Menu: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if online { open() } else if !busy { launch(false) }
+        launch(false)
         return true
     }
 
@@ -62,7 +62,7 @@ final class Menu: NSObject, NSApplicationDelegate {
             add(text)
         } else {
             if online {
-                add("Abrir Beatgrid", #selector(open))
+                add("Abrir Beatgrid", #selector(retry))
                 add("Importar pasta…", #selector(pick))
                 add("Mostrar biblioteca", #selector(library))
                 add("Configurar contas…", #selector(accounts))
@@ -92,11 +92,12 @@ final class Menu: NSObject, NSApplicationDelegate {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    @objc private func open() { NSWorkspace.shared.open(URL(string: home)!) }
+    private func open() { NSWorkspace.shared.open(URL(string: home)!) }
     @objc private func help() { NSWorkspace.shared.open(URL(string: "https://github.com/" + repo + "#mac")!) }
     @objc private func log() { NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent("installation.log")]) }
     @objc private func library() { NSWorkspace.shared.open(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Music/Beatgrid")) }
     @objc private func update() { launch(true) }
+    // Starting is a no-op while the server is up, and brings back one that died.
     @objc private func retry() { launch(false) }
 
     @objc private func pick() {
@@ -240,7 +241,10 @@ final class Menu: NSObject, NSApplicationDelegate {
                 }
                 online = true
                 open()
-            } catch { ask("Não foi possível concluir", error.localizedDescription) }
+            } catch {
+                if !manual { online = false }
+                ask("Não foi possível concluir", error.localizedDescription)
+            }
         }
     }
 

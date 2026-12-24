@@ -6,6 +6,7 @@ logic (novelty peaks + min/max-gap enforcement) on synthetic features.
 """
 import os
 import sys
+import unittest
 
 import numpy as np
 
@@ -71,9 +72,46 @@ def test_long_quiet_set_is_still_chopped():
     print("ok long_quiet_set_is_still_chopped", bounds)
 
 
+def analyzed_with(decode, start_ms, end_ms):
+    original, sa.decode_window = sa.decode_window, decode
+    try:
+        return sa.analyze_window("set.mp3", start_ms, end_ms)
+    finally:
+        sa.decode_window = original
+
+
+def test_a_silent_stretch_has_no_key():
+    found = analyzed_with(lambda _path, _start, ms, sr: np.zeros(ms * sr // 1000, np.float32), 0, 30_000)
+    assert found == (None, None, None), f"silence was given a tempo or a key: {found}"
+    print("ok a_silent_stretch_has_no_key")
+
+
+def test_an_hours_long_stretch_is_decoded_in_bounded_memory():
+    # a tracklist with only "00:00" leaves the whole 4 h recording as one segment
+    asked = []
+
+    def decode(_path, start_ms, ms, sr):
+        asked.append((start_ms, ms))
+        return np.zeros(sr * 2, np.float32)
+
+    analyzed_with(decode, 0, 4 * 3_600_000)
+    assert asked[0][1] <= MAX_GAP, f"decoded {asked[0][1] / 60_000:.0f} min at once"
+    assert asked[0][0] + asked[0][1] <= 4 * 3_600_000
+    print("ok an_hours_long_stretch_is_decoded_in_bounded_memory", asked)
+
+
+def load_tests(_loader, tests, _pattern):
+    """CI discovers unittest cases only; run the plain functions above there too."""
+    tests.addTests(unittest.FunctionTestCase(check) for name, check in sorted(globals().items())
+                   if name.startswith("test_"))
+    return tests
+
+
 if __name__ == "__main__":
     test_enforce_max_gap_splits_long_stretch()
     test_enforce_max_gap_prefers_a_peak()
     test_detect_boundaries_finds_real_transitions()
     test_long_quiet_set_is_still_chopped()
+    test_a_silent_stretch_has_no_key()
+    test_an_hours_long_stretch_is_decoded_in_bounded_memory()
     print("ALL PASS")

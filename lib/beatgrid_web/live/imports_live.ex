@@ -823,13 +823,13 @@ defmodule BeatgridWeb.ImportsLive do
     """
   end
 
-  attr :tracks, :list, required: true
+  attr :catalog, :map, required: true
   attr :filter, :string, required: true
   attr :last_index, :integer, default: nil
   attr :batch, :string, default: nil
 
   defp spotify_catalog(assigns) do
-    tracks = Enum.with_index(assigns.tracks)
+    tracks = Enum.with_index(assigns.catalog.tracks)
 
     {review, classified} = Enum.split_with(tracks, fn {track, _} -> track.library_review end)
 
@@ -862,6 +862,21 @@ defmodule BeatgridWeb.ImportsLive do
       class="mt-2 border-t border-white/10 pt-3 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
     >
       <p class="booth-context text-body-sm text-ink-muted">Faixas da prévia pública do Spotify</p>
+      <p
+        :if={@catalog[:partial?] || @catalog[:unread] not in [nil, 0]}
+        id="spotify-incomplete"
+        role="status"
+        class="mt-1 text-body-sm text-coral-soft"
+      >
+        {if @catalog[:partial?],
+          do:
+            "O Spotify só mostra as 100 primeiras faixas. Se a playlist for maior, ponha o resto em outra playlist e importe também."}
+        {case @catalog[:unread] do
+          none when none in [nil, 0] -> nil
+          1 -> "1 faixa veio sem título e ficou de fora."
+          n -> "#{n} faixas vieram sem título e ficaram de fora."
+        end}
+      </p>
       <div
         id="spotify-filters"
         role="group"
@@ -920,7 +935,7 @@ defmodule BeatgridWeb.ImportsLive do
       </ol>
       <p :if={@visible == []} role="status" class="py-3 text-body-sm text-ink-muted">
         {cond do
-          @tracks == [] -> "A prévia pública está vazia."
+          @catalog.tracks == [] -> "A prévia pública está vazia."
           @filter == "library" -> "Nenhuma faixa desta prévia foi encontrada na biblioteca."
           true -> "Todas as faixas desta prévia estão na biblioteca."
         end}
@@ -1351,7 +1366,7 @@ defmodule BeatgridWeb.ImportsLive do
 
           <.spotify_catalog
             :if={@spotify && is_nil(@search) && !@set_versions && !@loading}
-            tracks={@spotify.tracks}
+            catalog={@spotify}
             batch={@batch}
             filter={@spotify_filter}
             last_index={@spotify_index}
