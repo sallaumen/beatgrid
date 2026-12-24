@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {audioClock} from "./fixtures/audio_clock.mjs"
 import {filterCutoffHz} from "../../assets/js/dj/deck_mix.js"
-import {BED_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES, ONE_CLICK_FX, REVERSO_BEATS, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot,
-  catchBeats, horizonGain, recommendedBeats, reverseSwell, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
+import {BED_BEATS, FX_BLOCKS, REVERSO_BEATS, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot, catchBeats, horizonGain, recommendedBeats, reverseSwell, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
+import {FX_GROUP, FX_NAMES, ONE_CLICK_FX} from "../../assets/js/dj/fx_traits.js"
 
 // 120 BPM: one beat = 500 ms of the recording. A loop gives back one render quantum (128 frames;
 // 16 ms at the fake context's 8 kHz): the browser adds it on every lap.

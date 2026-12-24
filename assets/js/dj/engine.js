@@ -42,7 +42,8 @@ import {createRehearsal, CUT_OVERLAP_S, rehearsalOverlap, scheduleRehearsalBass}
 import {audioDecodeFailed, getDeckAudio, getRecordedEnding, getScratchPcm, getTrackPeak, loadPeaks, pendingAudioDecode, retainScratch} from "./waveform.js"
 import {ensureScratchModule, scratchDivisions, scratchGroove, scratchPhrase, scratchPosition, scratchPulse} from "./scratch.js"
 import {connectEchoDelay, ECHO_FEEDBACK, pendingEchoAttack, releaseEchoTail, setManualEcho} from "./manual_echo.js"
-import {createOneClickFx, ONE_CLICK_FX} from "./one_click_fx.js"
+import {createOneClickFx} from "./one_click_fx.js"
+import {ONE_CLICK_FX} from "./fx_traits.js"
 
 const RAMP = Object.freeze({
   manualFaderTau: 0.01, // s — smoothing for hand moves (kills zipper noise)

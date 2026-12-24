@@ -1,6 +1,7 @@
 // The DJ can inspect an arrangement without moving either transport.
-import {clock, FX_NAMES} from "./one_click_fx.js"
+import {clock} from "./one_click_fx.js"
 import {differences} from "./fx_score.js"
+import {FX_NAMES} from "./fx_traits.js"
 
 const seconds = new Intl.NumberFormat("pt-BR", {maximumFractionDigits: 1})
 const stamp = ms => clock(ms) + "," + Math.floor(ms % 1000 / 100)

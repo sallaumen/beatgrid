@@ -1,3 +1,4 @@
+import {FX_GROUP, FX_NAMES, LAYER, ONE_CLICK_FX} from "./fx_traits.js"
 // The catalog: every one-click effect, what it does to the sound and where Auto places it,
 // as the booth's sheet explains it to the DJ, with the code each sentence answers to.
 // test/js/dj_fx_catalog.test.mjs fails when an effect in ONE_CLICK_FX has no entry here or
@@ -8,8 +9,6 @@
 //   where  where Auto places it (fx_roteiro.js); how many is the level's and the DJ's (fx_settings.js)
 //   code   [{file, symbol}] under assets/js/dj: the effect's numbers, then where the roteiro puts it
 
-import {LAYER} from "./fx_roteiro.js"
-import {FX_GROUP, FX_NAMES, ONE_CLICK_FX} from "./one_click_fx.js"
 
 const engine = symbol => ({file: "one_click_fx.js", symbol})
 const roteiro = symbol => ({file: "fx_roteiro.js", symbol})
