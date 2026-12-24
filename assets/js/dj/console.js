@@ -113,7 +113,7 @@ export const DjConsole = {
       deckElB: byId("dj-audio-b"),
       callbacks: {
         deckStarted: ({deck, trackId}) => {
-          this.lastPlayedId = trackId
+          this.onAir(trackId)
           this.placar?.start()
           this.pushEvent("deck_started", {deck, track_id: trackId})
           window.dispatchEvent(new CustomEvent("beatgrid:playing", {detail: {source: "dj-console"}}))
@@ -123,7 +123,7 @@ export const DjConsole = {
           const {fromTrackId, toTrackId, setId, type, deck, mode, origin, atMs} = event
           this.rehearsal?.stop()
           this.hint = null
-          this.lastPlayedId = toTrackId
+          this.onAir(toTrackId)
           this.pushEvent("transition_started", {
             from_track_id: fromTrackId, to_track_id: toTrackId, type, deck,
             origin, at_ms: atMs, set_id: setId,
@@ -172,7 +172,7 @@ export const DjConsole = {
         transitionCancelled: ({trackId, deck}) => {
           this.handoff.clear()
           this.showHistory.cancelled(trackId)
-          this.lastPlayedId = trackId
+          this.onAir(trackId)
           this.pushEvent("transition_cancelled", {track_id: trackId, deck})
           this.notice(`✕ transição cancelada — deck ${deck.toUpperCase()} de volta ao ar`)
         },
@@ -717,13 +717,15 @@ export const DjConsole = {
       ? {deck: armed.deck, track_id: armed.track.id, planned_track_id: armed.planned_track_id,
          source_track_id: armed.source_track_id, set_id: armed.set_id}
       : null
+    const next = armed || this.pendingHint
     this.pushEvent("console_resync", {
       room_available: !this.outputs.roomMissing,
       deck,
       decks: {a: snap.a.trackId, b: snap.b.trackId},
       paused_deck: pausedSource ? paused : null,
       manual_hint: manualHint,
-      has_hint: !!(this.hint || this.pendingHint),
+      has_hint: !!next,
+      armed: next ? {source_track_id: next.source_track_id, planned_track_id: next.planned_track_id} : null,
       playing_track_id: snap.breather?.fromTrackId ?? (deck ? snap[deck].trackId : null),
       auto: snap.auto,
       loop: this.storedLoop(),
@@ -928,6 +930,12 @@ export const DjConsole = {
     this.loadWave(deck, track)
     this.log(`deck ${deck.toUpperCase()} ← ${track.title}`)
     return true
+  },
+
+  // A record that takes the floor answers whatever load was waiting to fill the silence.
+  onAir(trackId) {
+    this.lastPlayedId = trackId
+    this.pendingLoad = null
   },
 
   retryPendingLoad() {

@@ -1282,7 +1282,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         if (wrapped && !deck.entry && deck.el.paused) deck.play()
         return wrapped
       }
-      if (deck.id !== state.activeDeck || deck.cueState) return
+      if (deck.cueState) return
+      // The muted backup may have paused first, while the recording still sounded.
+      if (deck.id !== state.activeDeck) return releaseDeck(deck)
       if (state.breatherGap) return state.breatherGap.beginGap()
       handleEnded(deck)
     }
@@ -3353,7 +3355,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         state.hint = {...hint, deck: idle}
         return idle // a repeated lookahead cannot revoke a start already requested
       }
-      state.cancelEntry?.()
+      // With both records playing, the next one waits for the outgoing deck: only an
+      // entry reserved on the deck this hint loads has to give way.
+      if (state.pendingEntry === idle) state.cancelEntry?.()
       // A jog-held, auto-scratching or scratch-DROP-owned deck is IN THE DJ'S
       // HANDS — loading over it would make the release play a different track
       // than the one scratching. The scratch[].active case is the palette
