@@ -1053,6 +1053,38 @@ defmodule Beatgrid.Library.TrackQuery do
     |> Repo.all()
   end
 
+  @doc """
+  Present tracks matching every word of `term` in the artist or the title, at most
+  `limit`. A title that starts with the term comes first.
+  """
+  @spec find_present(String.t(), pos_integer()) :: [Track.t()]
+  def find_present(term, limit) do
+    term
+    |> String.split()
+    |> Enum.reduce(where(Track, [t], t.status == :present), &where(&2, ^text_match(&1)))
+    |> order_by([t],
+      desc:
+        fragment("strpos(lower(coalesce(?, ?)), lower(?)) = 1", t.tag_title, t.filename, ^term),
+      asc: t.tag_title,
+      asc: t.tag_artist,
+      asc: t.id
+    )
+    |> limit(^limit)
+    |> preload(:soundcharts_song)
+    |> Repo.all()
+  end
+
+  @doc "The present tracks that entered the library last, newest first."
+  @spec latest_present(pos_integer()) :: [Track.t()]
+  def latest_present(limit) do
+    Track
+    |> where([t], t.status == :present)
+    |> order_by([t], desc: t.inserted_at, desc: t.id)
+    |> limit(^limit)
+    |> preload(:soundcharts_song)
+    |> Repo.all()
+  end
+
   @doc "How many present tracks carry each normalized title."
   @spec present_title_counts([String.t()]) :: %{String.t() => pos_integer()}
   def present_title_counts([]), do: %{}
