@@ -263,8 +263,7 @@ defmodule Beatgrid.LibraryMoveTest do
       File.write!(Path.join(root, "Forró/x.mp3"), "bytes")
 
       %{
-        track:
-          insert(:track, rel_path: "Forró/x.mp3", filename: "x.mp3", genre_folder: "forro")
+        track: insert(:track, rel_path: "Forró/x.mp3", filename: "x.mp3", genre_folder: "forro")
       }
     end
 
