@@ -100,6 +100,9 @@ defmodule Beatgrid.Library.Tracks do
   @spec bpm_histogram(pos_integer()) :: %{integer() => non_neg_integer()}
   defdelegate bpm_histogram(bucket), to: TrackQuery
 
+  @spec tempo_map(pos_integer()) :: %{{String.t(), integer()} => pos_integer()}
+  defdelegate tempo_map(bucket), to: TrackQuery
+
   @spec list_by(keyword()) :: [Track.t()]
   def list_by(opts \\ []), do: TrackQuery.list_by(opts)
 

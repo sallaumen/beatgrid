@@ -501,6 +501,27 @@ defmodule Beatgrid.Library.TrackQuery do
     |> Map.new()
   end
 
+  @doc "Filed present tracks by genre folder and positive effective BPM bucket."
+  @spec tempo_map(pos_integer()) :: %{{String.t(), integer()} => pos_integer()}
+  def tempo_map(bucket) do
+    tempos =
+      library_base(%{})
+      |> where([t], not is_nil(t.genre_folder))
+      |> select([t], %{folder: t.genre_folder})
+      |> select_merge(^%{bpm: effective_bpm()})
+
+    from(t in subquery(tempos),
+      where: t.bpm > 0,
+      select:
+        {{t.folder,
+          selected_as(fragment("(floor(? / ?) * ?)::int", t.bpm, ^bucket, ^bucket), :bucket)},
+         count()},
+      group_by: [t.folder, selected_as(:bucket)]
+    )
+    |> Repo.all()
+    |> Map.new()
+  end
+
   @doc """
   What `Beatgrid.Library.Health` contributes to a library read: `:problem_ids`, the
   tracks behind the `:problema` filter, and `:state_order`, the unhealthy tracks
