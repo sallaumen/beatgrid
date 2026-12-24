@@ -601,6 +601,10 @@ defmodule Beatgrid.Library.Tracks do
   @spec present_paths_except([String.t()]) :: [String.t()]
   defdelegate present_paths_except(observed), to: TrackQuery
 
+  @doc "Tracks with these exact bytes whose file may have been moved outside the app."
+  @spec movable_copies(String.t()) :: [Track.t()]
+  defdelegate movable_copies(sha), to: TrackQuery
+
   @doc "Marks only confirmed absent paths whose tracks are still present in the catalogue."
   @spec mark_missing([String.t()]) :: non_neg_integer()
   def mark_missing([]), do: 0
