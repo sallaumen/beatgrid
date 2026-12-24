@@ -3,6 +3,7 @@ defmodule Beatgrid.Organization.ClassificationAITest do
   use Beatgrid.DataCase, async: false
 
   alias Beatgrid.AI.Mock
+  alias Beatgrid.Library
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Operations
   alias Beatgrid.Organization
@@ -180,6 +181,44 @@ defmodule Beatgrid.Organization.ClassificationAITest do
                Organization.list_by(status: :pending, source: :claude),
                &(&1.track_id == lo.id)
              )
+    end
+
+    @tag :tmp_dir
+    test "a folder the DJ chose is never overruled, even when chosen during the run", %{
+      tmp_dir: root
+    } do
+      File.mkdir_p!(Path.join(root, "Forró Roots"))
+      File.mkdir_p!(Path.join(root, "_Inbox"))
+
+      [filed, inbox] =
+        for {folder, rel} <- [{"forro_roots", "Forró Roots/a.mp3"}, {nil, "_Inbox/b.mp3"}] do
+          File.write!(Path.join(root, rel), "x")
+
+          insert(:track,
+            genre_folder: folder,
+            tag_genre: "Forró Roots",
+            rel_path: rel,
+            filename: Path.basename(rel)
+          )
+        end
+
+      stub(Beatgrid.Tagging.Mock, :write_genre, fn _path, _genre -> :ok end)
+
+      expect(Beatgrid.AI.Mock, :complete, fn _p, _s, _o ->
+        {:ok, _moved, _batch} = Library.move_to_folder(inbox, "forro_roots")
+        verdict = %{"folder" => "mpb", "confidence" => 0.95, "rationale" => "claro"}
+        {:ok, %{"classifications" => for(i <- 1..2, do: Map.put(verdict, "index", i))}}
+      end)
+
+      assert %{suggested: 2, auto_filed: 0} =
+               ClassificationAI.reclassify(tracks: [filed, inbox])
+
+      for {track, rel} <- [{filed, "Forró Roots/a.mp3"}, {inbox, "Forró Roots/b.mp3"}] do
+        assert %{genre_folder: "forro_roots", rel_path: ^rel, tag_genre: "Forró Roots"} =
+                 Tracks.get(track.id)
+      end
+
+      assert Organization.count(status: :pending, source: :claude) == 2
     end
 
     @tag :tmp_dir

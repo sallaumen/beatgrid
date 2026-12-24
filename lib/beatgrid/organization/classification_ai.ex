@@ -144,8 +144,10 @@ defmodule Beatgrid.Organization.ClassificationAI do
   end
 
   # True only when the suggestion was auto-applied (moved on disk) successfully.
+  # A folder the DJ chose, even while this run was asking the AI, is never overruled:
+  # that suggestion waits in Revisão.
   defp maybe_auto_file(suggestion, confidence, track, folder) do
-    if is_number(confidence) and confidence >= auto_file_confidence() do
+    if is_number(confidence) and confidence >= auto_file_confidence() and unfiled?(track.id) do
       case Review.file_track(suggestion, suggestion.batch_id) do
         :failed ->
           Logger.warning("auto-arquivar falhou para track #{track.id} (#{folder})",
@@ -161,6 +163,8 @@ defmodule Beatgrid.Organization.ClassificationAI do
       false
     end
   end
+
+  defp unfiled?(id), do: match?(%{genre_folder: nil}, Tracks.get(id))
 
   defp to_results(list, tracks) do
     list
