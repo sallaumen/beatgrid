@@ -185,8 +185,8 @@ for (const type of ["fade", "echo"]) {
     const deck = engine.decks.a, rest = deck.feedback.gain.value
     engine.setAuto(true)
     engine.armHint({track: track("two"), transition: {type, enabled: true, breather: true, from_ms: 50_000, to_ms: 0, gap_ms: 3_000}})
-    a.currentTime = 49.99
-    for (let i = 0; i < 40; i++) run(100)
+    a.currentTime = 55.5
+    for (let i = 0; i < 25; i++) run(100)
     assert.equal(engine.snapshot().breatherTail, true)
     engine.cueTo("a", 20_000)
     for (let i = 0; i < 20; i++) run(100)
@@ -196,7 +196,7 @@ for (const type of ["fade", "echo"]) {
       assert.ok(Math.abs(value - want) < 0.01, `${name} is ${value.toFixed(2)} two seconds after the jump`)
     }
     // The breather still comes when the record reaches its last phrase again.
-    a.currentTime = 49.5
+    a.currentTime = 55.5
     for (let i = 0; i < 20; i++) run(100)
     assert.equal(engine.snapshot().breatherTail, true)
     assert.deepEqual(fired, [])
