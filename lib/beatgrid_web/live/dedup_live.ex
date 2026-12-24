@@ -197,23 +197,35 @@ defmodule BeatgridWeb.DedupLive do
 
   # The first click on a group that moves files only asks; the second, on the
   # confirmation rendered for that same group and keeper, moves them.
-  def handle_event("resolve", %{"group" => gid, "track" => keeper_id}, socket) do
+  def handle_event(event, %{"group" => gid, "track" => keeper_id}, socket)
+      when event in ["resolve", "confirm_group"] do
     # The confirmation must correspond to the rendered keeper, not to a newer
     # server-side radio choice the browser has not rendered yet.
     with true <- socket.assigns.picks[gid] == keeper_id,
          %{status: :pending} = group <- Dedup.get_group(gid),
          true <- eligible_keeper?(group, keeper_id),
          true <- current_preview?(socket, group) do
-      if socket.assigns.confirm == {:group, gid} or non_keeper_count(group, keeper_id) == 0,
-        do: {:noreply, socket |> assign(confirm: nil) |> resolve(gid, keeper_id)},
-        else: {:noreply, assign(socket, confirm: {:group, gid})}
+      confirmed? = event == "confirm_group" and socket.assigns.confirm == {:group, gid}
+
+      cond do
+        confirmed? or non_keeper_count(group, keeper_id) == 0 ->
+          {:noreply, socket |> assign(confirm: nil) |> resolve(gid, keeper_id)}
+
+        event == "resolve" ->
+          {:noreply, assign(socket, confirm: {:group, gid})}
+
+        true ->
+          {:noreply, socket}
+      end
     else
       _ -> {:noreply, socket |> load() |> assign(undo: {:stale, gid}, confirm: nil)}
     end
   end
 
-  def handle_event("resolve_batch", _, %{assigns: %{confirm: :batch}} = socket),
+  def handle_event("confirm_batch", _, %{assigns: %{confirm: :batch}} = socket),
     do: apply_batch(socket, :batch)
+
+  def handle_event("confirm_batch", _, socket), do: {:noreply, socket}
 
   def handle_event("resolve_batch", _, socket) do
     a = socket.assigns
@@ -841,6 +853,11 @@ defmodule BeatgridWeb.DedupLive do
               const groups = this.groups();
               const group = event.target.closest("[data-dedup-group]");
               const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+              // A held key can outlive a preview patch or even the current group.
+              if (event.repeat && ["Enter", "m", "z", " "].includes(key)) {
+                event.preventDefault();
+                return;
+              }
               const press = (root, selector) => {
                 const control = root && root.querySelector(selector);
                 if (control && !control.disabled) control.click();
@@ -863,7 +880,7 @@ defmodule BeatgridWeb.DedupLive do
                 press(group, "[data-dedup-cancel]");
               } else if (key === "Enter" || key === " ") {
                 // A focused control keeps its own Enter and Space.
-                if (event.target.closest("button, a, input, label")) return;
+                if (event.target.closest("button, a, input, label, summary")) return;
                 if (key === "Enter") press(group, "[data-dedup-primary]");
                 else press(group, "[data-chosen] .cover-preview button");
               } else {
@@ -1091,7 +1108,7 @@ defmodule BeatgridWeb.DedupLive do
           </button>
           <button
             type="button"
-            phx-click={if @manual?, do: "apply_selected", else: "resolve_batch"}
+            phx-click={if @manual?, do: "apply_selected", else: "confirm_batch"}
             class="booth-feedback booth-press rounded-md bg-green px-3 py-2 text-body font-semibold text-[#0b0c10] hover:bg-green/90"
           >
             Confirmar e mover {@copies}
@@ -1428,7 +1445,7 @@ defmodule BeatgridWeb.DedupLive do
         <button
           :if={@keeper_id}
           type="button"
-          phx-click="resolve"
+          phx-click={if @confirming?, do: "confirm_group", else: "resolve"}
           phx-value-group={@group.id}
           phx-value-track={@keeper_id}
           data-dedup-primary
