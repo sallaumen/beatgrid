@@ -1223,6 +1223,74 @@ test("a manual crossfader move wins over the second phase of a bass swap", t => 
   assert.equal(engine.snapshot().xfadePos, 0.27)
 })
 
+for (const type of ["crossfade", "fade", "filter", "lowpass", "echo", "bass_swap"]) {
+  test(`closing the incoming deck by hand during ${type} keeps the record on the floor`, async t => {
+    const cancelled = []
+    const {engine, a, b, hint, tick} = booth(t, {transitionCancelled: e => cancelled.push(e.trackId)})
+    hint({type, from_ms: 48_000})
+    a.at(48)
+    await Promise.resolve()
+    tick(700)
+    engine.setCrossfader(0)
+    tick(30_000)
+    assert.equal(engine.snapshot().xfadePos, 0)
+    assert.equal(a.paused, false)
+    assert.equal(engine.decks.a.gain.gain.value, 1)
+    assert.equal(b.paused, true)
+    assert.equal(engine.sessionDeck(), "a")
+    assert.equal(cancelled.length, 1)
+  })
+}
+
+test("a quick cut back during a blend stays part of the blend", async t => {
+  const cancelled = []
+  const {engine, a, b, hint, tick} = booth(t, {transitionCancelled: e => cancelled.push(e)})
+  hint({type: "crossfade", from_ms: 48_000})
+  a.at(48)
+  await Promise.resolve()
+  tick(700)
+  engine.setCrossfader(0)
+  tick(300)
+  engine.setCrossfader(1)
+  tick(30_000)
+  assert.deepEqual(cancelled, [])
+  assert.equal(a.paused, true)
+  assert.equal(b.paused, false)
+})
+
+test("a resting MIDI fader cannot take the floor from the record AUTO put on air", async t => {
+  const away = []
+  const {engine, a, hint, tick} = booth(t, {handAway: e => away.push(e.control)})
+  const midi = code => engine.setCrossfader(code / 127, 1 / 127)
+  engine.setCrossfader(0)
+  midi(0)
+  hint({type: "cut", from_ms: 48_000, to_ms: 0})
+  a.at(48)
+  await Promise.resolve()
+  tick(1000)
+  assert.equal(engine.snapshot().xfadePos, 1)
+  midi(1)
+  midi(0)
+  assert.equal(engine.snapshot().xfadePos, 1, "noise at rest")
+  midi(12)
+  assert.equal(engine.snapshot().xfadePos, 1, "a bump")
+  assert.deepEqual(away, ["crossfader"])
+  midi(127)
+  midi(90)
+  assert.equal(engine.snapshot().xfadePos, 90 / 127, "the hand reached the position on screen")
+})
+
+test("a resting MIDI pitch fader cannot undo SYNC on the record that is playing", t => {
+  const {engine} = booth(t)
+  const step = .4 / 126
+  engine.setRate("a", 1, step)
+  engine.setRate("a", 1.06)
+  engine.setRate("a", 1 + step, step)
+  assert.equal(engine.decks.a.baseRate, 1.06)
+  engine.setRate("a", 1.08, step)
+  assert.equal(engine.decks.a.baseRate, 1.08, "a real move that crosses the tempo takes over")
+})
+
 test("AUTO waits for the DJ to release the armed platter at the end of the other deck", async t => {
   const {engine, a, b, hint, advances} = booth(t)
   hint(null)
