@@ -3,15 +3,18 @@ import test from "node:test"
 import {mountDeckFace} from "../../assets/js/dj/deck_face.js"
 
 // Any id the face asks for exists; the tests look only at the ones they name.
+const view = new EventTarget()
+
 function element(id) {
   const classes = new Set(), attributes = {}
-  return Object.assign(new EventTarget(), {
-    id, dataset: {}, style: {setProperty() {}, removeProperty() {}}, children: [], textContent: "", value: "", hidden: false, disabled: false, title: "",
+  const node = Object.assign(new EventTarget(), {
+    id, ownerDocument: {defaultView: view}, dataset: {}, style: {setProperty() {}, removeProperty() {}}, children: [], textContent: "", value: "", hidden: false, disabled: false, title: "",
     classList: {add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c), toggle: (c, on) => on ? classes.add(c) : classes.delete(c)},
     setAttribute(name, value) { attributes[name] = value }, getAttribute: name => attributes[name] ?? null, removeAttribute(name) { delete attributes[name] },
-    appendChild(child) { this.children.push(child) }, set innerHTML(_none) { this.children.length = 0 },
+    appendChild(child) { this.children.push(child) },
     querySelector: () => element("part"), querySelectorAll: () => [], setPointerCapture() {}, closest: () => null, focus() {}
   })
+  return Object.defineProperty(node, "innerHTML", {set() { node.children.length = 0 }})
 }
 
 function rig({audible = false, lyrics = null} = {}) {
