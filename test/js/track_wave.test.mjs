@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {mountTrackWave} from "../../assets/js/track_wave.js"
 
-function fixture(t) {
+function fixture(t, view) {
   const bars = [], answers = {}
   const pen = {scale() {}, fillRect: (x, y, w, h) => bars.push(h)}
   const canvas = {clientWidth: 9, clientHeight: 10, getContext: () => pen}
@@ -18,7 +18,7 @@ function fixture(t) {
   }
   const reply = (url, levels) =>
     answers[url]({ok: Boolean(levels), arrayBuffer: async () => Uint8Array.from(levels).buffer})
-  return {wave: mountTrackWave(canvas), bars, reply}
+  return {wave: mountTrackWave(canvas, view), bars, reply}
 }
 
 test("each bar takes the loudest slice it covers, against the record's own peak", async t => {
@@ -37,4 +37,12 @@ test("a slow answer for the previous record never lands on the next one", async 
   reply("/a", [100, 100, 100])
   assert.equal(await first, false)
   assert.deepEqual(bars, [])
+})
+
+test("a stretch that starts before the record leaves that part blank", async t => {
+  const {wave, bars, reply} = fixture(t, {from: -.5, to: 1})
+  const shown = wave.show("/a")
+  reply("/a", [100, 50])
+  await shown
+  assert.deepEqual(bars, [10, 5])
 })
