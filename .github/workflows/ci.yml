@@ -204,6 +204,8 @@ jobs:
         run: mix run --no-start test/browser/set_timeline.exs
         env:
           BEATGRID_BROWSER: webkit
+      - name: Library keys, number filters and order after a reconnect in WebKit
+        run: mix run --no-start test/browser/library_keys.exs
       - name: Set preparation from the crate and back in WebKit
         run: mix run --no-start test/browser/set_preparation.exs
         env:
