@@ -5,6 +5,7 @@ defmodule BeatgridWeb.MixesLive do
   import BeatgridWeb.UI
 
   alias Beatgrid.Mixes
+  alias Beatgrid.YouTube.Link
   alias BeatgridWeb.MixPresentation
 
   @impl true
@@ -408,11 +409,6 @@ defmodule BeatgridWeb.MixesLive do
   defp source_name(:description), do: "descrição"
   defp source_name(_other), do: "—"
 
-  defp youtube_search_url(segment) do
-    query = [segment.artist, segment.title] |> Enum.reject(&is_nil/1) |> Enum.join(" ")
-    "https://www.youtube.com/results?search_query=" <> URI.encode(query)
-  end
-
   attr :mix, :map, required: true
 
   # One bar per recording, in the detail's three colours; each count opens the
@@ -532,7 +528,7 @@ defmodule BeatgridWeb.MixesLive do
               Ouvir no set
             </.link>
             <a
-              href={youtube_search_url(segment)}
+              href={Link.search_url([segment.artist, segment.title])}
               target="_blank"
               rel="noopener"
               aria-label={"Buscar no YouTube: #{segment.title} (nova aba)"}
