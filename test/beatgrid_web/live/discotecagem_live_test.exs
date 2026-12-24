@@ -2562,6 +2562,61 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert render(view) =~ "Discotecagem"
   end
 
+  describe "a booth coming back from an outage" do
+    test "goes on with a set that ran dry with Auto on", %{conn: conn} do
+      {set, [a, b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 121.0}])
+      view = open_console(conn, set)
+
+      render_hook(view, "console_resync", %{
+        "set_id" => set.id,
+        "auto" => true,
+        "decks" => %{"a" => a.id, "b" => nil},
+        "ended" => %{"deck" => "a", "track_id" => a.id}
+      })
+
+      id = b.id
+      assert_push_event(view, "dj_load", %{deck: "b", autoplay: true, track: %{id: ^id}})
+    end
+
+    test "keeps the next record of a paused one that lost its seat", %{conn: conn} do
+      {set, [a, b, c]} = set_with_tracks([{"Um", 120.0}, {"Dois", 121.0}, {"Três", 122.0}])
+      :ok = Sets.remove(set, b)
+      view = open_console(conn, set)
+
+      render_hook(view, "console_resync", %{
+        "set_id" => set.id,
+        "auto" => true,
+        "decks" => %{"a" => b.id, "b" => c.id},
+        "paused_deck" => "a",
+        "has_hint" => true,
+        "armed" => %{"source_track_id" => b.id, "planned_track_id" => c.id}
+      })
+
+      id = c.id
+      assert_push_event(view, "dj_hint", %{track: %{id: ^id}})
+      refute is_nil(a)
+    end
+
+    test "hears what was written about its records meanwhile", %{conn: conn} do
+      {set, [a, _b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 121.0}])
+      lines = [%{"ms" => 12_000, "end_ms" => 15_000, "label" => "Olha pro céu"}]
+      Repo.insert!(%TrackLyrics{track_id: a.id, sha256: "a", file: %{}, lines: lines})
+      {:ok, _} = Tracks.update(a, %{beat_times_ms: [500, 1_000]})
+      view = open_console(conn, set)
+
+      render_hook(view, "console_resync", %{
+        "set_id" => set.id,
+        "deck" => "a",
+        "playing_track_id" => a.id,
+        "decks" => %{"a" => a.id, "b" => nil}
+      })
+
+      id = a.id
+      assert_push_event(view, "dj_lyrics", %{track_id: ^id, lyrics: ^lines, transcribed: true})
+      assert_push_event(view, "dj_grid", %{recording_id: ^id, beats: [500, 1_000]})
+    end
+  end
+
   describe "the reserve a booth without a server plays from" do
     defp reserved(view) do
       assert_push_event(view, "dj_reserve", %{hints: [_ | _] = hints}, 2_000)
