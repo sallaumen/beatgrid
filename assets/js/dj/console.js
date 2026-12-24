@@ -120,13 +120,13 @@ export const DjConsole = {
         },
         showSettled: event => this.showHistory.gesture(event),
         transitionStarted: event => {
-          const {fromTrackId, toTrackId, setId, type, deck, mode, origin, atMs} = event
+          const {fromTrackId, toTrackId, setId, type, deck, mode, origin, atMs, postponed} = event
           this.rehearsal?.stop()
           this.hint = null
           this.onAir(toTrackId)
           this.pushEvent("transition_started", {
             from_track_id: fromTrackId, to_track_id: toTrackId, type, deck,
-            origin, at_ms: atMs, set_id: setId,
+            origin, postponed, at_ms: atMs, set_id: setId,
           })
           const tag = origin === "rehearsal" ? " (ensaio)" : mode === "manual" ? " (manual)" : ""
           const name = origin === "rehearsal" ? this.rehearsal.name(type, true) : type.toUpperCase()

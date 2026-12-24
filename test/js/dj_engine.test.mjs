@@ -6859,3 +6859,58 @@ test("a faded-out record frees its deck even when the muted backup reaches the e
   assert.equal(engine.decks.a.audible(), false)
   assert.deepEqual(freed, ["a"])
 })
+
+for (const dead of [false, true]) {
+  test(`grabbing a nudged recording and letting go resumes it, dead backup: ${dead}`, async t => {
+    const id = "nudged-grab-" + dead
+    const {engine} = await scratchBooth(t, id, 2)
+    engine.stopAll()
+    engine.loadDeck("a", {id, src: "music"}, {autoplay: true})
+    const deck = engine.decks.a
+    engine.setVinylMode("a", true)
+    deck.playDecoded(getDeckAudio(id), 2, engine.deckMix("a"))
+    if (dead) { deck.el.pause(); deck.el.error = {code: 3}; deck.el.dispatchEvent(new Event("error")) }
+    engine.ctx.currentTime += .5
+    engine.jogTurn("a", 8)
+    assert.ok(deck.entry)
+    engine.jogTouch("a", true)
+    engine.jogTouch("a", false)
+    assert.ok(deck.audible())
+    assert.ok(deck.entry)
+    assert.equal(deck.playbackRate, 1)
+  })
+}
+
+test("a hot cue or loop wrap right after SYNC keeps the synced tempo", t => {
+  const {engine, deck} = spinningDeck(t, "b", false)
+  assert.ok(engine.sync("b"))
+  engine.cueTo("b", 4000)
+  engine.ctx.currentTime += .1
+  assert.equal(deck.baseRate, .9375)
+  assert.equal(deck.playbackRate, .9375)
+})
+
+test("a replacement parked on a verse enters from that verse at the natural end", async t => {
+  const {a, b, engine, hint, tick} = booth(t)
+  const planned = {type: "cut", from_ms: 60_000, to_ms: 500, finish_at_end: true, ending_gap_ms: 500}
+  hint(planned)
+  engine.loadDeck("b", {id: "verse", src: "verse", duration_ms: 60_000}, {atMs: 21_000})
+  engine.armHint({track: {id: "verse", src: "verse"}, transition: {...planned, to_ms: null}})
+  assert.equal(engine.decks.b.platterTime(), 21, "a reconnect sends the same hint again")
+  a.end()
+  tick(600)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+  assert.equal(b.currentTime, 21)
+})
+
+for (const wait of [0, 4000]) {
+  test(`AUTO reports a boundary the DJ postponed by ${wait} ms`, async t => {
+    const {engine, a, hint, advances} = booth(t)
+    hint({type: "cut", from_ms: 48_000, to_ms: 0})
+    if (wait) engine.postponeFire(wait)
+    a.at(48 + wait / 1000)
+    await Promise.resolve()
+    assert.deepEqual(advances.map(e => e.postponed), [wait > 0])
+  })
+}
