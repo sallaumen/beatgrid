@@ -13,7 +13,7 @@ import {gridPhase} from "../../../assets/js/dj/fx_booth.js"
 import * as roteiro from "../../../assets/js/dj/fx_roteiro.js"
 import {AUTO_LEVEL_ORDER} from "../../../assets/js/dj/fx_visuals.js"
 import {lineSpans} from "../../../assets/js/dj/lyrics_lane.js"
-import {FX_GROUP} from "../../../assets/js/dj/one_click_fx.js"
+import {FX_GROUP} from "../../../assets/js/dj/fx_traits.js"
 
 const tuning = process.env.ROTEIRO_SETTINGS ? JSON.parse(process.env.ROTEIRO_SETTINGS) : null
 const planRoteiro = args => roteiro.planRoteiro(tuning ? {...args, settings: {...tuning, level: args.level}} : args)

@@ -1,7 +1,7 @@
 // The transport keeps running. Repete plays the first two beats twice and
 // restores the original a full bar before the arrival, including any pickup.
-import {FX_GROUP} from "./one_click_fx.js"
 import {isSectionCue} from "./section_cue.js"
+import {FX_GROUP} from "./fx_traits.js"
 
 const BAR = 4
 const MAX_DRIFT_MS = 15

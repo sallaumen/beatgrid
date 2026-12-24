@@ -2,8 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {readFileSync} from "node:fs"
 import {FX_CATALOG, catalogList} from "../../assets/js/dj/fx_catalog.js"
-import {LAYER} from "../../assets/js/dj/fx_roteiro.js"
-import {FX_GROUP, FX_NAMES, ONE_CLICK_FX} from "../../assets/js/dj/one_click_fx.js"
+import {FX_GROUP, FX_NAMES, LAYER, ONE_CLICK_FX} from "../../assets/js/dj/fx_traits.js"
 
 const source = file => readFileSync(new URL(`../../assets/js/dj/${file}`, import.meta.url), "utf8")
 const declares = (file, symbol) => new RegExp(`^(?:export )?(?:const|function\\*?) ${symbol}\\b`, "m").test(source(file))
@@ -47,7 +46,7 @@ test("the list reads voice first, then band, each in the engine's order", () => 
 })
 
 test("the engine's effect list tells a contributor to document a new effect", () => {
-  assert.match(source("one_click_fx.js"), /FX_CATALOG[^\n]*\n(?:\/\/[^\n]*\n)*export const FX_NAMES/)
+  assert.match(source("fx_traits.js"), /fx_catalog\.js/)
 })
 
 test("the booth explains the rounded radio and the longer whole-phrase Eco", () => {

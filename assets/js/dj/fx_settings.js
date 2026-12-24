@@ -4,7 +4,7 @@
 
 import {AUTO_LEVELS} from "./fx_visuals.js"
 import {FX_PROFILES, findProfile, paletteFor, profileId, profileRules} from "./fx_profiles.js"
-import {ONE_CLICK_FX} from "./one_click_fx.js"
+import {ONE_CLICK_FX} from "./fx_traits.js"
 
 export {FX_PROFILES, profileId}
 
@@ -189,21 +189,13 @@ export function levelUses(settings, kind) {
   const level = typeof settings === "string" ? settings : settings?.level
   if (!knownLevel(level)) return false
   const rules = AUTO_LEVELS[level]
+  if (FX_CAPS[kind]) return rules[FX_CAPS[kind].rule] > 0
   switch (kind) {
     case "eco": case "pingpong": case "dub": return rules.alternate.includes(kind)
     case "salao": return true
     case "subida": return rules.band > 0
     case "radio": return rules.band > 0 && rules.radio
     case "jato": case "varredura": case "phaser": case "tremolo": return rules.beds.includes(kind)
-    case "queda": return rules.quedaMax > 0
-    case "reverso": return rules.reversoMax > 0
-    case "oitava": return rules.oitavaMax > 0
-    case "foco": return rules.focoMax > 0
-    case "suspensao": return rules.suspensaoMax > 0
-    case "calor": return rules.calorMax > 0
-    case "acento": return rules.acentoMax > 0
-    case "horizonte": return rules.horizonteMax > 0
-    case "repete": return rules.repeteMax > 0
     default: return false
   }
 }

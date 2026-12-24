@@ -33,6 +33,7 @@ import {lineSpans} from "./lyrics_lane.js"
 import {prepareHarmonic, harmonicRateSafe} from "./fx_harmonic.js"
 import {suspensionProfile} from "./fx_tonal.js"
 import {getDeckAudio, getScratchPcm} from "./waveform.js"
+import {BEDS, BUS, CATCHES, DRY_FX, FILTER_FX, FX_GROUP, ONE_CLICK_FX, PEAK_FX, PLANNED_FX, SOLO_FX, THROWS, TRANSITION_FX, WHOLE_FX, isSupportFx} from "./fx_traits.js"
 
 const LEAD_MS = 150 // how far ahead of the spot the automation is scheduled
 const MIN_AHEAD_MS = 120 // the earliest spot findSpot offers (scheduling room)
@@ -129,45 +130,8 @@ export const ROOM_TAIL_MS = ROOM.rt60 * 1000
 // Shared with the booth and the roteiro: one source for each number and name.
 export const ROOM_MIN_GAP_MS = ROOM.minGapMs
 export const SUBIDA_BEATS = SUBIDA.beats
-// A voice move's name has to fit its chip on the pauta (pauta_view.js chipWidth: 84 px at the
-// narrowest): "Reverso", not "Eco reverso".
-// The effect list. Adding one? Name it here and in ONE_CLICK_FX, give it its lane (fx_roteiro.js
-// LAYER) and its group (FX_GROUP), and write its FX_CATALOG entry in fx_catalog.js: what it does to
-// the sound, where Auto places it, and the symbols that back each sentence. The booth's sheet shows
-// that entry to the DJ, and test/js/dj_fx_catalog.test.mjs fails while an effect has none.
-export const FX_NAMES = Object.freeze({eco: "Eco voz", salao: "Salão", pingpong: "Ping-pong", plateia: "Plateia", subida: "Subida", radio: "Rádio",
-  dub: "Dub", jato: "Jato", varredura: "Varredura", repete: "Repete",
-  queda: "Queda do grave", reverso: "Reverso", phaser: "Phaser", tremolo: "Tremolo", horizonte: "Horizonte", acento: "Acento", calor: "Calor", suspensao: "Suspensão", foco: "Foco", oitava: "Oitava"})
-
-export const ONE_CLICK_FX = Object.freeze(["eco", "salao", "radio", "plateia", "subida", "pingpong",
-  "dub", "jato", "varredura", "repete", "queda", "reverso", "phaser", "tremolo", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"])
-export const isSupportFx = kind => kind === "acento"
-// Effects that hang on a line's last syllable and ring into the rest.
-const THROWS = Object.freeze(["eco", "salao", "pingpong", "dub"])
-// The throws that catch the line's last words and repeat them (catchBeats).
-const CATCHES = Object.freeze(["eco", "pingpong"])
-// Effects that drive the deck's own filters (high-pass, low-pass): one at a time.
-const FILTER_FX = Object.freeze(["radio", "subida", "varredura"])
-// Effects that drive the deck's dry signal (the throws ring on beside it): one at a time.
-const DRY_FX = Object.freeze(["repete", "tremolo"])
-// Effects a transition takes from the deck: the filters and the dry are its tools too.
-const TRANSITION_FX = Object.freeze([...FILTER_FX, ...DRY_FX, "horizonte", "acento", "calor", "suspensao", "foco", "oitava"])
-// Blocks of the band laid on the phrase grid (a hand) or where the roteiro put them (Auto).
-// Effects that sound through a bus of their own beside the dry, and the bus each one owns.
-const BUS = Object.freeze({eco: "echo", salao: "room", pingpong: "pingpong", dub: "dub", jato: "jato", repete: "repete",
-  reverso: "reverso", phaser: "phaser"})
-// Effects that can lift a peak over the record's own: the remix headroom watches while they sound.
-// A climbing high-pass cuts level, yet it turns a hot record's flat tops into spikes over its own peak.
-const PEAK_FX = Object.freeze(["dub", "jato", "varredura", "eco", "pingpong", "radio", "subida", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"])
 // The slope of a gate's default edge: short enough to keep the stroke, long enough not to click.
 const EDGE_S = 0.003
-const BEDS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"])
-// Moves of the roteiro that sound exactly where it put them (plannedSpot); the reverse echo runs into its word.
-const PLANNED_FX = Object.freeze(["radio", "reverso", ...BEDS])
-// What each effect drives: two effects of one group never sound together on a deck.
-export const FX_GROUP = Object.freeze({eco: "eco", salao: "salao", pingpong: "pingpong", dub: "dub", jato: "jato",
-  plateia: "voz", radio: "filtro", subida: "filtro", varredura: "filtro", repete: "seco",
-  queda: "grave", reverso: "reverso", phaser: "phaser", tremolo: "seco", horizonte: "espaco", acento: "apoio", calor: "cor", suspensao: "halo", foco: "tonal", oitava: "tonal"})
 // The block each band effect takes when nothing else sizes it, in beats.
 export const BED_BEATS = Object.freeze({subida: SUBIDA.beats, jato: JATO.beats, varredura: VARREDURA.beats,
   repete: REPETE.beats, queda: QUEDA.beats, phaser: PHASER.beats, tremolo: TREMOLO.beats, horizonte: HORIZONTE.beats, acento: ACENTO.beats, calor: CALOR.beats, suspensao: SUSPENSION.beats, foco: FOCO.beats, oitava: OCTAVE.beats})
@@ -267,10 +231,10 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
   if (BEDS.includes(kind)) {
     // The block ends on the next phrase's downbeat that leaves room for all of it.
     // The Queda is always its one bar; the Tremolo takes whole bars only.
-    const held = FX_BLOCKS.includes(beats) && kind !== "queda" && kind !== "acento" && (kind !== "tremolo" || beats % BAR_BEATS === 0) && (!["horizonte", "calor", "suspensao", "foco", "oitava"].includes(kind) || [4, 8].includes(beats))
+    const held = FX_BLOCKS.includes(beats) && kind !== "queda" && kind !== "acento" && (kind !== "tremolo" || beats % BAR_BEATS === 0) && (!SOLO_FX.includes(kind) || [4, 8].includes(beats))
     const block = held ? beats : BED_BEATS[kind]
     const drop = grid.line(grid.shift(start, block), PHRASE_BEATS, "ceil")
-    if (["repete", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"].includes(kind) && drop > durationMs) return null
+    if (WHOLE_FX.includes(kind) && drop > durationMs) return null
     const from = grid.shift(drop, -block)
     // A phrase outside a beat loop is unreachable. A manual sweep can
     // start on the loop's own pulse and run across successive passes.
@@ -344,7 +308,7 @@ export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity}
   const plannedEnd = verse ? move.tailMs : move.landMs
   const startMs = Math.max(move.fromMs, positionMs + MIN_AHEAD_MS), endMs = Math.min(plannedEnd, durationMs)
   // Both gestures need the whole passage. Seeking into a verse cannot trigger a fragment.
-  if ((verse || kind === "repete" || kind === "horizonte" || kind === "acento" || kind === "calor" || kind === "suspensao" || kind === "foco" || kind === "oitava") && (startMs > move.fromMs || endMs < plannedEnd)) return null
+  if ((verse || WHOLE_FX.includes(kind)) && (startMs > move.fromMs || endMs < plannedEnd)) return null
   if (!(endMs - startMs >= 60_000 / bpm)) return null
   return {kind, startMs, endMs, anchor: ["radio", "reverso"].includes(kind) ? "voz" : "frase", label: move.label ?? null, gapMs: null, voiceAtMs: null,
     ...(verse ? {verse: true} : {}),
@@ -1588,7 +1552,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       return {ok: false, reason: "ocupado"}
     }
     if (!isSupportFx(kind) && !supports(kind) && live.acento && competes("acento")) cancel("acento", "filter")
-    const isolated = effect => ["horizonte", "calor", "suspensao", "foco", "oitava"].includes(effect)
+    const isolated = effect => SOLO_FX.includes(effect)
     // A future climb may arm while the solo is still ringing. Only the same
     // physical group (Foco and Oitava) must wait even for disjoint passages.
     const conflicts = other => other !== kind && (isolated(kind) ? band(other) : isolated(other) && band(kind)) &&

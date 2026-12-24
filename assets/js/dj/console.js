@@ -412,7 +412,7 @@ export const DjConsole = {
       save: async (id, profile) => (await this.pushEvent("save_fx_profile", {set_id: id, profile})).ok
     }
     this.fxBooth = mountFxBooth({engine: this.engine, doc: document, track: d => this.tracks[d],
-      accents: ACCENTS, log: msg => this.log(msg), notice: msg => this.notice(msg), seeds, profileSet})
+      accents: ACCENTS, log: msg => this.log(msg), seeds, profileSet})
     this.pautas = Object.fromEntries(["a", "b"].map(d =>
       [d, mountPauta({root: byId(`dj-pauta-${d}`), d, fx: this.fxBooth})]))
     this.padModes = mountPadModes({doc: document, storage: padStorage})

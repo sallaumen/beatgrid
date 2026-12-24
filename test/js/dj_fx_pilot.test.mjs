@@ -7,11 +7,12 @@ import {audioClock} from "./fixtures/audio_clock.mjs"
 import {gridPhase, mountFxBooth} from "../../assets/js/dj/fx_booth.js"
 import {FX_SETTINGS_KEY, defaultFxSettings, profileId, readFxSettings, setEffect, setLevel, setMix, setProfile} from "../../assets/js/dj/fx_settings.js"
 import {AUTO_LEVELS} from "../../assets/js/dj/fx_visuals.js"
-import {FX_GROUP, FX_NAMES, createOneClickFx} from "../../assets/js/dj/one_click_fx.js"
+import {createOneClickFx} from "../../assets/js/dj/one_click_fx.js"
 import {planRoteiro} from "../../assets/js/dj/fx_roteiro.js"
 import {mountPauta} from "../../assets/js/dj/pauta_view.js"
 import {loadPeaks} from "../../assets/js/dj/waveform.js"
 import {fakeDocument} from "./fixtures/fake_dom.mjs"
+import {FX_GROUP, FX_NAMES} from "../../assets/js/dj/fx_traits.js"
 
 class Param {
   value = 0

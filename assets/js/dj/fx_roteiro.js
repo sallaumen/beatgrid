@@ -4,18 +4,13 @@
 // and in the pilot. A hand on a pad is independent of this arrangement.
 import {remixPickup, repeatAnswer, stereoAnswers} from "./fx_remix.js"
 import {beatGrid} from "./beat_grid.js"
-import {trackCaps, tunedRules} from "./fx_settings.js"
+import {FX_CAPS, trackCaps, tunedRules} from "./fx_settings.js"
 import {DEFAULT_AUTO_LEVEL, audibleStart, autoEligible, located, throwArmWindow} from "./fx_visuals.js"
 import {lineSpans} from "./lyrics_lane.js"
-import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, REVERSO_TAKE_BEATS, isSupportFx, measuredThrowStart, planFor, recommendedBeats, repeatedMotif, radioMotifFits, sizeSpot, voiceReturnWindow} from "./one_click_fx.js"
+import {ROOM_MIN_GAP_MS, REVERSO_BEATS, REVERSO_TAKE_BEATS, lineKey as key, measuredThrowStart, planFor, recommendedBeats, repeatedMotif, radioMotifFits, sizeSpot, voiceReturnWindow} from "./one_click_fx.js"
 import {isSectionCue} from "./section_cue.js"
+import {FX_GROUP, FX_NAMES, LAYER, SOLO_FX, isSupportFx} from "./fx_traits.js"
 
-export const LAYER = Object.freeze({eco: "voz", salao: "voz", pingpong: "voz", dub: "voz", plateia: "voz",
-  subida: "banda", radio: "banda", jato: "banda", varredura: "banda", repete: "banda",
-  queda: "banda", reverso: "voz", phaser: "banda", tremolo: "banda", horizonte: "banda", acento: "banda", calor: "banda", suspensao: "banda", foco: "banda", oitava: "banda"})
-export const NAMES = FX_NAMES
-
-const ROOM_MIN_GAP_MS = 1_500 // shared with one_click_fx.js (ROOM.minGapMs): the rest Salão needs
 const RADIO_BEATS = 8 // the radio's run into the first voice
 const BREAK_BEATS = 8 // the voice away this long: the band plays alone
 const VERSE_ROOM_BEATS = 48 // twelve bars at most for one sustained Salão, unless the DJ asks for more
@@ -29,9 +24,6 @@ const END_CLEAR_BEATS = 8 // no bed in the record's last bars: the breather and 
 const WORTH = Object.freeze({hook: 8, rest: 8, jet: 7, returnClimb: 6, drop: 6, swell: 6, markedClimb: 5, roll: 5, radio: 4, refrainClimb: 3})
 // The beds that may take a whole passage the band plays alone.
 const PASSAGE_BEDS = Object.freeze(["jato", "phaser"])
-
-// shared with one_click_fx.js (lineKey): two lines are the same when their words are
-const key = label => (label || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim()
 
 // The seed's dice: a small generator, the same numbers for the same seed.
 function dice(seed) {
@@ -207,7 +199,8 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
     verseRooms(spans, protectedSpans, rules, beat, grid, decisions)
   const moments = [...verses,
     ...voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans, roll, decisions, verses),
-    ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, beats, roll, spans.filter(vocalEvidence), horizonEligible, calorEligible, suspensionEligible, focoEligible, octaveEligible)]
+    ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, beats, roll, spans.filter(vocalEvidence),
+      {horizonte: horizonEligible, calor: calorEligible, suspensao: suspensionEligible, foco: focoEligible, oitava: octaveEligible})]
   for (const moment of moments) {
     moment.options = moment.options.filter(opt => {
       // An early stereo opening must not mask the tail of a vocal reply.
@@ -690,15 +683,10 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
   return moments
 }
 
-// A line with no measured stop still occupies the span shown on the lyric lane.
-function voiceOverlaps(sung, fromMs, toMs) {
-  return sung.some(span => span.fromMs < toMs && (span.stopMs ?? span.toMs) > fromMs)
-}
-
 // Into each section's first sung beat: a climb (or, on the bar, the lows dropped for that bar)
 // and, now and then, a roll. The radio from the intro into the first voice; over each passage
 // the band plays alone the jet or the phaser, and a Queda on its first phrase's last bar.
-function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, beats, roll, vocals, horizonEligible, calorEligible, suspensionEligible, focoEligible, octaveEligible) {
+function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, beats, roll, vocals, eligible) {
   if (rules.band === 0) return []
   const introMs = rules.introBeats * beat, bar = BAR_BEATS * beat
   const bed = (kind, fromMs, landMs, worth, label = null) =>
@@ -759,7 +747,8 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, beats,
     // The jet (or its softer cousin, in the seed's order) over the band alone: from a bar after
     // the voice leaves to a bar before it comes back.
     const over = bedOrder(rules, roll).filter(kind => PASSAGE_BEDS.includes(kind))
-    if (over.length || (rules.horizonteMax && !rules.off?.has("horizonte") && horizonEligible) || (rules.calorMax && !rules.off?.has("calor") && calorEligible) || (rules.suspensaoMax && !rules.off?.has("suspensao") && suspensionEligible) || (rules.focoMax && !rules.off?.has("foco") && focoEligible) || (rules.oitavaMax && !rules.off?.has("oitava") && octaveEligible)) {
+    const solos = SOLO_FX.filter(kind => rules[FX_CAPS[kind].rule] && !rules.off?.has(kind) && eligible[kind])
+    if (over.length || solos.length) {
       const fromMs = left + 2 * beat, landMs = Math.min(back - beat, fromMs + 16 * beat)
       const options = over.map(kind => {
         if (kind === "jato" && rules.psychedelicHigh && grid.tracked) {
@@ -773,10 +762,9 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, beats,
       })
       // Optional colours compete for the existing solo slot, not an extra budget.
       const colours = []
-      for (const [kind, eligible, cap] of [["horizonte", horizonEligible, rules.horizonteMax], ["calor", calorEligible, rules.calorMax], ["suspensao", suspensionEligible, rules.suspensaoMax], ["foco", focoEligible, rules.focoMax], ["oitava", octaveEligible, rules.oitavaMax]]) {
-        if (!cap || rules.off?.has(kind) || !eligible) continue
+      for (const kind of solos) {
         const start = grid.line(left + beat, BAR_BEATS, "ceil")
-        const length = [8, 4].find(n => grid.shift(start, n) <= back - beat && eligible(start, grid.shift(start, n)))
+        const length = [8, 4].find(n => grid.shift(start, n) <= back - beat && eligible[kind](start, grid.shift(start, n)))
         if (length) {
           const end = grid.shift(start, length)
           const coloured = {...option(kind, end, start), landMs: end, id: `${kind}@${Math.round(end)}`}
@@ -843,7 +831,7 @@ function fits(move, chosen, rules, beat) {
     if (move.layer === "voz" && other.layer === "voz" && Math.abs(other.landMs - move.landMs) < beat) return false
     const together = move.fromMs < other.tailMs && other.fromMs < move.tailMs
     if (together && (move.radioMotif || other.radioMotif)) return false
-    if ([move.kind, other.kind].some(kind => ["horizonte", "calor", "suspensao", "foco", "oitava"].includes(kind)) && move.layer === "banda" && other.layer === "banda" && holds(move, beat)[0] < holds(other, beat)[1] && holds(other, beat)[0] < holds(move, beat)[1]) return false
+    if ([move.kind, other.kind].some(kind => SOLO_FX.includes(kind)) && move.layer === "banda" && other.layer === "banda" && holds(move, beat)[0] < holds(other, beat)[1] && holds(other, beat)[0] < holds(move, beat)[1]) return false
     const audible = m => m.softEntry?.fromMs ?? m.rest?.fromMs ?? m.fromMs
     const quietOver = (a, b) => (a.bridge && audible(b) < a.tailMs && b.tailMs > a.bridge.fromMs) ||
       (a.softEntry && audible(b) < a.rest.fromMs && b.tailMs > a.softEntry.fromMs)
@@ -1134,7 +1122,7 @@ export function pautaItems({plan = [], done = new Map(), dropped = new Set(), sk
     const afterLoop = sounding?.state !== "on" && (sounding?.startMs ?? move.fromMs) >= loopEndMs
     const kind = sounding?.kind ?? move.kind
     const left = state === "on" && !move.verse && move.layer === "voz" ? Math.max(positionMs, startMs) : startMs
-    items.push({id: move.id, kind, name: NAMES[kind], layer: move.layer, label: move.label,
+    items.push({id: move.id, kind, name: FX_NAMES[kind], layer: move.layer, label: move.label,
       ...(isSupportFx(kind) ? {support: true} : {}),
       ...(afterLoop ? {afterLoop: true} : {}),
       ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {}),
@@ -1149,7 +1137,7 @@ export function pautaItems({plan = [], done = new Map(), dropped = new Set(), sk
     const on = fx.state === "on" && positionMs >= start
     const voice = LAYER[kind] === "voz"
     const left = voice && on ? positionMs : start
-    items.push({id: `mao:${kind}`, kind, name: NAMES[kind], layer: LAYER[kind], label: fx.label || null, hand: true,
+    items.push({id: `mao:${kind}`, kind, name: FX_NAMES[kind], layer: LAYER[kind], label: fx.label || null, hand: true,
       x0: x(left), x1: x(voice ? left : Math.max(fx.endMs + offset, left)), state: on ? "on" : "armed",
       beatsLeft: Math.max(0, Math.round((start - positionMs) / beat))})
   }

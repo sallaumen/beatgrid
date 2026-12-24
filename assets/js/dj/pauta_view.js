@@ -4,7 +4,8 @@
 // the next move with its count and the line it lands on. The booth's frame loop calls
 // paint(positionMs).
 
-import {NAMES, PAUTA, repeatLength} from "./fx_roteiro.js"
+import {PAUTA, repeatLength} from "./fx_roteiro.js"
+import {FX_NAMES as NAMES} from "./fx_traits.js"
 import {clock} from "./one_click_fx.js"
 
 const GAP_PX = 4 // the least air between two chips that share a row

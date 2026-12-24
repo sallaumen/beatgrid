@@ -32,7 +32,8 @@ const sources = resolve(process.env.BEATGRID_DJ_SOURCES || repo + "assets/js/dj"
 async function lab({track, fromS, toS, kinds, level, seed, probe}) {
   const {createOneClickFx, balancedRepeat, canAnswer, accentsIn, calorProfile, horizonGain} = await import("/dj/one_click_fx.js")
   const {createEq} = await import("/dj/deck_mix.js")
-  const {planRoteiro, LAYER} = await import("/dj/fx_roteiro.js")
+  const {planRoteiro} = await import("/dj/fx_roteiro.js")
+  const {LAYER} = await import("/dj/fx_traits.js")
   const {bandPhrase} = await import("/dj/fx_band.js")
   const {gridPhase} = await import("/dj/fx_booth.js")
   const {beatGrid} = await import("/dj/beat_grid.js")
