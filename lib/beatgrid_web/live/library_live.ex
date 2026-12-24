@@ -1333,14 +1333,21 @@ defmodule BeatgridWeb.LibraryLive do
           <option :for={tag <- @all_tags} value={tag} />
         </datalist>
 
-        <div class="relative flex min-h-0 flex-1 flex-col xl:flex-row">
+        <div class={[
+          "relative flex min-h-0 flex-1 flex-col",
+          @filter_section == "mix" && "xl:flex-row"
+        ]}>
           <aside
             id="library-filter-panel"
             phx-hook=".FilterSectionMotion"
             data-section={@filter_section}
             aria-label="Filtros da biblioteca"
             class={[
-              "max-h-[45dvh] shrink-0 overflow-y-auto overscroll-contain border-b border-white/6 bg-rail px-4 py-3 xl:max-h-none xl:w-60 xl:border-r xl:border-b-0 xl:py-4",
+              "max-h-[45dvh] shrink-0 overflow-y-auto overscroll-contain border-b border-white/6 bg-rail px-4 py-3",
+              if(@filter_section == "mix",
+                do: "xl:max-h-none xl:w-60 xl:border-r xl:border-b-0 xl:py-4",
+                else: "xl:px-5 xl:py-1.5"
+              ),
               !@filters_open? && "hidden",
               if(@desktop_filters_open?, do: "xl:block", else: "xl:hidden")
             ]}
@@ -1514,9 +1521,11 @@ defmodule BeatgridWeb.LibraryLive do
             }
           </script>
           <script :type={Phoenix.LiveView.ColocatedHook} name=".LibraryKeys">
+            import {mountLibraryWaves} from "@/js/library_waves.js"
             export default {
               mounted() {
                 this.pane = this.el.closest("#library-rows");
+                this.waves = mountLibraryWaves(this.el, this.pane);
                 this.rows = () => Array.from(this.el.querySelectorAll("[data-row]"));
                 // The table leaves the page while a search matches nothing; the pane keeps the cursor.
                 if (this.pane.libraryCursor) this.setCursor(this.pane.libraryCursor, false);
@@ -1558,6 +1567,8 @@ defmodule BeatgridWeb.LibraryLive do
                     this.pushEvent("tag_menu_toggle", {id: this.cursor});
                   } else if (key === "x") {
                     this.pushEvent("toggle_select", {id: this.cursor});
+                  } else if (key === "arrowleft" || key === "arrowright") {
+                    if (!this.waves.skip(this.cursor, key === "arrowleft" ? -10 : 10)) return;
                   } else if (event.key === " " && !target.closest("button, a")) {
                     rows[index].querySelector(".cover-preview button")?.click();
                   } else {
@@ -1591,12 +1602,22 @@ defmodule BeatgridWeb.LibraryLive do
               },
               setCursor(id, reveal) {
                 this.cursor = this.pane.libraryCursor = id;
-                for (const row of this.rows()) row.toggleAttribute("data-cursor", row.dataset.row === id);
+                // The keys open the wave of their row. Under a mouse the rows stay where they are.
+                if (reveal) this.opened = id;
+                else if (this.opened !== id) this.opened = null;
+                for (const row of this.rows()) {
+                  if (row.dataset.row === id) row.dataset.cursor = this.opened ? "open" : "";
+                  else delete row.dataset.cursor;
+                }
                 if (reveal) document.getElementById(`library-track-${id}`)?.scrollIntoView({block: "nearest"});
               },
               // A patch rewrites the rows: put the cursor back on its track.
-              updated() { if (this.cursor) this.setCursor(this.cursor, false); },
+              updated() {
+                if (this.cursor) this.setCursor(this.cursor, false);
+                this.waves.refresh();
+              },
               destroyed() {
+                this.waves.destroy();
                 window.removeEventListener("keydown", this.onKey);
                 this.el.removeEventListener("click", this.onClick, true);
               }
@@ -1767,6 +1788,7 @@ defmodule BeatgridWeb.LibraryLive do
             {field, label} <- [
               artist: "Artista",
               folder: "Pasta",
+              duration: "Duração",
               bpm: "BPM",
               key: "Tom",
               energy: "Energia",
@@ -1796,18 +1818,55 @@ defmodule BeatgridWeb.LibraryLive do
       </button>
     </form>
 
-    <div id="library-filter-collection" class={@section != "collection" && "hidden"}>
-      <div id="library-problems" role="group" aria-label="Pendências" class="mt-3">
-        <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-          Pendências
-        </span>
+    <div
+      id="library-filter-collection"
+      class={["lib-filters", @section != "collection" && "hidden"]}
+    >
+      <div role="group" aria-label="Pasta" class="lib-filter-row">
+        <span class="lib-filter-name">Pasta</span>
+        <button
+          :for={folder <- @folders}
+          type="button"
+          phx-click="toggle_genre"
+          phx-value-key={folder.key}
+          aria-pressed={to_string(@filters[:genre_folder] == folder.key)}
+          class={["lib-filter", chip_class(@filters[:genre_folder] == folder.key)]}
+          style={
+            @filters[:genre_folder] == folder.key &&
+              "--c:#{folder_color(folder.key)};color:var(--color-ink);background:color-mix(in srgb,#{folder_color(folder.key)} 22%,transparent);border-color:color-mix(in srgb,#{folder_color(folder.key)} 60%,transparent)"
+          }
+        >
+          <span class="lib-peak" style={"color:#{folder_color(folder.key)}"} aria-hidden="true" />
+          {folder.display_name}
+        </button>
+        <button
+          type="button"
+          phx-click="toggle_unclassified"
+          aria-pressed={to_string(@filters[:unclassified] == true)}
+          class={["lib-filter", chip_class(@filters[:unclassified] == true)]}
+        >
+          <span class="lib-peak" aria-hidden="true" /> só não classificadas
+        </button>
+        <button
+          type="button"
+          phx-click="toggle_gold_filter"
+          aria-pressed={to_string(@filters[:gold] == true)}
+          class={["lib-filter", chip_class(@filters[:gold] == true)]}
+          title="Só faixas Ouro"
+        >
+          <span class="hero-star-solid size-3 shrink-0 text-gold" aria-hidden="true" /> Ouro
+        </button>
+      </div>
+
+      <div id="library-problems" role="group" aria-label="Pendências" class="lib-filter-row">
+        <span class="lib-filter-name">Pendências</span>
         <div
           :for={
             {title, severity} <- [Arquivo: :blocking, Preparo: :preparation, Curadoria: :curation]
           }
-          class="mt-2"
+          class="lib-problem-group"
         >
-          <p class="mb-0.5 text-caption text-ink-faint">{title}</p>
+          <p class="lib-problem-name">{title}</p>
           <button
             :for={problem <- LibraryNavigation.problems()}
             :if={Health.severity(problem) == severity}
@@ -1817,7 +1876,7 @@ defmodule BeatgridWeb.LibraryLive do
             aria-pressed={to_string(@filters[:problema] == to_string(problem))}
             disabled={Map.get(@counts, problem, 0) == 0 and @filters[:problema] != to_string(problem)}
             title={health_hint(problem)}
-            class="booth-feedback flex w-full items-center justify-between gap-2 rounded-sm border border-transparent px-1.5 py-1 text-left text-body-sm text-ink-secondary hover:bg-white/6 hover:text-ink disabled:text-ink-disabled disabled:hover:bg-transparent aria-pressed:border-primary/60 aria-pressed:bg-primary/20 aria-pressed:text-ink"
+            class="lib-problem booth-feedback flex w-full items-center justify-between gap-2 rounded-sm border border-transparent px-1.5 py-1 text-left text-body-sm text-ink-secondary hover:bg-white/6 hover:text-ink disabled:text-ink-disabled disabled:hover:bg-transparent aria-pressed:border-primary/60 aria-pressed:bg-primary/20 aria-pressed:text-ink"
           >
             <span class="flex min-w-0 items-center gap-1.5">
               <span
@@ -1827,81 +1886,34 @@ defmodule BeatgridWeb.LibraryLive do
               />
               {health_label(problem)}
             </span>
-            <span class="font-mono tabular-nums">{Map.get(@counts, problem, 0)}</span>
+            <span class="font-mono tabular-nums text-ink-muted">{Map.get(@counts, problem, 0)}</span>
           </button>
         </div>
       </div>
 
-      <div class="mt-3 mb-3">
+      <div :if={@tags != []} role="group" aria-label="Tags" class="lib-filter-row">
+        <span class="lib-filter-name">Tags</span>
         <button
-          phx-click="toggle_gold_filter"
-          aria-pressed={to_string(@filters[:gold] == true)}
-          class={chip_class(@filters[:gold] == true)}
-          title="Só faixas Ouro"
+          :for={tag <- @tags}
+          type="button"
+          phx-click="toggle_tag"
+          phx-value-tag={tag}
+          aria-pressed={to_string(@filters[:tag] == tag)}
+          class={["lib-filter", chip_class(@filters[:tag] == tag)]}
         >
-          <span class="inline-flex items-center gap-1">
-            <span class="hero-star-solid size-3 shrink-0" aria-hidden="true" /> Ouro
-          </span>
+          {tag}
         </button>
       </div>
 
-      <div class="mt-4 mb-1.5 flex items-center justify-between">
-        <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">Pasta</span>
-        <button
-          phx-click="toggle_unclassified"
-          aria-pressed={to_string(@filters[:unclassified] == true)}
-          class={[
-            "rounded-sm border px-[7px] py-[3px] text-[10px] font-semibold booth-feedback",
-            @filters[:unclassified] && "border-primary/60 bg-primary/20 text-ink",
-            !@filters[:unclassified] && "border-white/8 bg-input text-ink-faint hover:text-ink-muted"
-          ]}
-        >
-          só não classificadas
-        </button>
-      </div>
-      <div class="flex flex-wrap gap-1.5">
-        <button
-          :for={folder <- @folders}
-          phx-click="toggle_genre"
-          phx-value-key={folder.key}
-          aria-pressed={to_string(@filters[:genre_folder] == folder.key)}
-          class={chip_class(@filters[:genre_folder] == folder.key)}
-          style={
-            @filters[:genre_folder] == folder.key &&
-              "--c:#{folder_color(folder.key)};color:var(--color-ink);background:color-mix(in srgb,#{folder_color(folder.key)} 22%,transparent);border-color:color-mix(in srgb,#{folder_color(folder.key)} 60%,transparent)"
-          }
-        >
-          {folder.display_name}
-        </button>
-      </div>
-
-      <div :if={@tags != []}>
-        <p class="mt-4 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-          Tags
-        </p>
-        <div class="flex flex-wrap gap-1.5">
-          <button
-            :for={tag <- @tags}
-            phx-click="toggle_tag"
-            phx-value-tag={tag}
-            aria-pressed={to_string(@filters[:tag] == tag)}
-            class={chip_class(@filters[:tag] == tag)}
-          >
-            {tag}
-          </button>
-        </div>
-      </div>
-
-      <p class="mt-4 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-        Confiança
-      </p>
-      <div class="flex flex-wrap gap-1.5">
+      <div role="group" aria-label="Confiança" class="lib-filter-row">
+        <span class="lib-filter-name">Confiança</span>
         <button
           :for={{label, level} <- @confidences}
+          type="button"
           phx-click="toggle_confidence"
           phx-value-level={level}
           aria-pressed={to_string(@filters[:confidence] == to_string(level))}
-          class={chip_class(@filters[:confidence] == to_string(level))}
+          class={["lib-filter", chip_class(@filters[:confidence] == to_string(level))]}
         >
           {label}
         </button>
@@ -2062,11 +2074,21 @@ defmodule BeatgridWeb.LibraryLive do
       <div class="lib-grid sticky top-0 z-10 grid items-center gap-2 border-b border-white/6 bg-base px-1.5 py-2 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
         <span></span>
         <span></span>
-        <.sort_header field={:artist} label="Faixa" sort={@sort} />
+        <div class="flex min-w-0 gap-3">
+          <div><.sort_header field={:artist} label="Faixa" sort={@sort} /></div>
+          <div :if={!@mixing?} class="hidden lg:block">
+            <.sort_header field={:folder} label="Pasta" sort={@sort} />
+          </div>
+        </div>
         <span class="lib-release">Álbum</span>
-        <span class="lib-length text-right">Dur.</span>
-        <div :if={!@mixing?} class="hidden lg:block">
-          <.sort_header field={:folder} label="Pasta" sort={@sort} />
+        <span :if={@mixing?} class="lib-length text-right">Dur.</span>
+        <div :if={!@mixing?} class="lib-sound lib-ruler">
+          <span :for={minute <- 0..3} style={"left:#{minute * 20}%"} aria-hidden="true">
+            {minute}:00
+          </span>
+          <div class="lib-length">
+            <.sort_header field={:duration} label="Duração" sort={@sort} align="right" />
+          </div>
         </div>
         <.sort_header field={:bpm} label="BPM" sort={@sort} align="right" />
         <.sort_header field={:key} label="Tom" sort={@sort} />
@@ -2168,7 +2190,7 @@ defmodule BeatgridWeb.LibraryLive do
           <div class="flex min-w-0 items-center gap-1.5">
             <p
               :if={track.tag_artist not in [nil, ""]}
-              class="max-w-[calc(100%-2.75rem)] shrink-0 truncate text-body-sm text-ink-muted"
+              class="lib-artist max-w-[calc(100%-2.75rem)] shrink-0 truncate text-body-sm text-ink-muted"
               title={track.tag_artist}
             >
               {track.tag_artist}
@@ -2176,6 +2198,12 @@ defmodule BeatgridWeb.LibraryLive do
             <p :if={track.tag_artist in [nil, ""]} class="shrink-0 text-body-sm text-amber">
               sem artista
             </p>
+            <.folder_cell
+              :if={!@mixing? and is_nil(waiting.move)}
+              track={track}
+              open?={@folder_menu == track.id}
+              folders={@folders}
+            />
             <div :if={track.tags not in [nil, []]} class="lib-tags">
               <span
                 :for={tag <- track.tags}
@@ -2217,6 +2245,13 @@ defmodule BeatgridWeb.LibraryLive do
             />
           </div>
           <.tag_menu :if={@tag_menu == track.id} track={track} title={title} />
+          <.folder_cell
+            :if={!@mixing? and waiting.move != nil}
+            track={track}
+            open?={@folder_menu == track.id}
+            folders={@folders}
+            suggestion={waiting.move}
+          />
           <.suggestion_offer
             :if={waiting.rename}
             suggestion={waiting.rename}
@@ -2234,17 +2269,13 @@ defmodule BeatgridWeb.LibraryLive do
         >
           {track.tag_album}
         </span>
-        <span class="lib-length text-right font-mono text-body-sm tabular-nums text-ink-secondary">
-          {if is_integer(track.duration_ms) && track.duration_ms > 0,
-            do: format_ms(track.duration_ms)}
+        <span
+          :if={@mixing?}
+          class="lib-length text-right font-mono text-body-sm tabular-nums text-ink-secondary"
+        >
+          {length_label(track)}
         </span>
-        <.folder_cell
-          :if={!@mixing?}
-          track={track}
-          open?={@folder_menu == track.id}
-          folders={@folders}
-          suggestion={waiting.move}
-        />
+        <.row_wave :if={!@mixing?} track={track} />
         <span class="text-right font-mono text-body text-primary">{bpm(track)}</span>
         <.camelot_seal value={camelot(track)} />
         <.row_energy value={energy_pct(track)} mixing?={@mixing?} />
@@ -2320,6 +2351,54 @@ defmodule BeatgridWeb.LibraryLive do
     </div>
     """
   end
+
+  # The ruler of every wave in the table (RULER_MS in library_waves.js).
+  @ruler_ms 300_000
+
+  attr :track, :map, required: true
+
+  # The recording itself in the row, in its folder's color. The hook draws it; the length is
+  # text, at the point where the sound ends.
+  defp row_wave(assigns) do
+    ~H"""
+    <div
+      class="lib-sound"
+      style={[
+        "--at:#{min(1.0, (@track.duration_ms || 0) / ruler_ms())};",
+        if(@track.genre_folder, do: "color:#{folder_color(@track.genre_folder)}", else: "")
+      ]}
+    >
+      <div
+        id={"library-wave-#{@track.id}"}
+        phx-update="ignore"
+        class="lib-wave"
+        aria-hidden="true"
+        data-src={"/audio/#{@track.id}"}
+        data-levels={~p"/audio/#{@track.id}/waveform?v=#{wave_version(@track)}"}
+        data-ms={@track.duration_ms || 0}
+        data-marks={wave_marks(@track)}
+      >
+      </div>
+      <span class="lib-length">{length_label(@track)}</span>
+    </div>
+    """
+  end
+
+  defp ruler_ms, do: @ruler_ms
+
+  # Only the sound decides: a new tag or score keeps the wave the browser already has.
+  defp wave_version(track),
+    do: :erlang.phash2({track.content_sha256, track.file_size_bytes, track.loudness_lufs})
+
+  defp wave_marks(track) do
+    Jason.encode!(
+      for %{"ms" => ms, "type" => type} = mark <- track.cue_points || [],
+          do: %{ms: ms, type: type, label: mark["label"]}
+    )
+  end
+
+  defp length_label(%{duration_ms: ms}) when is_integer(ms) and ms > 0, do: format_ms(ms)
+  defp length_label(_track), do: nil
 
   # The suggested gain as the bare number; the unit lives in the column header.
   defp gain_value(track) do
@@ -2525,7 +2604,7 @@ defmodule BeatgridWeb.LibraryLive do
 
   defp folder_cell(assigns) do
     ~H"""
-    <div class="relative hidden min-w-0 lg:block">
+    <div class="lib-folder relative hidden shrink-0">
       <.folder_offer
         :if={@suggestion && is_nil(@track.genre_folder)}
         suggestion={@suggestion}
