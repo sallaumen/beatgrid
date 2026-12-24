@@ -1025,6 +1025,55 @@ defmodule BeatgridWeb.DiscotecagemLive do
     match?(%{delivery_id: ^id}, hint) or id not in [playback_id(deck_a), playback_id(deck_b)]
   end
 
+  attr :entry, :map, required: true
+  attr :issue, :map, required: true
+  attr :set, :map, required: true
+  attr :group?, :boolean, required: true
+  attr :swappable?, :boolean, required: true
+
+  # What to do about one pending record: a file that will not play gives its seat to
+  # another recording; a missing exit or tempo is settled on the track's page.
+  defp preflight_step(assigns) do
+    assigns =
+      assign(assigns,
+        dead?: Enum.any?(assigns.issue.problems, &(&1 in [:arquivo_sumido, :fora_da_biblioteca]))
+      )
+
+    ~H"""
+    <button
+      :if={@dead? and @swappable?}
+      type="button"
+      data-preflight-swap
+      phx-click={
+        # Faixas opens with its search focused, and a focused field keeps its old text.
+        JS.push("swap_start")
+        |> JS.dispatch("click", to: "#dj-source-focus")
+        |> JS.focus(to: "#dj-source-focus")
+      }
+      phx-value-set_id={@set.id}
+      phx-value-track_id={playback_id(@entry.track)}
+      aria-label={"Trocar a gravação do nº #{@issue.position}, #{@issue.title}, por outra da biblioteca"}
+      class="booth-feedback booth-press min-h-7 shrink-0 rounded-md border border-white/10 bg-input px-2.5 text-body-sm font-semibold text-ink hover:border-primary/50"
+    >
+      Trocar
+    </button>
+    <.link
+      :if={!@dead?}
+      href={
+        if @group?,
+          do: ~p"/track/#{@entry.track.id}",
+          else: ~p"/track/#{@entry.track.id}?#{%{set_id: @set.id}}"
+      }
+      target="_blank"
+      rel="noopener"
+      aria-label={"Abrir a ficha do nº #{@issue.position}, #{@issue.title} (nova aba)"}
+      class="inline-flex min-h-7 shrink-0 items-center rounded-md px-2.5 text-body-sm font-semibold text-primary-soft hover:underline"
+    >
+      Abrir ficha ↗
+    </.link>
+    """
+  end
+
   defp swap_refusal, do: "A faixa no ar ou carregada num deck não é trocada."
 
   # A sung line found by the library search: the deck is cued there, stopped.
@@ -2329,13 +2378,24 @@ defmodule BeatgridWeb.DiscotecagemLive do
               </button>
             </div>
             <ul :if={@preflight.issues != []} class="mt-1.5 space-y-0.5">
-              <li :for={issue <- @preflight.issues} class="text-caption text-ink-secondary">
-                <span class="font-mono text-ink-faint">#{issue.position}</span>
-                <span class="font-medium">{issue.title}</span>
-                — {Enum.map_join(issue.problems, " · ", &preflight_label/1)}
-                <.version_path
-                  :if={entry = Enum.at(@entries, issue.position - 1)}
-                  track={entry.track}
+              <li
+                :for={issue <- @preflight.issues}
+                class="flex items-center justify-between gap-3 text-caption text-ink-secondary"
+              >
+                <% entry = Enum.at(@entries, issue.position - 1) %>
+                <div class="min-w-0">
+                  <span class="font-mono text-ink-faint">#{issue.position}</span>
+                  <span class="font-medium">{issue.title}</span>
+                  — {Enum.map_join(issue.problems, " · ", &preflight_label/1)}
+                  <.version_path :if={entry} track={entry.track} />
+                </div>
+                <.preflight_step
+                  :if={entry}
+                  entry={entry}
+                  issue={issue}
+                  set={@set}
+                  group?={!!@group_session}
+                  swappable?={swappable?(assigns, playback_id(entry.track))}
                 />
               </li>
             </ul>
@@ -2574,7 +2634,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
             class="booth-sheet booth-trip"
           >
             <header class="booth-trip-header">
-              <h2 class="text-heading font-semibold text-ink-secondary">Modo viagem</h2>
+              <h2 class="text-heading font-semibold text-ink-secondary">
+                Modo viagem
+                <span class="booth-trip-offline text-coral-soft">· Sem conexão, a música continua</span>
+              </h2>
               <div class="booth-trip-feedback">
                 <div
                   id="trip-toast"
