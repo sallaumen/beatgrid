@@ -57,6 +57,7 @@
 @import "./booth_trip.css";
 @import "./booth_fxsheet.css";
 @import "./booth_profiles.css";
+@import "./night_portrait.css";
 
 /* Expose the Beatgrid palette / fonts / radii as Tailwind v4 utilities
    (bg-surface, text-ink-muted, font-mono, rounded-xl, …). */

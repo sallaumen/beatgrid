@@ -61,6 +61,8 @@ async function samplePaths(browser) {
       if (await link.count()) samples.push(await link.getAttribute('href'));
       else missing.push(label);
     }
+    const set = samples.find((path) => path.startsWith('/set/'));
+    if (set) samples.push(new URL(set, base).pathname + '/retrato');
   } finally {
     await page.close();
   }
