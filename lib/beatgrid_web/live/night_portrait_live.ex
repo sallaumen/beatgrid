@@ -155,6 +155,14 @@ defmodule BeatgridWeb.NightPortraitLive do
             </label>
             <button id="night-play" class="quiet" type="button"></button>
             <button id="night-full" class="quiet" type="button">Tela cheia</button>
+            <button
+              id="night-copy"
+              class="quiet"
+              type="button"
+              title="Copiar as músicas com a hora, para colar numa mensagem"
+            >
+              Copiar lista
+            </button>
             <button id="night-save" class="loud" type="button" disabled>Salvar pôster</button>
           </div>
         </header>
