@@ -5,6 +5,7 @@ import assert from "node:assert/strict"
 import {muteSpeakers} from "./mute_speakers.mjs"
 import {createRequire} from "node:module"
 import {watchPage} from "./diagnostics.mjs"
+import {loadWithController} from "./controller_input.mjs"
 
 const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
@@ -57,12 +58,7 @@ try {
   await row(last).locator("button[phx-value-deck=b]").press("ArrowDown")
   assert.ok(await row(missing).locator(".dj-source-identity a").evaluate(el => el === document.activeElement))
   assert.ok(await row(missing).locator("[data-swap]").isEnabled())
-  await page.evaluate(id => {
-    const booth = Object.values(liveSocket.main.viewHooks).find(hook => hook.loadCursor)
-    booth.railTab = "fila"
-    booth.cursorTrackId = id
-    booth.loadCursor("b")
-  }, missing)
+  await loadWithController(page, {list: "fila", track: missing, deck: "b"})
   await page.getByText("Arquivo ausente. O deck B não foi alterado.").waitFor()
   assert.equal(await page.evaluate(() => window.__djEngine.snapshot().b.trackId), flawed)
   assert.ok(await page.locator("#dj-audio-b").evaluate(el => el.paused))
