@@ -114,6 +114,7 @@ defmodule Beatgrid.Playback.QuietModeTest do
       lost_player(server)
       refute_receive {:resume, :all}, 50
       assert QuietMode.active?(server)
+      assert QuietMode.sounding?(server), "the record may go on in the browser"
 
       assert :ok = QuietMode.activate(server)
       refute_receive {:resume, :all}, 250
@@ -127,10 +128,25 @@ defmodule Beatgrid.Playback.QuietModeTest do
     test "a pause between two records lets no maintenance out", %{server: server} do
       assert :ok = QuietMode.activate(server)
       assert_receive {:pause, :all}
+      assert QuietMode.sounding?(server)
       assert :ok = QuietMode.deactivate(server)
       assert QuietMode.active?(server)
+      refute QuietMode.sounding?(server), "the DJ paused: a preview may play"
       assert :ok = QuietMode.activate(server)
       refute_receive {:resume, :all}, 250
+      assert QuietMode.active?(server)
+    end
+
+    test "a page the DJ left is silent at once", %{server: server} do
+      {_page, ref} =
+        spawn_monitor(fn ->
+          QuietMode.activate(server)
+          exit({:shutdown, :left})
+        end)
+
+      assert_receive {:DOWN, ^ref, :process, _, _}
+      # The server gets its own notice of the same exit.
+      assert Enum.any?(1..30, fn _ -> not QuietMode.sounding?(server) end)
       assert QuietMode.active?(server)
     end
 
@@ -143,6 +159,7 @@ defmodule Beatgrid.Playback.QuietModeTest do
     test "an app that just started waits for the booth too", %{server: server} do
       assert :ok = QuietMode.hold(server)
       assert_receive {:pause, :all}
+      refute QuietMode.sounding?(server)
       assert :ok = QuietMode.activate(server)
       refute_receive {:resume, :all}, 250
     end
