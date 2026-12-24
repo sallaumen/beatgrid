@@ -89,7 +89,9 @@
       row-gap: .75rem;
     }
     .dj-source-dock, .dj-source-layout { display: contents; }
-    .dj-wave-canvas { height: clamp(2.75rem, 7dvh, 5rem); }
+    /* A tall screen has height to spare under the pads: past 1080px a quarter of it
+       goes to each wave, the one drawing read while the record plays. */
+    .dj-wave-canvas { height: clamp(2.75rem, 7dvh + max(0px, 25dvh - 16.875rem), 10rem); }
   }
 }
 /* Leave room for the pad score when the source and transport wrap on a short notebook. */
