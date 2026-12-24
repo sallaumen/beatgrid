@@ -110,8 +110,7 @@ defmodule Beatgrid.Organization do
   def undo(%MoveSuggestion{status: :applied} = suggestion) do
     with %Track{} = track <- Tracks.get(suggestion.track_id),
          :ok <- ensure_still_there(track, suggestion),
-         from = Path.join(Path.dirname(suggestion.from_rel_path), track.filename),
-         {:ok, _moved} <- Library.relocate(track, from, Library.genre_folder_for_rel(from)) do
+         {:ok, _moved} <- Library.return_to_folder(track, suggestion.from_rel_path) do
       update_status(suggestion, :undone)
     end
   end

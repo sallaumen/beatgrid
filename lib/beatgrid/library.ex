@@ -446,6 +446,17 @@ defmodule Beatgrid.Library do
   end
 
   @doc """
+  Sends a track back to the folder of `from_rel`, the path a move took it from, under
+  the name it has now. Only a number the move added on a collision goes away again.
+  """
+  @spec return_to_folder(Track.t(), String.t()) :: {:ok, Track.t()} | {:error, term()}
+  def return_to_folder(track, from_rel) do
+    old = Path.basename(from_rel)
+    name = if Filename.same_name?(track.filename, old), do: old, else: track.filename
+    relocate(track, replace_filename(from_rel, name), genre_folder_for_rel(from_rel))
+  end
+
+  @doc """
   Renames a track's file in place (same directory) to `new_filename`, updating
   the row's `filename` and `rel_path`. Never overwrites — a colliding name gets
   a unique " (N)" suffix. `new_filename` must be a bare filename: any path
@@ -748,16 +759,8 @@ defmodule Beatgrid.Library do
   end
 
   defp bump(rel) do
-    ext = Path.extname(rel)
-    base = Path.basename(rel, ext)
-
-    {stem, next} =
-      case Regex.run(~r/^(.*) \((\d+)\)$/, base) do
-        [_, stem, num] -> {stem, String.to_integer(num) + 1}
-        _ -> {base, 2}
-      end
-
-    replace_filename(rel, "#{stem} (#{next})#{ext}")
+    {stem, number, ext} = Filename.split_number(Path.basename(rel))
+    replace_filename(rel, "#{stem} (#{number + 1})#{ext}")
   end
 
   defp replace_filename(rel, name) do

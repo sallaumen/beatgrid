@@ -142,10 +142,14 @@ defmodule Beatgrid.Library.NameSync do
       else: {:ok, :no_change}
   end
 
-  @doc "Reverses an applied rename, restoring the original file name."
+  @doc """
+  Reverses an applied rename, restoring the original file name. A name given to the track
+  since then stays.
+  """
   @spec undo(RenameSuggestion.t()) :: {:ok, RenameSuggestion.t()} | {:error, term()}
   def undo(%RenameSuggestion{status: :applied} = suggestion) do
     with %Track{} = track <- Tracks.get(suggestion.track_id),
+         :ok <- ensure_still_named(track, suggestion),
          {:ok, _moved} <- Library.rename(track, suggestion.from_filename) do
       update_status(suggestion, :undone)
     end
@@ -154,6 +158,12 @@ defmodule Beatgrid.Library.NameSync do
   def undo(%RenameSuggestion{}), do: {:error, :not_applied}
 
   # --- internals ---
+
+  defp ensure_still_named(track, suggestion) do
+    if Filename.same_name?(track.filename, suggestion.to_filename),
+      do: :ok,
+      else: {:error, :renamed_since}
+  end
 
   defp source_credit(%Track{soundcharts_song: %{credit_name: artist, name: title}})
        when is_binary(artist) and is_binary(title), do: {artist, title}

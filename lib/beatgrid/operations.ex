@@ -347,9 +347,7 @@ defmodule Beatgrid.Operations do
   end
 
   defp restore_move_path(track, move) do
-    with {:ok, _} <- update_undone(move) do
-      Library.relocate(track, move.from, Library.genre_folder_for_rel(move.from))
-    end
+    with {:ok, _} <- update_undone(move), do: Library.return_to_folder(track, move.from)
   end
 
   defp on_move_track(move, write) do
