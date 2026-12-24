@@ -222,3 +222,18 @@ for (const mobile of [false, true]) {
     assert.equal(toggle.expanded, "false")
   })
 }
+
+test("while the booth plays, a destination opens beside it and the booth link stays put", t => {
+  const {document, first, current, click} = fixture(t, {mobile: false})
+  const deck = {paused: false, ended: false}
+  document.getElementById = id => id === "dj-audio-a" ? deck : null
+  current.ariaCurrent = "page"
+
+  assert.equal(click(first).defaultPrevented, false)
+  assert.equal(first.target, "_blank", "the browser opens another tab and the decks survive")
+  assert.equal(click(current).defaultPrevented, true)
+
+  deck.paused = true
+  click(first)
+  assert.equal(first.target, "", "a stopped booth navigates as usual")
+})

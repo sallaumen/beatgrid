@@ -158,6 +158,31 @@ defmodule Beatgrid.Jobs do
 
   def follow_download(job, _batch), do: {:ok, job}
 
+  @doc """
+  Makes the waiting batch downloads wait at least `seconds` more, so a single song asks YouTube
+  whether its limit is over. Songs requested one by one keep their own delay.
+  """
+  @spec hold_batch_downloads(pos_integer()) :: non_neg_integer()
+  def hold_batch_downloads(seconds) do
+    until = DateTime.add(DateTime.utc_now(), seconds)
+
+    waiting =
+      Oban.Job
+      |> maybe_filter_worker("DownloadWorker")
+      |> where([j], j.priority == 1 and j.state in ["available", "retryable"])
+      |> where([j], j.scheduled_at < ^until)
+      |> select([j], %{id: j.id})
+      # Skipping rows held by a confirmation or a starting slot rules out a deadlock.
+      |> lock("FOR UPDATE SKIP LOCKED")
+
+    {count, _} =
+      Oban.Job
+      |> join(:inner, [j], w in subquery(waiting), on: w.id == j.id)
+      |> Repo.update_all(set: [state: "retryable", scheduled_at: until])
+
+    count
+  end
+
   @doc "Whether a folder already has a recommendation search in flight."
   @spec folder_recommendation_pending?(String.t() | nil) :: boolean()
   def folder_recommendation_pending?(nil), do: false

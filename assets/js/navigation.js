@@ -1,3 +1,5 @@
+import {boothSounding} from "./keep_playing.js"
+
 // Navigation disclosure and local scroll. Desktop rail sizing and persistence belong to the
 // root layout; LiveView remains responsible for history and page scroll.
 let pendingDestination = null
@@ -42,6 +44,20 @@ export default {
           event.preventDefault()
           if (this.open) this.setOpen(false)
           picker.click()
+          return
+        }
+      }
+
+      // The other destinations open beside a booth that is playing. LiveView leaves a
+      // link with a target to the browser.
+      if (link) {
+        if (!boothSounding()) link.target = ""
+        else {
+          if (this.open) this.setOpen(false)
+          if (link.ariaCurrent === "page") {
+            event.preventDefault()
+            event.stopPropagation()
+          } else link.target = "_blank"
           return
         }
       }

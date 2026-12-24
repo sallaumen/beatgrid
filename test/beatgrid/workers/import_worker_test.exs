@@ -38,6 +38,40 @@ defmodule Beatgrid.Workers.ImportWorkerTest do
   end
 
   @tag :tmp_dir
+  test "a file the catalogue refuses does not stop the ones after it", %{tmp_dir: root} do
+    [bad, long, good] =
+      for name <- ["ruim.mp3", String.duplicate("n", 250) <> ".mp3", "boa.mp3"] do
+        path = Path.join(root, name)
+        File.write!(path, name)
+        path
+      end
+
+    stub(Beatgrid.Audio.Mock, :read_metadata, fn path ->
+      # PostgreSQL refuses a zero byte inside a tag.
+      title = if File.read!(path) == "ruim.mp3", do: "T\0", else: "T"
+      {:ok, %Metadata{title: title, artist: "A", bitrate_kbps: 320, duration_ms: 200_000}}
+    end)
+
+    items = Enum.map([bad, long, good], &%{"source_path" => &1})
+    assert {:error, error} = perform_job(ImportWorker, %{items: items, batch_id: "mixed"})
+    assert %{imported: 2, failures: [%{file: "ruim.mp3"}]} = error.details
+    assert Tracks.get_by_path("_Inbox/boa.mp3")
+    assert Tracks.get_by_path("_Inbox/#{Path.basename(long)}")
+  end
+
+  test "a song confirmed during a set does not wait for it to end, a whole folder does" do
+    paused = Application.fetch_env!(:beatgrid, Beatgrid.Playback.QuietMode)[:scope]
+    song = %{"source_path" => "/tmp/pedido.mp3"}
+
+    assert {:ok, job} = ImportWorker.enqueue([song], Ecto.UUID.generate())
+    refute String.to_existing_atom(job.queue) in paused
+    assert Keyword.has_key?(Application.fetch_env!(:beatgrid, Oban)[:queues], :imports)
+
+    assert {:ok, bulk} = ImportWorker.enqueue(List.duplicate(song, 21), Ecto.UUID.generate())
+    assert String.to_existing_atom(bulk.queue) in paused
+  end
+
+  @tag :tmp_dir
   test "imports the items with overrides and broadcasts progress", %{tmp_dir: root} do
     src = Path.join(root, "src")
     File.mkdir_p!(src)

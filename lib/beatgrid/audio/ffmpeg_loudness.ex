@@ -15,7 +15,7 @@ defmodule Beatgrid.Audio.FfmpegLoudness do
   # parallel single-core processes (via the Oban queue) instead of each grabbing all
   # cores and thrashing.
   @args ["-hide_banner", "-nostats", "-threads", "1", "-i"]
-  @tail ["-af", "loudnorm=print_format=json", "-f", "null", "-"]
+  @tail ["-map", "0:a:0", "-af", "loudnorm=print_format=json", "-f", "null", "-"]
 
   @impl true
   def measure(path) do

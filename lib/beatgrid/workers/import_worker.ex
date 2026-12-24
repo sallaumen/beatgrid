@@ -4,7 +4,9 @@ defmodule Beatgrid.Workers.ImportWorker do
   into `_Inbox` and creates tracks with the reviewed (possibly edited) artist/title,
   broadcasting `{:import_progress, …}` so the Library screen shows live progress.
 
-  Runs on the `:scan` queue (the FS-heavy queue, concurrency 2). `max_attempts: 1`
+  A song or a small folder runs on `:imports`, which keeps working while a set plays:
+  the DJ may need the file on the other deck. A larger folder waits on `:scan` with
+  the other bulk copies until the music stops. `max_attempts: 1`
   — a partial copy shouldn't silently re-run; re-running would be safe anyway
   (already-copied files dedup-skip), but the user retries from `/jobs` instead.
 
@@ -16,10 +18,12 @@ defmodule Beatgrid.Workers.ImportWorker do
   Any imported file also queues the duplicate search (`DedupWorker`).
   """
   # Unique per batch so a retried enqueue can't commit the same batch twice.
-  use Oban.Worker, queue: :scan, max_attempts: 1, unique: [period: 60, keys: [:batch_id]]
+  use Oban.Worker, queue: :imports, max_attempts: 1, unique: [period: 60, keys: [:batch_id]]
 
   alias Beatgrid.Library
   alias Beatgrid.Workers.{DedupWorker, EnrichWorker}
+
+  @live_items 20
 
   @spec enqueue([map()], Ecto.UUID.t(), keyword()) :: {:ok, Oban.Job.t()} | {:error, term()}
   def enqueue(items, batch_id, opts \\ []) do
@@ -28,7 +32,7 @@ defmodule Beatgrid.Workers.ImportWorker do
       "batch_id" => batch_id,
       "resolve_soundcharts" => Keyword.get(opts, :resolve_soundcharts, false)
     }
-    |> new()
+    |> new(queue: if(length(items) <= @live_items, do: :imports, else: :scan))
     |> Oban.insert()
   end
 

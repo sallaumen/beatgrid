@@ -164,3 +164,16 @@ test("a jump re-times every armed effect even when one of them takes another's p
   fx.moved()
   assert.deepEqual([fx.state("subida"), fx.state("horizonte")], ["armed", "off"])
 })
+
+test("PLAY after an interrupted echo-out starts the DJ's echo from rest", async t => {
+  const {engine, run} = await onAir(t, 20)
+  const deck = engine.decks.a, rest = deck.feedback.gain.value
+  assert.equal(engine.fireManual("echo").ok, true)
+  await Promise.resolve()
+  run(2_900)
+  assert.ok(deck.feedback.gain.value > rest + 0.1)
+  engine.pauseAll()
+  engine.playPause("a")
+  run(1_000)
+  assert.ok(Math.abs(deck.feedback.gain.value - rest) < 0.005, `feedback is ${deck.feedback.gain.value}`)
+})

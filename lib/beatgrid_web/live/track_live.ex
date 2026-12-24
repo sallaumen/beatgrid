@@ -226,18 +226,18 @@ defmodule BeatgridWeb.TrackLive do
     if tag == "" do
       {:noreply, socket}
     else
-      tags = Enum.uniq((socket.assigns.track.tags || []) ++ [tag])
+      :ok = Tracks.add_tag(socket.assigns.track.id, tag)
 
       {:noreply,
-       socket |> save(%{tags: tags}) |> assign(tag_draft: "", all_tags: Tracks.all_tags())}
+       socket
+       |> reload()
+       |> assign(rename_undo: nil, tag_draft: "", all_tags: Tracks.all_tags())}
     end
   end
 
   def handle_event("remove_tag", %{"tag" => tag}, socket) do
-    {:noreply,
-     socket
-     |> save(%{tags: (socket.assigns.track.tags || []) -- [tag]})
-     |> assign(all_tags: Tracks.all_tags())}
+    :ok = Tracks.remove_tag(socket.assigns.track.id, tag)
+    {:noreply, socket |> reload() |> assign(rename_undo: nil, all_tags: Tracks.all_tags())}
   end
 
   def handle_event("save_note", %{"note" => note}, socket) do
@@ -378,7 +378,7 @@ defmodule BeatgridWeb.TrackLive do
 
   # Reversible removal: the file moves to _Quarantine and comes back from Resgate.
   def handle_event("quarantine_track", _params, socket) do
-    case Library.quarantine(socket.assigns.track) do
+    case Library.quarantine_by_hand(socket.assigns.track, Uniq.UUID.uuid7()) do
       {:ok, _} ->
         {:noreply,
          socket

@@ -1,12 +1,14 @@
 defmodule Beatgrid.Workers.DownloadWorkerTest do
   use Beatgrid.DataCase, async: true
 
+  alias Beatgrid.Jobs
   alias Beatgrid.Workers.DownloadWorker
   alias Beatgrid.YouTube.DownloaderMock
   alias Beatgrid.YtDlpError
 
   defp job(opts \\ []) do
     %Oban.Job{
+      id: System.unique_integer([:positive]),
       args: %{"url" => "https://youtu.be/x"},
       attempt: Keyword.get(opts, :attempt, 1),
       errors: Keyword.get(opts, :errors, [])
@@ -29,6 +31,13 @@ defmodule Beatgrid.Workers.DownloadWorkerTest do
                  "ERROR: [youtube] x: Video unavailable. This video is not available\n"
                )
 
+  @session_limited YtDlpError.from_exit(
+                     1,
+                     "ERROR: [youtube] x: Video unavailable. This content isn't available, " <>
+                       "try again later. The current session has been rate-limited by YouTube " <>
+                       "for up to an hour.\n"
+                   )
+
   test "a 429 is retried even when yt-dlp also reports the video unavailable" do
     stub_download({:error, @rate_limited})
     assert {:error, @rate_limited} = DownloadWorker.perform(job())
@@ -49,6 +58,12 @@ defmodule Beatgrid.Workers.DownloadWorkerTest do
       stub_download({:error, reason})
       assert {:cancel, ^reason} = DownloadWorker.perform(job())
     end
+  end
+
+  test "a video whose audio format yt-dlp cannot find is retried" do
+    reason = YtDlpError.from_exit(1, "ERROR: [youtube] x: Requested format is not available.\n")
+    stub_download({:error, reason})
+    assert {:error, ^reason} = DownloadWorker.perform(job())
   end
 
   test "other transient errors are retried" do
@@ -101,6 +116,54 @@ defmodule Beatgrid.Workers.DownloadWorkerTest do
 
     assert_in_delta retry_delay(job, @rate_limited), 120, 1
   end
+
+  test "one song outlives an hour-long limit, asks again within five minutes, then gives up" do
+    {:ok, job} = DownloadWorker.enqueue("https://youtu.be/x")
+    delays = for _ <- 1..39, do: retry_delay(job, @session_limited)
+
+    assert Enum.sum(delays) > 2 * 3600
+    assert Enum.max(delays) < 301
+
+    expect(DownloaderMock, :download, fn _, _ -> {:error, @session_limited} end)
+    assert %{discard: 1} = Oban.drain_queue(queue: :youtube, with_scheduled: true)
+  end
+
+  test "an ordinary failure after a long limit neither waits for hours nor gains attempts" do
+    {:ok, job} = DownloadWorker.enqueue("https://youtu.be/x")
+    for _ <- 1..15, do: retry_delay(job, @session_limited)
+    for _ <- 1..9, do: assert(retry_delay(job, :timeout) <= 600)
+
+    expect(DownloaderMock, :download, fn _, _ -> {:error, :timeout} end)
+    assert %{discard: 1} = Oban.drain_queue(queue: :youtube, with_scheduled: true)
+  end
+
+  test "a limited batch asks YouTube through one song while the others wait" do
+    {:ok, single} = DownloadWorker.enqueue("https://youtu.be/pedido")
+    single_due = DateTime.add(DateTime.utc_now(), 60)
+
+    single
+    |> Ecto.Changeset.change(state: "retryable", scheduled_at: single_due)
+    |> Repo.update!()
+
+    {:ok, [asked | others]} =
+      DownloadWorker.enqueue_many(for id <- ~w(a b c), do: {"https://youtu.be/#{id}", bulk: true})
+
+    expect(DownloaderMock, :download, fn _, _ -> {:error, @session_limited} end)
+    # One slot: the other songs are still in the queue when YouTube refuses the first.
+    assert %{failure: 1} = Oban.drain_queue(queue: :youtube, with_limit: 1)
+    assert %{failure: 0, success: 0} = Oban.drain_queue(queue: :youtube)
+
+    assert_in_delta due_in(asked), 30, 2
+    for other <- others, do: assert_in_delta(due_in(other), 300, 2)
+    assert Repo.get!(Oban.Job, single.id).scheduled_at == single_due
+
+    # The DJ can still ask for one of them without waiting.
+    :ok = Jobs.retry(hd(others).id)
+    assert due_in(hd(others)) <= 0
+  end
+
+  defp due_in(job),
+    do: DateTime.diff(Repo.get!(Oban.Job, job.id).scheduled_at, DateTime.utc_now())
 
   defp retry_delay(job, failure) do
     expect(DownloaderMock, :download, fn _, _ -> {:error, failure} end)
