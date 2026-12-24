@@ -639,5 +639,56 @@ defmodule Beatgrid.ReviewTest do
 
       assert Operations.count(batch_id: batch, status: :undone) == 3
     end
+
+    defp applied_classification(root) do
+      File.write!(Path.join(root, "_Inbox/song.mp3"), "audio")
+      track = insert(:track, rel_path: "_Inbox/song.mp3", filename: "song.mp3", genre_folder: nil)
+
+      {:ok, move} =
+        Organization.create_suggestion(%{
+          track_id: track.id,
+          from_rel_path: "_Inbox/song.mp3",
+          to_genre_folder: "mpb",
+          source: :claude,
+          confidence: 0.9
+        })
+
+      {:ok, _} = Review.approve(move)
+      {track, move}
+    end
+
+    @tag :tmp_dir
+    test "an undo that fails can be tried again once the file is back", %{tmp_dir: root} do
+      {track, _} = applied_classification(root)
+      assert {:ok, %{batch_id: batch, applied: 1}} = Review.apply_approved()
+      [song, away] = [Path.join(root, "MPB/song.mp3"), Path.join(root, "fora.mp3")]
+
+      File.rename!(song, away)
+      assert {:ok, %{failed: failed}} = Operations.undo_batch(batch)
+      assert failed > 0
+      assert Tracks.get(track.id).rel_path == "MPB/song.mp3"
+
+      File.rename!(away, song)
+      assert {:ok, %{failed: 0}} = Operations.undo_batch(batch)
+      assert Tracks.get(track.id).rel_path == "_Inbox/song.mp3"
+      assert Operations.count(batch_id: batch, status: :applied) == 0
+    end
+
+    @tag :tmp_dir
+    test "undoing an old classification keeps a later move and a later name", %{tmp_dir: root} do
+      insert(:genre_folder, key: "forro_novo", display_name: "Forró Novo", dir_name: "Forró Novo")
+      {track, _} = applied_classification(root)
+      # Renamed between the suggestion and the click on Aplicar.
+      {:ok, _} = Beatgrid.Library.rename(Tracks.get(track.id), "Trio - Xote.mp3")
+      assert {:ok, %{batch_id: batch, applied: 1}} = Review.apply_approved()
+
+      {:ok, _, later} = Beatgrid.Library.move_to_folder(Tracks.get(track.id), "forro_novo")
+      assert {:ok, %{undone: 0}} = Operations.undo_batch(batch)
+      assert Tracks.get(track.id).rel_path == "Forró Novo/Trio - Xote.mp3"
+
+      assert {:ok, %{failed: 0}} = Operations.undo_batch(later)
+      assert {:ok, %{failed: 0}} = Operations.undo_batch(batch)
+      assert Tracks.get(track.id).rel_path == "_Inbox/Trio - Xote.mp3"
+    end
   end
 end
