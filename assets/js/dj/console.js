@@ -2,7 +2,9 @@ import {createEngine} from "./engine.js"
 import {mountOutputs} from "./outputs.js"
 import {mountCrossfader} from "./crossfader.js"
 import {paintDeckStatus, paintLoopRegion, paintPitchWait, paintTempoTarget, syncFeedback} from "./deck_status.js"
-import {paintFilter, paintTransitionEcho} from "./effect_feedback.js"
+import {paintTransitionEcho} from "./effect_feedback.js"
+import {mountKnobs} from "./knobs.js"
+import {mountScratchPanel} from "./scratch_panel.js"
 import {mountTrip} from "./trip_screen.js"
 import {cueChorus} from "./chorus_entry.js"
 import {HOT_CUE_PADS, hotCues} from "./hot_cues.js"
@@ -43,18 +45,6 @@ const FIRE_ERRORS = {
   target_error: "a faixa do outro deck falhou — carregue outra",
   too_fast: "calma — uma transição acabou de disparar",
 }
-// Cada knob de FX é o modelo (range escondido) de um knob giratório no
-// deck: set() aplica no engine, min/max/reset são o alcance. O painel de
-// knobs físicos os dirige por baixo (ver applyFxKnob / initKnobs).
-const FX_KNOBS = {
-  "dj-filter-a": {label: "Filtro A", min: -100, max: 100, reset: 0, set: (h, v) => h.engine.setFilter("a", v / 100)},
-  "dj-echofx-a": {label: "Eco A", min: 0, max: 100, reset: 0, set: (h, v) => h.engine.setEchoSend("a", v / 100)},
-  "dj-tom-a": {label: "Tom A", min: -100, max: 100, reset: 0, set: (h, v) => h.engine.setTone("a", v / 100)},
-  "dj-filter-b": {label: "Filtro B", min: -100, max: 100, reset: 0, set: (h, v) => h.engine.setFilter("b", v / 100)},
-  "dj-echofx-b": {label: "Eco B", min: 0, max: 100, reset: 0, set: (h, v) => h.engine.setEchoSend("b", v / 100)},
-  "dj-tom-b": {label: "Tom B", min: -100, max: 100, reset: 0, set: (h, v) => h.engine.setTone("b", v / 100)},
-  "dj-punch": {label: "Punch", min: 0, max: 100, reset: 0, set: (h, v) => h.engine.setPunch(v / 100)},
-}
 // Foco Efeitos (pad 3 do Sampler): o browse escolhe o DECK (esquerda A,
 // direita B) e os três knobs FÍSICOS de level viram Filtro/Eco/Tom desse
 // deck — level A → Filtro, level B → Eco, cue gain → Tom. O volume saiu
@@ -87,10 +77,6 @@ export const DjConsole = {
     // navega e o cue level ajusta. "lista" = comportamento clássico;
     // "efeitos" carrega o DECK focado (a/b) que o browse alterna.
     this.focus = {section: "lista", index: 0, deck: "a"}
-    // Scratch: padrão escolhido no painel + deck que está sendo arranhado.
-    this.scratchPattern = "baby"
-    this.scratchDeck = null
-
     this.showHistory = mountShowHistory(byId("dj-show-history"), byId("dj-show-history-count"), fmt)
     let placarStorage = null
     try {
@@ -186,25 +172,14 @@ export const DjConsole = {
           this.log(`⚠ erro no deck ${deck.toUpperCase()} — pulando a faixa`)
         },
         xfadePos: ({pos}) => {
-          const v = Math.round(pos * 100)
           this.paintCrossfader(pos)
-          // The scratch panel mirrors the same crossfader (patterns chop it).
-          const sx = byId("dj-scratch-xfader")
-          if (sx && Number(sx.value) !== v) sx.value = v
+          this.scratch?.crossfade(pos)
         },
         scratchPulseUnavailable: () => this.log("Scratch sem pulso confirmado · entrada por corte"),
         scratchReference: ({measured, bpm}) => this.log(measured
           ? `Scratch no pulso do áudio · ${Math.round(bpm)} BPM`
           : bpm ? `Scratch no toque · ${Math.round(bpm)} BPM da faixa` : "Scratch no toque · andamento de referência"),
-        scratchEnded: ({deck}) => {
-          // The engine tore the scratch down (load/transition took over)
-          // — un-light the pad so it never lies about being held.
-          if (this.scratchDeck === deck) {
-            const pad = byId("dj-scratch-pad")
-            if (pad) pad.dataset.on = "false"
-            this.scratchDeck = null
-          }
-        },
+        scratchEnded: ({deck}) => this.scratch?.ended(deck),
         echoState: event => {
           paintTransitionEcho(byId("dj-echo-light"), event)
           if (event.on) this.log(`eco ligado — delay ${event.delayMs}ms`)
@@ -234,18 +209,13 @@ export const DjConsole = {
           paintLoopRegion(byId(`dj-loopregion-${deck}`), player)
           if (on) this.log(`loop ${loopLength(player.loop).label} no deck ${deck.toUpperCase()}`)
         },
-        punchApplied: ({level}) => {
-          byId("dj-punch").value = Math.round(level * 100)
-          this.renderKnobById("dj-punch")
-        },
+        punchApplied: ({level}) => this.knobs.show("dj-punch", Math.round(level * 100)),
         mixApplied: ({deck, mix}) => {
           byId(`dj-level-${deck}`).value = Math.round(mix.level * 100)
           byId(`dj-vinil-${deck}`).dataset.on = String(mix.vinyl)
           byId(`dj-pitch-${deck}`).value = (mix.rate - 0.8) * 250
           for (const [key, value] of [["filter", mix.filter], ["tom", mix.tone], ["echofx", mix.echo ?? 0]]) {
-            const id = `dj-${key}-${deck}`
-            byId(id).value = Math.round(value * 100)
-            this.renderKnobById(id)
+            this.knobs.show(`dj-${key}-${deck}`, Math.round(value * 100))
           }
         },
         oneClickFx: (event) => {
@@ -259,11 +229,7 @@ export const DjConsole = {
         },
         fxReset: ({deck}) => {
           // Filtro/Eco/Tom voltam ao centro (0) e redesenham.
-          for (const id of [`dj-filter-${deck}`, `dj-echofx-${deck}`, `dj-tom-${deck}`]) {
-            const el = byId(id)
-            if (el) el.value = 0
-            this.renderKnobById(id)
-          }
+          for (const key of ["filter", "echofx", "tom"]) this.knobs.show(`dj-${key}-${deck}`, 0)
           const vinil = byId(`dj-vinil-${deck}`)
           if (vinil) vinil.dataset.on = "false"
           // resetChain devolve o fader do deck para 1 — o slider tem
@@ -509,17 +475,6 @@ export const DjConsole = {
         const ms = Math.round((this.engine.scratchPosSec(d) ?? deck.platterTime()) * 1000)
         this.pushEvent("mark_cue", {deck: d, ms})
       })
-      // Filtro/eco: o <input> é o modelo do knob (initKnobs). Só o listener
-      // de "input" (engine) fica aqui; o duplo-clique de reset é do knob.
-      byId(`dj-filter-${d}`).addEventListener("input", (e) =>
-        this.engine.setFilter(d, Number(e.target.value) / 100)
-      )
-      byId(`dj-echofx-${d}`).addEventListener("input", (e) =>
-        this.engine.setEchoSend(d, Number(e.target.value) / 100)
-      )
-      byId(`dj-tom-${d}`).addEventListener("input", (e) =>
-        this.engine.setTone(d, Number(e.target.value) / 100)
-      )
       byId(`dj-vinil-${d}`).addEventListener("click", (e) => {
         const on = e.currentTarget.dataset.on !== "true"
         e.currentTarget.dataset.on = on ? "true" : "false"
@@ -549,9 +504,6 @@ export const DjConsole = {
     // decide a próxima faixa, então a escolha guardada vai a ele no mount.
     this.loopStorage = padStorage
     this.pushEvent("set_loop", {on: this.storedLoop()})
-    byId("dj-punch").addEventListener("input", (e) =>
-      this.engine.setPunch(Number(e.target.value) / 100)
-    )
     // Curva do crossfader: Suave (equal-power, pra mixar) ↔ Seco (corte
     // pra scratch — o deck cortado silencia rápido ao sair da beira). Só
     // afeta o crossfader manual; as transições disparadas seguem suaves.
@@ -586,10 +538,14 @@ export const DjConsole = {
       })
     }
 
-    // Filtro/eco/punch agora são knobs giratórios; o <input type=range>
-    // por baixo continua o modelo (engine, foco, reset no load intactos).
-    this.initKnobs()
-    this.wireScratchPanel()
+    const {engine} = this
+    this.knobs = mountKnobs({doc: document, root: this.el, drive: {
+      "dj-filter-a": v => engine.setFilter("a", v), "dj-filter-b": v => engine.setFilter("b", v),
+      "dj-echofx-a": v => engine.setEchoSend("a", v), "dj-echofx-b": v => engine.setEchoSend("b", v),
+      "dj-tom-a": v => engine.setTone("a", v), "dj-tom-b": v => engine.setTone("b", v),
+      "dj-punch": v => engine.setPunch(v),
+    }})
+    this.scratch = mountScratchPanel({doc: document, win: window, engine, log: msg => this.log(msg)})
 
     this.outputs = mountOutputs({
       doc: document, engine: this.engine, log: msg => this.log(msg), notice: msg => this.notice(msg),
@@ -672,7 +628,7 @@ export const DjConsole = {
       this.paintCountdown(handoff)
       this.trip.paint({tracks: this.tracks, hint: this.hint})
       this.paintTransitions()
-      this.paintScratchTarget()
+      this.scratch.paint()
       if (this.pendingHint) this.armHint(this.pendingHint)
     }
     this.raf = requestAnimationFrame(tick)
@@ -736,7 +692,8 @@ export const DjConsole = {
     // End a scratch drag in flight and drop the pad's global listener so
     // neither leaks across a LiveView reconnect.
     for (const release of this.jogDrags) release()
-    if (this._padWinUp) window.removeEventListener("mouseup", this._padWinUp)
+    this.scratch.destroy()
+    this.knobs.destroy()
     if (window.__djEngine === this.engine) window.__djEngine = null
     this.engine.destroy()
   },
@@ -1352,7 +1309,7 @@ export const DjConsole = {
         // level A → Filtro, level B → Eco. Fora dele, inertes.
         if (this.focus.section === "efeitos") {
           const map = FX_DECK[this.focus.deck]
-          this.applyFxKnob(a.deck === "a" ? map.filtro : map.eco, a.value)
+          this.knobs.turn(a.deck === "a" ? map.filtro : map.eco, a.value)
         }
         break
       }
@@ -1416,167 +1373,6 @@ export const DjConsole = {
         if (a.pressed) this.loadCursor("b")
         break
     }
-  },
-
-  // ── knobs giratórios (filtro/eco por deck + punch) ─────────────────
-  // O range escondido é o modelo; arraste vertical / roda / duplo clique
-  // mudam o .value e disparam "input" (o listener existente chama o
-  // engine; o render redesenha). Mudanças programáticas (foco/cue/reset)
-  // chamam renderKnobById para redesenhar sem re-disparar o engine.
-  initKnobs() {
-    for (const knob of this.el.querySelectorAll("[data-knob]")) {
-      const input = knob.querySelector(".dj-knob-native")
-      if (!input) continue
-      const span = () => Number(input.max) - Number(input.min)
-      const commit = (v) => {
-        const nv = Math.max(Number(input.min), Math.min(Number(input.max), Math.round(v)))
-        if (String(nv) !== input.value) {
-          input.value = nv
-          input.dispatchEvent(new Event("input", {bubbles: true}))
-        }
-      }
-      input.addEventListener("input", () => this.renderKnob(knob, input))
-      let pointer = null, startY = 0, startVal = 0
-      input.addEventListener("pointerdown", (e) => {
-        if (e.button !== 0 || pointer !== null) return
-        input.setPointerCapture(e.pointerId)
-        pointer = e.pointerId
-        startY = e.clientY
-        startVal = Number(input.value)
-        e.preventDefault()
-      })
-      input.addEventListener("pointermove", (e) => {
-        if (e.pointerId === pointer) commit(startVal + ((startY - e.clientY) / 150) * span())
-      })
-      const release = (e) => {
-        if (e.pointerId === pointer) pointer = null
-      }
-      for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
-        input.addEventListener(type, release)
-      }
-      input.addEventListener(
-        "wheel",
-        (e) => {
-          e.preventDefault()
-          commit(Number(input.value) + (e.deltaY < 0 ? 1 : -1) * (span() / 40))
-        },
-        {passive: false}
-      )
-      input.addEventListener("dblclick", () => {
-        const bip = knob.dataset.bipolar === "true"
-        commit(bip ? (Number(input.min) + Number(input.max)) / 2 : Number(input.min))
-      })
-      if (input.getAttribute("aria-keyshortcuts") === "0") {
-        input.addEventListener("keydown", e => {
-          if (e.key !== "0" || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
-          e.preventDefault()
-          e.stopPropagation()
-          commit(0)
-        })
-      }
-      this.renderKnob(knob, input)
-    }
-  },
-
-  renderKnob(knob, input) {
-    input = input || knob.querySelector(".dj-knob-native")
-    if (!input) return
-    const min = Number(input.min), max = Number(input.max), val = Number(input.value)
-    const t = max > min ? (val - min) / (max - min) : 0
-    const sweep = 270
-    const accent = knob.dataset.accent || "#8b7bf0"
-    const track = "rgba(255,255,255,.08)"
-    const face = knob.querySelector(".dj-knob-face")
-    const rotor = knob.querySelector(".dj-knob-rotor")
-    const num = knob.querySelector(".dj-knob-num")
-    if (face && knob.dataset.bipolar === "true") {
-      const c = sweep / 2, v = t * sweep
-      const lo = Math.min(c, v), hi = Math.max(c, v)
-      face.style.background = `conic-gradient(from -135deg, ${track} 0deg ${lo}deg, ${accent} ${lo}deg ${hi}deg, ${track} ${hi}deg ${sweep}deg, transparent ${sweep}deg)`
-    } else if (face) {
-      const v = t * sweep
-      face.style.background = `conic-gradient(from -135deg, ${accent} 0deg ${v}deg, ${track} ${v}deg ${sweep}deg, transparent ${sweep}deg)`
-    }
-    if (rotor) rotor.style.transform = `rotate(${-135 + t * sweep}deg)`
-    if (num) num.textContent = `${val}${knob.dataset.unit || ""}`
-    const response = input.getAttribute("aria-controls")
-    if (response) paintFilter(input, byId(response))
-  },
-
-  renderKnobById(id) {
-    const input = byId(id)
-    const knob = input && input.closest("[data-knob]")
-    if (knob) this.renderKnob(knob, input)
-  },
-
-  // ── scratch: drag the on-screen platter (mouse = touch), or hold the
-  // panel pad to auto-scratch the idle deck; speed bar + crossfader ride ──
-  scratchTarget() {
-    const air = this.engine.audibleDeck && this.engine.audibleDeck()
-    if (air) return air === "a" ? "b" : "a"
-    if (this.engine.decks.b.trackId != null) return "b"
-    if (this.engine.decks.a.trackId != null) return "a"
-    return "b"
-  },
-
-  wireScratchPanel() {
-    for (const btn of document.querySelectorAll("[data-dj-scratch-pat]")) {
-      btn.addEventListener("click", () => {
-        this.scratchPattern = btn.dataset.djScratchPat
-        for (const b of document.querySelectorAll("[data-dj-scratch-pat]")) {
-          b.dataset.on = b === btn ? "true" : "false"
-        }
-      })
-    }
-    const rate = byId("dj-scratch-rate")
-    if (rate) {
-      rate.addEventListener("input", (e) => {
-        const r = Number(e.target.value)
-        const cycles = ["½", "1", "2", "4"][r - 1]
-        byId("dj-scratch-division").value = cycles
-        rate.setAttribute("aria-valuetext", `${cycles} ${r <= 2 ? "ciclo" : "ciclos"} por batida`)
-        this.engine.setAutoScratchRate("a", r)
-        this.engine.setAutoScratchRate("b", r)
-      })
-    }
-    const pad = byId("dj-scratch-pad")
-    if (pad) {
-      const start = (e) => {
-        e.preventDefault()
-        if (pad.dataset.on === "true") return
-        this.engine.resume()
-        const d = this.scratchTarget()
-        const res = this.engine.startAutoScratch(d, this.scratchPattern)
-        if (!res.ok) {
-          const why = {empty: "deck sem faixa", not_ready: "aguarde a faixa carregar", held: "solte o prato primeiro"}[res.reason]
-          this.log(`scratch: ${why || "indisponível"}`)
-          return
-        }
-        this.scratchDeck = d
-        pad.dataset.on = "true"
-      }
-      const end = () => {
-        if (pad.dataset.on !== "true") return
-        pad.dataset.on = "false"
-        if (this.scratchDeck) this.engine.stopAutoScratch(this.scratchDeck)
-        this.scratchDeck = null
-      }
-      pad.addEventListener("mousedown", start)
-      window.addEventListener("mouseup", end)
-      this._padWinUp = end // removed in destroyed() so it doesn't pile up
-    }
-    const sx = byId("dj-scratch-xfader")
-    if (sx) {
-      sx.addEventListener("input", (e) => this.engine.setCrossfader(Number(e.target.value) / 100))
-      sx.addEventListener("pointerup", (e) => e.target.blur())
-    }
-  },
-
-  paintScratchTarget() {
-    const el = byId("dj-scratch-target")
-    if (!el) return
-    const d = this.scratchTarget()
-    paintText(el, this.engine.decks[d].trackId != null ? `Deck ${d.toUpperCase()}` : "—")
   },
 
   moveCursor(delta) {
@@ -1761,18 +1557,6 @@ export const DjConsole = {
     }
   },
 
-  // Aplica um valor 0..1 num knob de FX pelo id: mexe no range (modelo),
-  // chama o engine e redesenha o knob. Ponte comum de MIDI e cue.
-  applyFxKnob(knobId, v) {
-    const spec = FX_KNOBS[knobId]
-    const el = knobId && byId(knobId)
-    if (!spec || !el) return
-    const value = Math.round(spec.min + v * (spec.max - spec.min))
-    el.value = value
-    spec.set(this, value)
-    this.renderKnobById(knobId)
-  },
-
   // Apertar o knob do browse = "ação" do foco.
   focusAction() {
     if (this.focus.section === "lista") {
@@ -1787,9 +1571,7 @@ export const DjConsole = {
     }
     // Efeitos: zera Filtro/Eco/Tom do deck focado.
     const map = FX_DECK[this.focus.deck]
-    for (const id of [map.filtro, map.eco, map.tom]) {
-      this.applyFxKnob(id, (0 - FX_KNOBS[id].min) / (FX_KNOBS[id].max - FX_KNOBS[id].min))
-    }
+    for (const id of [map.filtro, map.eco, map.tom]) this.knobs.zero(id)
     this.log(`Efeitos do deck ${this.focus.deck.toUpperCase()} zerados`)
   },
 
@@ -1804,6 +1586,6 @@ export const DjConsole = {
       this.applyLen(1.5 + v * (20 - 1.5))
       return
     }
-    this.applyFxKnob(FX_DECK[this.focus.deck].tom, v)
+    this.knobs.turn(FX_DECK[this.focus.deck].tom, v)
   },
 }
