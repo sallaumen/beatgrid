@@ -38,6 +38,7 @@ defmodule Beatgrid.MixProject do
       preferred_envs: [
         precommit: :test,
         lint: :test,
+        gate: :test,
         coveralls: :test,
         "coveralls.html": :test
       ]
@@ -126,6 +127,15 @@ defmodule Beatgrid.MixProject do
         "credo --strict",
         "sobelow --config",
         "dialyzer"
+      ],
+      # `lint` without Dialyzer plus the suite, in one command: a machine that keeps
+      # no PLT (the Deck runner) can still give a whole verdict on a branch.
+      gate: [
+        "format --check-formatted",
+        "deps.unlock --check-unused",
+        "credo --strict",
+        "sobelow --config",
+        "test --warnings-as-errors"
       ],
       precommit: ["compile --warnings-as-errors", "deps.unlock --unused", "format", "test"]
     ]

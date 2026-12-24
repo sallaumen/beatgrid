@@ -1492,6 +1492,104 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert_push_event(view, "dj_hint", %{track: %{title: "Dois"}})
   end
 
+  test "a Próxima removed while AUTO was firing it still hands the set to the next seat",
+       %{conn: conn} do
+    {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
+    {b_id, c_id} = {b.id, c.id}
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    render_hook(view, "queue_remove", %{"set_id" => set.id, "track_id" => b.id})
+
+    render_hook(view, "transition_started", %{
+      "from_track_id" => a.id,
+      "to_track_id" => b.id,
+      "type" => "cut",
+      "deck" => "b",
+      "set_id" => set.id
+    })
+
+    assert_push_event(view, "dj_hint", %{track: %{id: ^c_id}, source_track_id: ^b_id})
+  end
+
+  test "a broken Próxima never arms the record on air as its own next", %{conn: conn} do
+    {set, [a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+    {a_id, b_id} = {a.id, b.id}
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{track: %{id: ^b_id}})
+
+    render_hook(view, "deck_error", %{"deck" => "b", "track_id" => b.id})
+    refute_push_event(view, "dj_hint", %{track: %{id: ^a_id}})
+  end
+
+  test "broken files are not tried again and again", %{conn: conn} do
+    {set, [_a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
+    {b_id, c_id} = {b.id, c.id}
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{track: %{id: ^b_id}})
+
+    render_hook(view, "deck_error", %{"deck" => "b", "track_id" => b.id})
+    assert_push_event(view, "dj_hint", %{track: %{id: ^c_id}})
+    render_hook(view, "deck_error", %{"deck" => "b", "track_id" => c.id})
+    assert_push_event(view, "dj_hint_clear", _)
+    refute_push_event(view, "dj_hint", _)
+  end
+
+  test "AUTO leaving after recorded silence teaches the pair nothing", %{conn: conn} do
+    {set, [a, b, _c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+
+    fire = %{
+      "from_track_id" => a.id,
+      "to_track_id" => b.id,
+      "type" => "cut",
+      "deck" => "b",
+      "origin" => "window",
+      "set_id" => set.id,
+      "at_ms" => 150_500
+    }
+
+    refute render_hook(view, "transition_started", fire) =~ "Ponto aprendido"
+
+    again = open_console(conn, set)
+    render_click(again, "play_set", %{})
+    postponed = Map.put(fire, "postponed", true)
+    assert render_hook(again, "transition_started", postponed) =~ "Ponto aprendido"
+  end
+
+  test "a record removed earlier and loaded by hand stays outside the set", %{conn: conn} do
+    {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    render_hook(view, "queue_remove", %{"set_id" => set.id, "track_id" => b.id})
+
+    for {from, to, deck} <- [{a, c, "b"}, {c, b, "a"}] do
+      render_hook(view, "transition_started", %{
+        "from_track_id" => from.id,
+        "to_track_id" => to.id,
+        "type" => "cut",
+        "deck" => deck
+      })
+    end
+
+    assert has_element?(view, "#dj-next-empty", "Faixa fora do set — sem próxima armada")
+  end
+
+  test "turning the loop on keeps the exit the DJ has just moved", %{conn: conn} do
+    {set, [a, _b, _c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{track: %{title: "Dois"}})
+
+    outro = %{"type" => "outro", "ms" => 170_000, "source" => "manual"}
+    {:ok, _} = Tracks.update(a, %{cue_points: [outro]})
+    render_hook(view, "set_loop", %{"on" => true})
+
+    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 170_000}})
+  end
+
   test "playing reconnect preserves an actual manual preload and never sends the superseded plan first",
        %{conn: conn} do
     {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Três", 106.0}])

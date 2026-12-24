@@ -246,6 +246,19 @@ export default {
       })
     }
 
+    // A new server process knows nothing about the record still playing here. An advance
+    // it never answered is asked again.
+    this.announce = () => {
+      if (!selection) return
+      const media = {track_id: selection.id, set_id: selection.set_id || null}
+      this.pushEvent("now_playing", {id: selection.id, set_id: media.set_id})
+      this.pushEvent(a.paused ? "playback_paused" : "playback_playing", media)
+      if (a.ended && !this.loadingAudio) {
+        this.lastAdvanceToken = null
+        requestAdvance()
+      }
+    }
+
     // Body flag drives the now-playing disc spin (CSS), pause-aware + correct
     // for pages mounted mid-playback.
     on(a, "play", () => {
@@ -325,6 +338,10 @@ export default {
       stop()
       if (lane) lane.innerHTML = ""
     }
+  },
+
+  reconnected() {
+    this.announce()
   },
 
   destroyed() {

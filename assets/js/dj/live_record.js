@@ -252,6 +252,8 @@ export function startLiveRecord(ctx, input, buffer, offset, mix, onEnd, onFailur
       voice.stop(until)
     }
   }
-  return {position, clockAt, rate: () => audibleSegment(ctx.currentTime)?.rate ?? next.rate,
+  // A tempo change waits for the next grain. A voice that replaces this one starts from it.
+  const targetRate = () => direct && (mix.vinyl || direct.until === Infinity) ? direct.rate : next.rate
+  return {position, clockAt, targetRate, rate: () => audibleSegment(ctx.currentTime)?.rate ?? next.rate,
     grainCursor, setRate, stop, launch, fadeOut, get fadeAt() { return fadeAt }}
 }

@@ -1,5 +1,5 @@
 import {createEngine} from "./engine.js"
-import {activateHeadphones, headphoneOutput, separateOutputs, unlockOutputNames, watchRoomOutput} from "./outputs.js"
+import {mountOutputs} from "./outputs.js"
 import {mountCrossfader} from "./crossfader.js"
 import {paintDeckStatus, paintLoopRegion, paintPitchWait, paintTempoTarget, syncFeedback} from "./deck_status.js"
 import {paintFilter, paintTransitionEcho} from "./effect_feedback.js"
@@ -88,9 +88,6 @@ export const DjConsole = {
     this.pitchWaitLabels = {a: byId("dj-pitch-wait-a"), b: byId("dj-pitch-wait-b")}
     this.hint = null
     this.pendingHint = null
-    this.cueAudio = byId("dj-cue-audio")
-    this.cueRouteVersion = 0
-    this.audioOutputs = []
     this.cursorTrackId = null
     this.railTab = this.el.dataset.railTab
     // Foco de seção da controladora: pads MANUAL escolhem ONDE o browse
@@ -116,20 +113,20 @@ export const DjConsole = {
       deckElB: byId("dj-audio-b"),
       callbacks: {
         deckStarted: ({deck, trackId}) => {
-          this.lastPlayedId = trackId
+          this.onAir(trackId)
           this.placar?.start()
           this.pushEvent("deck_started", {deck, track_id: trackId})
           window.dispatchEvent(new CustomEvent("beatgrid:playing", {detail: {source: "dj-console"}}))
         },
         showSettled: event => this.showHistory.gesture(event),
         transitionStarted: event => {
-          const {fromTrackId, toTrackId, setId, type, deck, mode, origin, atMs} = event
+          const {fromTrackId, toTrackId, setId, type, deck, mode, origin, atMs, postponed} = event
           this.rehearsal?.stop()
           this.hint = null
-          this.lastPlayedId = toTrackId
+          this.onAir(toTrackId)
           this.pushEvent("transition_started", {
             from_track_id: fromTrackId, to_track_id: toTrackId, type, deck,
-            origin, at_ms: atMs, set_id: setId,
+            origin, postponed, at_ms: atMs, set_id: setId,
           })
           const tag = origin === "rehearsal" ? " (ensaio)" : mode === "manual" ? " (manual)" : ""
           const name = origin === "rehearsal" ? this.rehearsal.name(type, true) : type.toUpperCase()
@@ -168,11 +165,14 @@ export const DjConsole = {
         roomScore: ({data, reference}) => this.roomScore.show(data ? scorePassage(data) :
           {score: null, metrics: [], summary: "O trecho da pista não foi medido por inteiro."}, {reference}),
         dropUnavailable: () => this.notice("O efeito não ficou pronto. A faixa entrou em corte."),
+        handAway: ({control}) => this.notice(control === "crossfader"
+          ? "Leve o crossfader da controladora até a posição da tela para assumir a mixagem."
+          : `Leve o pitch da controladora até a posição do deck ${control.toUpperCase()} para assumir.`),
         entryRefused: ({deck}) => this.notice(`O deck ${deck.toUpperCase()} não começou a tocar. Tente a passagem de novo.`),
         transitionCancelled: ({trackId, deck}) => {
           this.handoff.clear()
           this.showHistory.cancelled(trackId)
-          this.lastPlayedId = trackId
+          this.onAir(trackId)
           this.pushEvent("transition_cancelled", {track_id: trackId, deck})
           this.notice(`✕ transição cancelada — deck ${deck.toUpperCase()} de volta ao ar`)
         },
@@ -285,33 +285,7 @@ export const DjConsole = {
           this.log(`fone: deck A ${a ? "ligado" : "desligado"} · deck B ${b ? "ligado" : "desligado"}`)
         },
         roomOutputSuspended: () => this.notice("Áudio da pista suspenso. Confira a saída principal da mesa."),
-        cueMode: ({mode, maxChannels}) => {
-          this.cueModeNow = mode
-          const el = byId("dj-cue-mode")
-          if (el) {
-            el.textContent =
-              mode === "quad"
-                ? `saída com ${maxChannels} canais — som na 1/2, fone na 3/4 (a saída de fone da controladora)`
-                : `saída estéreo — em “Listar saídas”, mova a mesa para a controladora ou ligue um fone avulso`
-          }
-          // Em quad o cue JÁ sai nos canais 3/4 — o fone avulso é
-          // desligado e escondido para nunca dobrar (nem vazar o cue
-          // nos canais principais de algum dispositivo).
-          const quad = mode === "quad"
-          const cueSel = byId("dj-cue-device")
-          const cueLab = byId("dj-cue-device-label")
-          if (cueSel) {
-            if (quad) {
-              cueSel.classList.add("hidden")
-              if (cueLab) cueLab.classList.add("hidden")
-              this.disconnectHeadphones()
-              cueSel.value = ""
-            } else if (this.audioOutputs.length) {
-              cueSel.classList.remove("hidden")
-              if (cueLab) cueLab.classList.remove("hidden")
-            }
-          }
-        },
+        cueMode: event => this.outputs?.cueMode(event),
       },
     })
 
@@ -363,14 +337,7 @@ export const DjConsole = {
       root: byId("dj-rehearsal"), engine: this.engine, tracks: this.tracks, waves: this.waves,
       hint: () => this.hint,
       waitingForNext: () => !!this.pendingHint || (!!this.setId && this.engine.awaitingNextLoad()),
-      hasPhones: () => {
-        if (this.movingOutput || this.roomOutput?.missing) return false
-        if (this.engine.cueMode().mode === "quad") return true
-        const device = byId("dj-cue-device").value
-        return !!device && this.cueAudio.sinkId === device && !this.cueAudio.paused &&
-          this.cueAudio.srcObject === this.engine.cueStream() &&
-          separateOutputs(this.engine.ctx.sinkId, device, this.audioOutputs)
-      },
+      hasPhones: () => this.outputs.phonesReady(),
     })
     window.__djEngine = this.engine
 
@@ -631,166 +598,15 @@ export const DjConsole = {
     this.initKnobs()
     this.wireScratchPanel()
 
-    // Saídas de áudio: "principal" move a mesa inteira (ctx.setSinkId —
-    // na controladora de 4 canais o fone passa a sair na 3/4); o "fone
-    // avulso" toca o stream do cue em outro dispositivo (só em estéreo).
-    const mainSink = () => {
-      const id = this.engine.ctx.sinkId
-      return id === "default" ? "" : id || ""
-    }
-    const fillDevices = (sel, devs, placeholder) => {
-      const selected = sel.value
-      sel.innerHTML = ""
-      const none = document.createElement("option")
-      none.value = ""
-      none.textContent = placeholder
-      sel.appendChild(none)
-      for (const d of devs) {
-        const o = document.createElement("option")
-        o.value = d.deviceId
-        o.textContent = d.label || `Saída ${sel.children.length}`
-        sel.appendChild(o)
-      }
-      if (devs.some(d => d.deviceId === selected)) sel.value = selected
-      else if (selected && sel.id === "dj-cue-device") this.disconnectHeadphones()
-    }
-    this.outputEvents = new AbortController()
-    const {signal} = this.outputEvents
-    this.roomOutput = watchRoomOutput(this.engine.ctx, available => {
-      this.pushEvent("room_output", {available})
-      this.engine.setRoomOutputAvailable(available)
-      if (!available) {
-        this.disconnectHeadphones(true)
-        this.notice("Saída da pista interrompida. Escolha onde retomar em Controladora & fone.")
-      } else this.retryPendingLoad()
+    this.outputs = mountOutputs({
+      doc: document, engine: this.engine, log: msg => this.log(msg), notice: msg => this.notice(msg),
+      stopRehearsal: () => this.rehearsal.stop(),
+      onRoom: available => {
+        this.pushEvent("room_output", {available})
+        this.engine.setRoomOutputAvailable(available)
+        if (available) this.retryPendingLoad()
+      },
     })
-    signal.addEventListener("abort", () => this.roomOutput.choice(), {once: true})
-    const paintRoom = (main, devs) => {
-      fillDevices(main, devs.filter(d => d.deviceId !== "default"), "Padrão do sistema")
-      const lost = this.roomOutput.missing
-      const feedback = byId("dj-out-recovery")
-      let message = ""
-      if (lost) {
-        const name = lost.label || "A saída anterior"
-        message = devs.some(d => d.deviceId === lost.deviceId)
-          ? name + " está na lista. Escolha a saída da pista para retomar."
-          : name + " está indisponível. Escolha a saída da pista para retomar."
-        const prompt = document.createElement("option")
-        prompt.textContent = "Escolha a saída da pista"
-        prompt.disabled = true
-        main.appendChild(prompt)
-        main.selectedIndex = main.children.length - 1
-      } else main.value = mainSink()
-      if (feedback.textContent !== message) feedback.textContent = message
-    }
-    let listVersion = 0
-    const refreshDevices = async (announce) => {
-      const version = ++listVersion
-      let devs = [], listed = false
-      try {
-        devs = (await navigator.mediaDevices.enumerateDevices()).filter(
-          (d) => d.kind === "audiooutput" && d.deviceId
-        )
-        listed = true
-      } catch (_e) {
-        // fica vazio e avisamos abaixo
-      }
-      if (version !== listVersion || signal.aborted) return
-      this.audioOutputs = devs
-      const phones = byId("dj-cue-device")
-      if (listed && !this.movingOutput) this.roomOutput.observe(devs)
-      const lost = this.roomOutput.missing
-      const previous = this.confirmedHeadphone
-      if (!lost && previous && !separateOutputs(this.engine.ctx.sinkId, previous, devs)) this.confirmedHeadphone = null
-      if (!lost && this.confirmedHeadphone && phones.value && !devs.some(d => d.deviceId === phones.value)) {
-        phones.value = previous
-        this.notice("A nova saída ficou indisponível. Tentando o fone anterior.")
-      }
-      if (!lost) this.checkHeadphoneOutput(this.engine.ctx.sinkId)
-      const main = byId("dj-out-device")
-      paintRoom(main, devs)
-      main.disabled = typeof this.engine.ctx.setSinkId !== "function" || this.movingOutput
-      if (main.disabled && !this.movingOutput && this.cueModeNow !== "quad") {
-        byId("dj-cue-mode").textContent = "Para usar a controladora, escolha a saída principal nos ajustes de som do sistema."
-      }
-      if (!lost || listed) fillDevices(phones, devs, "— saída do fone —")
-      phones.disabled = Boolean(lost || this.movingOutput)
-      if (!phones.disabled && phones.value && !this.cueAudio.srcObject) this.routeHeadphones(phones)
-      for (const id of ["dj-out-device", "dj-out-device-label"]) {
-        byId(id).classList.toggle("hidden", !devs.length && !lost)
-      }
-      for (const id of ["dj-cue-device", "dj-cue-device-label"]) {
-        byId(id).classList.toggle("hidden", !devs.length || this.cueModeNow === "quad")
-      }
-      if (announce) {
-        if (!devs.length) this.log("nenhuma saída listável — permita o microfone para liberar a lista")
-        else this.log(devs.length === 1 ? "1 saída de áudio encontrada" : `${devs.length} saídas de áudio encontradas`)
-      }
-    }
-    byId("dj-cue-pick").addEventListener("click", async () => {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
-        this.log("este navegador não expõe as saídas de áudio")
-        return
-      }
-      await unlockOutputNames(navigator.mediaDevices)
-      if (!signal.aborted) await refreshDevices(true)
-    })
-    const devicesChanged = event => {
-      this.rehearsal.stop()
-      if (!listVersion || (event.type === "sinkchange" && this.movingOutput)) return
-      const state = this.engine.ctx.state
-      if (event.type === "devicechange" && ["suspended", "interrupted"].includes(state) && this.engine.sessionDeck()) {
-        this.roomOutput.interrupt()
-      }
-      // Mute now and revalidate the previous sink against the next inventory.
-      this.disconnectHeadphones(true)
-      this.audioOutputs = []
-      refreshDevices(false)
-    }
-    navigator.mediaDevices?.addEventListener("devicechange", devicesChanged, {signal})
-    this.engine.ctx.addEventListener("sinkchange", devicesChanged, {signal})
-    this.engine.ctx.addEventListener("error", event => {
-      if (this.movingOutput) return
-      this.roomOutput.interrupt()
-      if (this.roomOutput.missing) devicesChanged(event)
-    }, {signal})
-    byId("dj-out-device").addEventListener("change", async (e) => {
-      const select = e.currentTarget
-      if (select.disabled) return
-      const phones = byId("dj-cue-device")
-      const destination = select.value, request = this.roomOutput.choice()
-      this.rehearsal.stop()
-      this.movingOutput = true
-      select.disabled = true
-      phones.disabled = true
-      // Keep the proven selection until the browser accepts the move.
-      if (phones.value && (phones.value !== this.confirmedHeadphone ||
-          !separateOutputs(select.value, phones.value, this.audioOutputs))) {
-        this.disconnectHeadphones(true)
-      }
-      let moved
-      try {
-        moved = await this.engine.setOutputDevice(destination)
-      } catch (_err) {
-        this.notice("Não foi possível mover a mesa para essa saída.")
-      } finally {
-        this.movingOutput = false
-        select.disabled = false
-        phones.disabled = Boolean(this.roomOutput.missing)
-      }
-      if (signal.aborted) return
-      if (this.roomOutput.missing) paintRoom(select, this.audioOutputs)
-      if (moved) {
-        const restored = await this.roomOutput.selected(destination, request)
-        if (signal.aborted) return
-        if (restored) this.log(moved.mode === "quad" ? "mesa na nova saída — fone pelos canais 3/4" : "mesa na nova saída (estéreo)")
-        else if (this.roomOutput.missing && !this.movingOutput && mainSink() === destination) {
-          this.notice("A pista continua interrompida. Tente de novo ou escolha outra saída.")
-        }
-      }
-      if (!this.movingOutput) await refreshDevices(false)
-    })
-    byId("dj-cue-device").addEventListener("change", (e) => this.routeHeadphones(e.target))
 
     this.onMidi = (e) => this.applyMidi(e.detail)
     window.addEventListener("dj:midi", this.onMidi)
@@ -901,13 +717,15 @@ export const DjConsole = {
       ? {deck: armed.deck, track_id: armed.track.id, planned_track_id: armed.planned_track_id,
          source_track_id: armed.source_track_id, set_id: armed.set_id}
       : null
+    const next = armed || this.pendingHint
     this.pushEvent("console_resync", {
-      room_available: !this.roomOutput?.missing,
+      room_available: !this.outputs.roomMissing,
       deck,
       decks: {a: snap.a.trackId, b: snap.b.trackId},
       paused_deck: pausedSource ? paused : null,
       manual_hint: manualHint,
-      has_hint: !!(this.hint || this.pendingHint),
+      has_hint: !!next,
+      armed: next ? {source_track_id: next.source_track_id, planned_track_id: next.planned_track_id} : null,
       playing_track_id: snap.breather?.fromTrackId ?? (deck ? snap[deck].trackId : null),
       auto: snap.auto,
       loop: this.storedLoop(),
@@ -926,8 +744,7 @@ export const DjConsole = {
     this.programScore.destroy()
     this.roomScore.destroy()
     this.rehearsal.destroy()
-    this.outputEvents.abort()
-    this.disconnectHeadphones()
+    this.outputs.destroy()
     this.waveResize.disconnect()
     window.removeEventListener("resize", this.sizeWaves)
     this.waveViews.a.destroy()
@@ -1113,6 +930,12 @@ export const DjConsole = {
     this.loadWave(deck, track)
     this.log(`deck ${deck.toUpperCase()} ← ${track.title}`)
     return true
+  },
+
+  // A record that takes the floor answers whatever load was waiting to fill the silence.
+  onAir(trackId) {
+    this.lastPlayedId = trackId
+    this.pendingLoad = null
   },
 
   retryPendingLoad() {
@@ -1370,55 +1193,6 @@ export const DjConsole = {
     }
   },
 
-  disconnectHeadphones(keepChoice = false) {
-    if (!keepChoice) this.confirmedHeadphone = null
-    this.rehearsal?.stop()
-    this.cueRouteVersion++
-    this.cueAudio.pause()
-    this.cueAudio.srcObject = null
-  },
-
-  checkHeadphoneOutput(mainId) {
-    const select = byId("dj-cue-device")
-    if (!select.value || separateOutputs(mainId, select.value, this.audioOutputs)) return true
-    this.disconnectHeadphones()
-    select.value = ""
-    this.log("Fone avulso desligado. Escolha duas saídas de áudio distintas e identificadas.")
-    return false
-  },
-
-  routeHeadphones(select) {
-    if (this.roomOutput?.missing) return
-    const main = this.engine.ctx.sinkId
-    let device = headphoneOutput(main, select.value, this.audioOutputs)
-    if (select.value && !device) {
-      device = headphoneOutput(main, this.confirmedHeadphone, this.audioOutputs)
-      select.value = device || ""
-      this.notice("Escolha o fone pelo nome, em uma saída separada da pista.")
-      if (device && !this.cueAudio.paused && this.cueAudio.srcObject && this.cueAudio.sinkId === device) return
-    }
-    this.disconnectHeadphones(Boolean(device))
-    if (!device || this.movingOutput || this.cueModeNow === "quad") return
-    select.value = device
-    const version = this.cueRouteVersion
-    // Drivers may finish a sink switch after a second selection. Switch
-    // in order, with the cue bus muted until the latest sink is ready.
-    this.cueRouting = (this.cueRouting || Promise.resolve()).then(async () => {
-      if (version !== this.cueRouteVersion) return
-      const allowed = id => version === this.cueRouteVersion && !this.movingOutput && !this.roomOutput?.missing &&
-        this.cueModeNow !== "quad" && separateOutputs(this.engine.ctx.sinkId, id, this.audioOutputs)
-      const actual = await activateHeadphones(
-        this.cueAudio, this.engine.cueStream(), device, this.confirmedHeadphone, allowed
-      )
-      if (version !== this.cueRouteVersion) return
-      this.confirmedHeadphone = actual
-      select.value = actual || ""
-      if (actual === device) this.log("fone ativo na saída escolhida")
-      else if (actual) this.notice("A troca falhou. O fone voltou à saída anterior.")
-      else this.notice("Não foi possível ativar a saída do fone.")
-    })
-  },
-
   wireCue(deck) {
     const button = byId(`dj-cue-${deck}`)
     let down = false
@@ -1588,7 +1362,7 @@ export const DjConsole = {
     const hint = this.hint
     const passage = this.engine.passage()
     if (passage) {
-      if (this.roomOutput?.missing) return {text: "Passagem guardada · escolha a saída da pista", color: ""}
+      if (this.outputs.roomMissing) return {text: "Passagem guardada · escolha a saída da pista", color: ""}
       const clock = passageClock(passage, this.engine.decks[passage.pair.from], this.engine.ctx.state)
       return {...clock, color: ""}
     }
