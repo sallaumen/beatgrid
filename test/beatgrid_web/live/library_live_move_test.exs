@@ -346,4 +346,53 @@ defmodule BeatgridWeb.LibraryLiveMoveTest do
       end
     end
   end
+
+  test "the selection enters a set in the order on screen; a new set opens to be named", %{
+    conn: conn
+  } do
+    [a, b, c] =
+      for bpm <- [90.0, 100.0, 110.0], do: insert(:track, status: :present, bpm_manual: bpm)
+
+    {:ok, set} = Beatgrid.Sets.create("Sexta")
+    {:ok, _} = Beatgrid.Sets.append(set, b)
+    {:ok, view, _html} = live(conn, ~p"/?sort=bpm&dir=desc")
+
+    pick = fn tracks ->
+      for t <- tracks,
+          do:
+            view
+            |> element("button[phx-click='toggle_select'][phx-value-id='#{t.id}']")
+            |> render_click()
+    end
+
+    pick.([a, b, c])
+    view |> form("#batch-set", %{set: set.id}) |> render_submit()
+    assert Enum.map(Beatgrid.Sets.tracks(set), & &1.id) == [b.id, c.id, a.id]
+    assert has_element?(view, "#library-set-toast", "2 faixas em “Sexta”.")
+    assert has_element?(view, "#library-set-toast", "1 faixa já estava lá.")
+    assert has_element?(view, "#library-set-toast a[href='/set/#{set.id}']", "Abrir set")
+    refute has_element?(view, "#batch-set")
+
+    pick.([a, c])
+    view |> form("#batch-set", %{set: "new"}) |> render_submit()
+    {"/set/" <> new_id, _flash} = assert_redirect(view)
+
+    assert Enum.map(Beatgrid.Sets.tracks(%Beatgrid.Sets.RecSet{id: new_id}), & &1.id) == [
+             c.id,
+             a.id
+           ]
+  end
+
+  test "a set deleted meanwhile keeps the selection and says so", %{conn: conn} do
+    track = insert(:track, status: :present)
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    view
+    |> element("button[phx-click='toggle_select'][phx-value-id='#{track.id}']")
+    |> render_click()
+
+    render_hook(view, "set_selected", %{"set" => Ecto.UUID.generate()})
+    assert render(view) =~ "Esse set não existe mais. Escolha outro."
+    assert has_element?(view, "#batch-set")
+  end
 end

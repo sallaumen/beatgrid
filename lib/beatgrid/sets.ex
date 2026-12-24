@@ -922,6 +922,26 @@ defmodule Beatgrid.Sets do
   end
 
   @doc """
+  Appends `tracks` in the given order, skipping the ones already there, and announces the
+  set once. Returns how many entered.
+  """
+  @spec append_many(RecSet.t(), [Library.Track.t()]) ::
+          {:ok, non_neg_integer()} | {:error, term()}
+  def append_many(%RecSet{id: id} = set, tracks) do
+    appended =
+      with_locked_set(id, fn _set ->
+        members = MapSet.new(cross_set_track_ids([id]))
+        new = Enum.reject(tracks, &MapSet.member?(members, &1.id))
+        with :ok <- append_all_quiet(set, new), do: {:ok, length(new)}
+      end)
+
+    with {:ok, count} <- appended do
+      if count > 0, do: broadcast_set_changed(id)
+      {:ok, count}
+    end
+  end
+
+  @doc """
   `append/3` without the broadcast — for batch orchestration (the Planner fills
   a whole set slot by slot). The batch owner broadcasts ONCE at the end; a
   per-row broadcast made every subscriber (the live console included) re-load

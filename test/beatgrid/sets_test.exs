@@ -29,6 +29,21 @@ defmodule Beatgrid.SetsTest do
     assert [%{name: "Sunset"}] = Sets.list()
   end
 
+  test "append_many keeps the given order, skips members and announces the set once" do
+    {:ok, set} = Sets.create("Baile")
+    [a, b, c] = for bpm <- [120.0, 121.0, 122.0], do: track_with("8A", bpm)
+    {:ok, _} = Sets.append(set, b)
+    Sets.subscribe_set(set.id)
+
+    assert {:ok, 2} = Sets.append_many(set, [c, b, a])
+    assert Enum.map(Sets.tracks(set), & &1.id) == [b.id, c.id, a.id]
+    assert_receive {:set_changed, _}
+    refute_receive {:set_changed, _}, 20
+
+    assert {:ok, 0} = Sets.append_many(set, [a])
+    refute_receive {:set_changed, _}, 20
+  end
+
   test "duplicate copies the set with a fresh name and every entry preserved" do
     {:ok, orig} = Sets.create("Meu set bom")
     {:ok, _} = Sets.set_target_style(orig, "forro_roots")
