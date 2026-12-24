@@ -166,6 +166,23 @@ test("a jump re-times every armed effect even when one of them takes another's p
   assert.deepEqual([fx.state("subida"), fx.state("horizonte")], ["armed", "off"])
 })
 
+test("a hand on the finished record while the pause runs out does not hold the next one back for good", async t => {
+  const {engine, run, a, track} = await onAir(t)
+  engine.setAuto(true)
+  engine.armHint({track: track("two"), transition: {type: "cut", enabled: true, breather: true, from_ms: 50_000, to_ms: 0, gap_ms: 3_000}})
+  a.currentTime = a.duration
+  a.ended = a.paused = true
+  a.dispatchEvent(new Event("ended"))
+  run(2_000)
+  engine.jogTouch("a", true)
+  for (let i = 0; i < 20; i++) { run(100); await null }
+  assert.equal(engine.snapshot().activeDeck, "a", "nothing starts under the hand")
+  engine.jogTouch("a", false)
+  for (let i = 0; i < 5; i++) { run(100); await null }
+  assert.equal(engine.snapshot().activeDeck, "b")
+  assert.equal(engine.decks.b.audible(), true)
+})
+
 test("PLAY after an interrupted echo-out starts the DJ's echo from rest", async t => {
   const {engine, run} = await onAir(t, 20)
   const deck = engine.decks.a, rest = deck.feedback.gain.value
