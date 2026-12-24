@@ -2630,11 +2630,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   >
                   </p>
                 </div>
-                <p
-                  id="trip-pos"
-                  class="mt-4 font-mono text-2xl tabular-nums text-ink-secondary empty:hidden"
-                >
-                </p>
               </section>
 
               <section class="booth-trip-upcoming">
@@ -2675,16 +2670,22 @@ defmodule BeatgridWeb.DiscotecagemLive do
                     </p>
                   </div>
                 </div>
-                <div class="booth-trip-clock">
-                  <p class="text-lg font-semibold text-ink-muted">Passagem</p>
-                  <p
-                    id="trip-countdown"
-                    class="mt-2 font-mono text-4xl leading-tight font-semibold tabular-nums text-ink [overflow-wrap:anywhere] 2xl:text-5xl"
-                  >
-                    —
-                  </p>
-                </div>
               </section>
+              <%!-- A faixa no ar inteira: o que já tocou, onde está e onde entra a próxima. --%>
+              <div id="trip-wave" class="booth-trip-wave" aria-hidden="true">
+                <canvas></canvas>
+                <span data-trip-ahead></span>
+                <span data-trip-head></span>
+                <span data-trip-fire hidden></span>
+              </div>
+              <p id="trip-pos" class="font-mono text-2xl tabular-nums text-ink-secondary 2xl:text-3xl">
+              </p>
+              <div class="booth-trip-clock">
+                <p class="text-lg font-semibold text-ink-muted">Passagem</p>
+                <p id="trip-countdown" class="font-semibold text-ink">
+                  <span>—</span><strong></strong>
+                </p>
+              </div>
             </div>
 
             <footer class="booth-trip-actions">
