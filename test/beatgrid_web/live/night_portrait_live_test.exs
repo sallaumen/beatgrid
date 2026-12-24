@@ -5,7 +5,7 @@ defmodule BeatgridWeb.NightPortraitLiveTest do
   import Beatgrid.Factory
   import Phoenix.LiveViewTest
 
-  alias Beatgrid.{Playback, Sets}
+  alias Beatgrid.{Playback, SetGroups, Sets}
 
   setup do
     on_exit(&Playback.clear_now_playing/0)
@@ -32,7 +32,10 @@ defmodule BeatgridWeb.NightPortraitLiveTest do
 
     {:ok, _view, html} = live(conn, ~p"/set/#{set.id}/retrato")
 
-    assert %{"name" => "Baile", "playing" => nil, "tracks" => [first, last]} = night(html)
+    assert %{"name" => "Baile", "playing" => %{"track_id" => nil}, "tracks" => [first, last]} =
+             night(html)
+
+    assert {first["set"], first["block"]} == {set.id, nil}
     assert %{"title" => "Xote", "energy" => 0.7, "ms" => 180_000, "gone" => false} = first
     assert %{"title" => "03 faixa.mp3", "energy" => nil, "bpm" => nil, "gone" => true} = last
   end
@@ -70,5 +73,37 @@ defmodule BeatgridWeb.NightPortraitLiveTest do
              live(conn, ~p"/set/#{Ecto.UUID.generate()}/retrato")
 
     assert {:error, {:live_redirect, %{to: "/set"}}} = live(conn, "/set/nada/retrato")
+  end
+
+  test "a group is one night: its sets in order, each naming its first record", %{conn: conn} do
+    [a, b, c] = insert_list(3, :track)
+    {:ok, opening} = Sets.create_filled("Abertura", [a, b])
+    {:ok, dawn} = Sets.create_filled("Madrugada", [b, c])
+    {:ok, group} = SetGroups.create("Noite completa", :planner)
+    {:ok, _} = SetGroups.link(group.id, opening.id, nil, :planner)
+    {:ok, _} = SetGroups.link(group.id, dawn.id, nil, :planner)
+
+    {:ok, page, _html} = live(conn, ~p"/grupos/#{group.id}")
+    assert has_element?(page, "#group-portrait[href='/grupos/#{group.id}/retrato']", "Retrato")
+
+    {:ok, view, html} = live(conn, ~p"/grupos/#{group.id}/retrato")
+    assert %{"name" => "Noite completa", "tracks" => tracks} = night(html)
+
+    assert Enum.map(tracks, &{&1["id"], &1["set"], &1["block"]}) == [
+             {a.id, opening.id, "Abertura"},
+             {b.id, opening.id, nil},
+             {b.id, dawn.id, "Madrugada"},
+             {c.id, dawn.id, nil}
+           ]
+
+    # The same record sits in both sets: the line follows the one that is playing.
+    Playback.set_now_playing(%{track_id: b.id, set_id: dawn.id})
+    assert_push_event(view, "night:now", %{track_id: playing, set_id: from})
+    assert {playing, from} == {b.id, dawn.id}
+  end
+
+  test "an unknown group goes back to the groups", %{conn: conn} do
+    assert {:error, {:live_redirect, %{to: "/grupos"}}} =
+             live(conn, ~p"/grupos/#{Ecto.UUID.generate()}/retrato")
   end
 end

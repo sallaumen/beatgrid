@@ -1,63 +1,100 @@
 defmodule BeatgridWeb.NightPortraitLive do
   @moduledoc """
-  Retrato da noite — a whole set as one landscape made of its recordings' real
-  waveforms. It plays through the app's player and saves the poster the DJ sends to
+  Retrato da noite — a whole set, or a group's sets one after the other, as one
+  landscape made of the recordings' real waveforms. It plays through the app's player and saves the poster the DJ sends to
   whoever asks "que música era aquela?". The drawing lives in `night_portrait.js`;
-  this page only hands it the set.
+  this page only hands it the records.
   """
   use BeatgridWeb, :live_view
 
   import BeatgridWeb.UI
 
-  alias Beatgrid.{Library, Playback, Sets}
+  alias Beatgrid.{Library, Playback, SetGroups, Sets}
   alias Beatgrid.Library.Health
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
-    with {:ok, id} <- Ecto.UUID.cast(id), %{} = set <- Sets.get(id) do
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %{} = source <- source(socket.assigns.live_action, id) do
       if connected?(socket), do: Playback.subscribe()
-      entries = Sets.entries(set)
 
       {:ok,
        assign(socket,
-         page_title: "Retrato · #{set.name}",
-         set: Map.take(set, [:id, :name]),
-         empty?: entries == [],
-         night: Jason.encode!(night(set, entries))
+         page_title: "Retrato · #{source.name}",
+         source: Map.take(source, [:name, :back, :origin]),
+         set_ids: Enum.map(source.blocks, & &1.set_id),
+         empty?: Enum.all?(source.blocks, &(&1.entries == [])),
+         night: Jason.encode!(night(source))
        )}
     else
-      _ ->
-        {:ok, socket |> put_flash(:error, "Set não encontrado.") |> push_navigate(to: ~p"/set")}
+      _ -> {:ok, not_found(socket, socket.assigns.live_action)}
     end
   end
 
+  defp source(:show, id) do
+    with %{} = set <- Sets.get(id) do
+      block = %{set_id: set.id, name: nil, entries: Sets.entries(set)}
+      %{name: set.name, back: ~p"/set/#{set.id}", origin: "Montagem", blocks: [block]}
+    end
+  end
+
+  defp source(:group, id) do
+    with %{group: group, blocks: blocks} <- SetGroups.plan(id) do
+      blocks =
+        for %{set_id: set_id, name: name} <- blocks, set = Sets.get(set_id) do
+          %{set_id: set_id, name: name, entries: Sets.entries(set)}
+        end
+
+      %{name: group.name, back: ~p"/grupos/#{group.id}", origin: "Grupo", blocks: blocks}
+    end
+  end
+
+  defp not_found(socket, :group),
+    do: socket |> put_flash(:error, "Grupo não encontrado.") |> push_navigate(to: ~p"/grupos")
+
+  defp not_found(socket, :show),
+    do: socket |> put_flash(:error, "Set não encontrado.") |> push_navigate(to: ~p"/set")
+
   @impl true
   def handle_info({:now_playing, now}, socket),
-    do: {:noreply, push_event(socket, "night:now", %{track_id: here(now, socket.assigns.set.id)})}
+    do: {:noreply, push_event(socket, "night:now", here(now, socket.assigns.set_ids))}
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  # The set can also be playing from a single preview; only its own playback moves the line.
-  defp here(%{set_id: id, track_id: track_id}, id), do: track_id
-  defp here(_now, _set_id), do: nil
+  # A record can also be playing as a single preview; only its own set's playback moves the line.
+  defp here(%{set_id: set_id, track_id: track_id}, set_ids) do
+    if set_id in set_ids, do: %{track_id: track_id, set_id: set_id}, else: here(nil, set_ids)
+  end
 
-  defp night(set, entries) do
-    # `breather?` belongs to the entry that comes after the pause.
-    pauses = entries |> Enum.drop(1) |> Enum.map(&Sets.breather?/1)
+  defp here(_now, _set_ids), do: %{track_id: nil, set_id: nil}
+
+  defp night(%{name: name, blocks: blocks}) do
+    entries = Enum.flat_map(blocks, & &1.entries)
 
     %{
-      id: set.id,
-      name: set.name,
+      name: name,
       gap: Sets.breather_gap_s(),
-      playing: here(Playback.now_playing(), set.id),
+      playing: here(Playback.now_playing(), Enum.map(blocks, & &1.set_id)),
       folders:
         for(
           key <- entries |> Enum.map(& &1.track.genre_folder) |> Enum.uniq(),
           into: %{},
           do: {to_string(key), [folder_name(key), folder_color(key)]}
         ),
-      tracks: Enum.zip_with(entries, pauses ++ [false], &record/2)
+      tracks: Enum.flat_map(blocks, &records/1)
     }
+  end
+
+  defp records(%{entries: entries} = block) do
+    # `breather?` belongs to the entry that comes after the pause.
+    pauses = entries |> Enum.drop(1) |> Enum.map(&Sets.breather?/1)
+
+    entries
+    |> Enum.zip_with(pauses ++ [false], &record/2)
+    |> Enum.with_index(fn record, at ->
+      # The first record of a group's block carries the block's name.
+      Map.merge(record, %{set: block.set_id, block: if(at == 0, do: block.name)})
+    end)
   end
 
   defp record(%{track: track}, breather?) do
@@ -90,7 +127,12 @@ defmodule BeatgridWeb.NightPortraitLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <.app_shell flash={@flash} active={:sets} socket={@socket} viewport>
+    <.app_shell
+      flash={@flash}
+      active={if @live_action == :group, do: :groups, else: :sets}
+      socket={@socket}
+      viewport
+    >
       <div
         :if={!@empty?}
         id="night-portrait"
@@ -100,8 +142,8 @@ defmodule BeatgridWeb.NightPortraitLive do
       >
         <header>
           <div class="min-w-0">
-            <.link navigate={~p"/set/#{@set.id}"} class="night-back">
-              <.icon name="hero-arrow-left-mini" class="size-4" /> Montagem
+            <.link navigate={@source.back} class="night-back">
+              <.icon name="hero-arrow-left-mini" class="size-4" /> {@source.origin}
             </.link>
             <h1 id="night-name"></h1>
             <p id="night-stats" class="mono"></p>
@@ -118,7 +160,7 @@ defmodule BeatgridWeb.NightPortraitLive do
         </header>
         <div id="night-stage" class="stage write">
           <canvas id="night-land" aria-hidden="true"></canvas>
-          <ol id="night-recs" aria-label="Gravações do set, em ordem"></ol>
+          <ol id="night-recs" aria-label="Gravações, em ordem"></ol>
           <canvas id="night-live" aria-hidden="true"></canvas>
         </div>
         <footer>
@@ -163,15 +205,15 @@ defmodule BeatgridWeb.NightPortraitLive do
         <div id="night-toast" role="status"></div>
       </div>
       <div :if={@empty?} class="mx-auto max-w-[36rem] px-6 py-16">
-        <h1 class="text-[22px] font-semibold">{@set.name}</h1>
+        <h1 class="text-[22px] font-semibold">{@source.name}</h1>
         <p class="mt-2 text-body text-ink-secondary">
-          O retrato nasce das ondas das faixas, e este set ainda não tem nenhuma.
+          O retrato nasce das ondas das faixas, e aqui ainda não há nenhuma.
         </p>
         <.link
-          navigate={~p"/set/#{@set.id}"}
+          navigate={@source.back}
           class="mt-4 inline-flex rounded-md bg-primary-deep px-3 py-1.5 text-body font-semibold text-white"
         >
-          Montar o set
+          {if @live_action == :group, do: "Voltar ao grupo", else: "Montar o set"}
         </.link>
       </div>
     </.app_shell>

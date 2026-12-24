@@ -296,6 +296,15 @@ defmodule BeatgridWeb.SetGroupLive do
               <button class="night-action">Salvar</button>
             </form>
           </details>
+          <.link
+            :if={@plan && @plan.count > 0}
+            id="group-portrait"
+            navigate={~p"/grupos/#{@plan.group.id}/retrato"}
+            title="Ver a noite inteira desenhada e salvar o pôster com as músicas"
+            class="group-action shrink-0 text-primary-soft"
+          >
+            <.icon name="hero-photo" class="size-4" />Retrato
+          </.link>
           <button
             :if={@plan}
             type="button"
