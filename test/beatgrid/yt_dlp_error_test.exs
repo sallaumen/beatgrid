@@ -34,6 +34,42 @@ defmodule Beatgrid.YtDlpErrorTest do
     assert %Error{code: :rate_limited} = YtDlpError.from_exit(1, out)
   end
 
+  test "YouTube's session limit is a rate limit, not a dead video" do
+    out =
+      "ERROR: [youtube] x: Video unavailable. This content isn't available, try again later. " <>
+        "The current session has been rate-limited by YouTube for up to an hour. It is " <>
+        "recommended to use `-t sleep` to add a delay between video requests\n"
+
+    assert %Error{code: :rate_limited} = error = YtDlpError.from_exit(1, out)
+    assert error.message =~ "até uma hora"
+    assert YtDlpError.persisted_rate_limit?("** (Beatgrid.Error) " <> error.message)
+  end
+
+  test "a missing audio format is a downloader problem that asks for a yt-dlp update" do
+    out =
+      "WARNING: [youtube] x: n challenge solving failed: Some formats may be missing.\n" <>
+        "ERROR: [youtube] x: Requested format is not available. Use --list-formats for a list\n"
+
+    assert %Error{code: :format_unavailable} = error = YtDlpError.from_exit(1, out)
+    assert error.message =~ "Atualize o yt-dlp"
+  end
+
+  test "a warning that something else is not available does not condemn the link" do
+    out =
+      "WARNING: [soundcloud] 1: Original download format is not available\n" <>
+        "ERROR: [soundcloud] 1: Unable to download JSON metadata: The read operation timed out\n"
+
+    assert %Error{code: :yt_dlp_exit} = YtDlpError.from_exit(1, out)
+  end
+
+  test "a captcha challenge is a verification request, not a dead video" do
+    out =
+      "ERROR: [youtube] x: Video unavailable. " <>
+        "YouTube is requiring a captcha challenge before playback\n"
+
+    assert %Error{code: :verification_required} = YtDlpError.from_exit(1, out)
+  end
+
   test "each curated permanent refusal classifies as unavailable" do
     for phrase <- [
           "Video unavailable",

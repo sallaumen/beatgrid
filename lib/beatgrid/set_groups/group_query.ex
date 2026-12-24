@@ -35,6 +35,13 @@ defmodule Beatgrid.SetGroups.GroupQuery do
 
   def lock(id), do: Repo.one(from g in Group, where: g.id == ^id, lock: "FOR UPDATE")
 
+  @doc "Groups where the DJ gave this recording a style of its own."
+  def styling(track_id) do
+    Repo.all(
+      from g in Group, where: not is_nil(g.styles[^track_id]), order_by: g.id, select: g.id
+    )
+  end
+
   def sources(ids) do
     names = Repo.all(from s in RecSet, where: s.id in ^ids, select: {s.id, s.name})
 

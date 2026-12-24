@@ -4,6 +4,8 @@ defmodule BeatgridWeb.MixesLiveTest do
   import Phoenix.LiveViewTest
   import Beatgrid.Factory
 
+  alias Beatgrid.Workers.{MixAnalyzeWorker, MixDownloadWorker}
+
   test "the review queue opens the first untitled segment in running order and follows edits", %{
     conn: conn
   } do
@@ -154,7 +156,7 @@ defmodule BeatgridWeb.MixesLiveTest do
         position: 0,
         start_ms: 1_188_000,
         title: "Taieiras",
-        artist: "Brazilian beats",
+        artist: "Brazilian & Zé",
         name_source: :fingerprint
       )
 
@@ -180,7 +182,7 @@ defmodule BeatgridWeb.MixesLiveTest do
 
     assert has_element?(
              view,
-             ~s|#{row} a[href*="search_query=Brazilian"][target=_blank]|,
+             ~s|#{row} a[href$="search_query=Brazilian+%26+Z%C3%A9+Taieiras"][target=_blank]|,
              "YouTube"
            )
 
@@ -211,6 +213,8 @@ defmodule BeatgridWeb.MixesLiveTest do
 
     analyzing = insert(:mix, status: :analyzing, duration_ms: 62_000)
     downloading = insert(:mix, status: :downloading, duration_ms: nil)
+    {:ok, _} = MixAnalyzeWorker.enqueue(analyzing)
+    {:ok, _} = MixDownloadWorker.enqueue(downloading)
     failed = insert(:mix, status: :failed, source: "other", duration_ms: 0)
 
     for {mix, position, match} <- [

@@ -115,6 +115,30 @@ defmodule BeatgridWeb.ImportsLiveTest do
     assert Beatgrid.Repo.get!(Oban.Job, job.id).state == "discarded"
   end
 
+  test "a waiting download says whether YouTube or yt-dlp is in the way", %{conn: conn} do
+    batch = Ecto.UUID.generate()
+
+    failed = fn title, output ->
+      reason = {:error, Beatgrid.YtDlpError.from_exit(1, output)}
+      error = Exception.message(Oban.PerformError.exception({DownloadWorker, reason}))
+
+      download_job(title, "retryable", batch)
+      |> Ecto.Changeset.change(errors: [%{"attempt" => 1, "error" => error}])
+      |> Beatgrid.Repo.update!()
+    end
+
+    limited =
+      failed.("Limitada", "ERROR: x: This content isn't available, try again later. The current")
+
+    outdated = failed.("Sem formato", "ERROR: x: Requested format is not available.")
+    held = download_job("Segura no lote", "retryable", batch)
+
+    {:ok, view, _} = live(conn, ~p"/importados?lote=#{batch}")
+    assert has_element?(view, "#download-job-#{limited.id}", "por até uma hora")
+    assert has_element?(view, "#download-job-#{outdated.id}", "Atualize o yt-dlp")
+    assert has_element?(view, "#download-job-#{held.id}", "Esperando o limite do YouTube")
+  end
+
   test "batch attention filters follow job changes and reset with a new batch", %{conn: conn} do
     batch = Ecto.UUID.generate()
     next_batch = Ecto.UUID.generate()

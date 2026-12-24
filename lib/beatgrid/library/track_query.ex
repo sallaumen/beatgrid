@@ -54,6 +54,16 @@ defmodule Beatgrid.Library.TrackQuery do
     )
   end
 
+  @doc "Tracks with these exact bytes, except copies the DJ replaced in Duplicatas."
+  @spec movable_copies(String.t()) :: [Track.t()]
+  def movable_copies(sha) do
+    Repo.all(
+      from t in Track,
+        where: t.content_sha256 == ^sha,
+        where: is_nil(fragment("?->'dedup_replacement'", t.raw_tags))
+    )
+  end
+
   @doc "Count present recordings with at least one automatic cue and the total in the library."
   @spec marker_progress() :: %{mapped: non_neg_integer(), total: non_neg_integer()}
   def marker_progress do

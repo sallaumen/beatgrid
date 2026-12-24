@@ -1,6 +1,15 @@
 defmodule Beatgrid.Workers.DedupWorker do
   @moduledoc "Recomputes duplicate groups in the background."
-  use Oban.Worker, queue: :default, max_attempts: 3, unique: [period: 30, states: :incomplete]
+  # Every import asks for a search. One still waiting covers them all, while a running one
+  # may have read the library before the request.
+  use Oban.Worker,
+    queue: :default,
+    max_attempts: 3,
+    unique: [
+      period: :infinity,
+      fields: [:worker],
+      states: [:available, :scheduled, :retryable, :suspended]
+    ]
 
   alias Beatgrid.Dedup
 

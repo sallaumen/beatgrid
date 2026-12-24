@@ -77,9 +77,20 @@ export function mountQueueEdit(booth, push) {
     if (restore) detail.loadingComplete.then(restore)
   }, options)
 
+  // The button stays until the reply, and a group queue accepts repeats, so a
+  // double click would queue the record twice.
+  const adding = new Set()
+
   function addRecord(add, at) {
     const {setId: set_id, trackId: track_id} = add.dataset
-    push("queue_add", {set_id, track_id, at}, afterLibraryEdit(add, set_id))
+    const key = `${set_id} ${track_id}`
+    if (adding.has(key)) return
+    adding.add(key)
+    const restore = afterLibraryEdit(add, set_id)
+    // Without a callback, push returns a promise that also settles when the connection drops.
+    Promise.resolve(push("queue_add", {set_id, track_id, at}))
+      .then(restore, () => {})
+      .finally(() => adding.delete(key))
   }
 
   function refocus(id) {
