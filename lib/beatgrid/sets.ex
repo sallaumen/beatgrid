@@ -1038,8 +1038,7 @@ defmodule Beatgrid.Sets do
             {:error, Error.new(:already_in_set, "The replacement already has a seat in this set")}
 
           true ->
-            with {:ok, seat} <- replace_seat(seats, new.id),
-                 do: suggest_again(set, seat, hd(seats).transition)
+            replace_seat(set, seats, new.id)
         end
       end)
 
@@ -1047,14 +1046,13 @@ defmodule Beatgrid.Sets do
     result
   end
 
-  defp replace_seat([seat | rest], new_id) do
+  defp replace_seat(set, [seat | rest], new_id) do
     decision = seat.transition && Map.take(seat.transition, @seat_choices)
 
-    with :ok <- bind_successor_learning(List.first(rest), seat.track_id) do
-      seat
-      |> SetTrack.changeset(%{track_id: new_id, transition: decision})
-      |> Repo.update()
-    end
+    with :ok <- bind_successor_learning(List.first(rest), seat.track_id),
+         swapped = SetTrack.changeset(seat, %{track_id: new_id, transition: decision}),
+         {:ok, swapped} <- Repo.update(swapped),
+         do: suggest_again(set, swapped, seat.transition)
   end
 
   # Without its reason a suggestion would read as the DJ's own pick, which no
