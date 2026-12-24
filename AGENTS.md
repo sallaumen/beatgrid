@@ -225,6 +225,8 @@ mocks — those two files are the ground truth). The current ports:
 ## Commands (once scaffolded)
 
 - `mix lint` — format check, unused locks, Credo (strict), Sobelow and Dialyzer (required).
+- `mix gate` — `lint` without Dialyzer, then the full suite. One command for a
+  machine without a PLT; run `mix lint` too when types or specs change.
 - `mix hex.audit` — advisory, separate from lint. CI reports a warning and
   continues. Keep the raw command strict for diagnosis. A warning alone does
   not block an unrelated merge. If the audit could not run, report it as
