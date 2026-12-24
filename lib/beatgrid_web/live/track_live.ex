@@ -2729,7 +2729,9 @@ defmodule BeatgridWeb.TrackLive do
           detail: format_lufs(track.loudness_lufs),
           step: "gain",
           action: "Aplicar ganho",
-          confirm: "Aplicar o ganho a esta faixa? O original é guardado antes da alteração."
+          confirm:
+            "Aplicar o ganho a esta faixa? O original é guardado antes da alteração. " <>
+              "#{if track.format == :mp3, do: Loudness.mp3_loss_warning()}"
         })
 
       track.gain_applied_at ->

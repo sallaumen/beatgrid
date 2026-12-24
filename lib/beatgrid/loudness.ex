@@ -5,10 +5,12 @@ defmodule Beatgrid.Loudness do
   configurable normalization target and the headroom-safe suggested gain. Offline and
   quota-free (`mix`/the Painel button backfill the library). Mirrors `Beatgrid.Analysis`.
   """
+  alias Beatgrid.Audio.GainApplierCli
   alias Beatgrid.Library
   alias Beatgrid.Library.{FileInfo, Track, Tracks}
   alias Beatgrid.Operations
   alias Beatgrid.Operations.Operation
+  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Repo
   alias Beatgrid.Settings
   alias Beatgrid.Tagging
@@ -291,6 +293,59 @@ defmodule Beatgrid.Loudness do
     {:ok, count, batch_id}
   end
 
+  @doc """
+  What the DJ should know before gain rewrites an MP3 on a computer without mp3gain,
+  or nil when nothing is lost.
+  """
+  @spec mp3_loss_warning() :: String.t() | nil
+  def mp3_loss_warning do
+    if is_nil(GainApplierCli.mp3gain()) do
+      "Este computador está sem o mp3gain. Cada MP3 é gravado de novo e perde um pouco de " <>
+        "qualidade. Para ajustar sem perda, instale antes: #{install_mp3gain()}. " <>
+        "O original fica guardado."
+    end
+  end
+
+  defp install_mp3gain do
+    case :os.type() do
+      {:unix, :darwin} -> "no Terminal, brew install mp3gain"
+      _other -> "no terminal, sudo apt install mp3gain"
+    end
+  end
+
+  @doc """
+  The file a player started with. Gain, or undoing it, can replace the track's file while it
+  plays, and the next byte the browser asks for would be another moment of the new one.
+  `size` is the size of the file it was given. Without a match the current file answers.
+  """
+  @spec playing_path(Track.t(), String.t() | nil) :: Path.t()
+  def playing_path(track, size) when is_binary(size) do
+    [&abs_path/1, &backup_path/1, &undone_path(&1, size)]
+    |> Enum.find_value(abs_path(track), fn version ->
+      path = version.(track)
+      if path && file_size(path) == size, do: path
+    end)
+  end
+
+  def playing_path(track, _size), do: abs_path(track)
+
+  @doc "The size of a file as the audio URL names it, or nil when it cannot be read."
+  @spec file_size(Path.t()) :: String.t() | nil
+  def file_size(path) do
+    case File.stat(path) do
+      {:ok, %{type: :regular, size: size}} -> Integer.to_string(size)
+      _missing -> nil
+    end
+  end
+
+  defp backup_path(track) do
+    with rel when is_binary(rel) <- Operations.latest_gain_backup(track.id), do: library_path(rel)
+  end
+
+  defp undone_path(track, size), do: Path.join(undone_dir(), "#{track.id}-#{Path.basename(size)}")
+  defp undone_dir, do: library_path("_Backups/.ganho-desfeito")
+  defp library_path(rel), do: Path.join(Library.library_root(), rel)
+
   @doc "Most recent applied gain batch, if any backup can be restored."
   @spec latest_gain_batch() :: Ecto.UUID.t() | nil
   defdelegate latest_gain_batch, to: Operations, as: :latest_gain_batch_id
@@ -558,7 +613,23 @@ defmodule Beatgrid.Loudness do
        when is_nil(gain) or gain == 0.0 or integrity in [:corrupt, :missing_file],
        do: Library.replace_file(stage, track.rel_path)
 
-  defp swap_in(stage, track), do: File.rename(stage, abs_path(track))
+  defp swap_in(stage, track) do
+    keep_for_players(track)
+    File.rename(stage, abs_path(track))
+  end
+
+  # A second name for the levelled copy while something plays; `playing_path/2` finds it.
+  # Best effort: a disk without hard links only loses this.
+  defp keep_for_players(track) do
+    current = abs_path(track)
+
+    if QuietMode.active?() do
+      File.mkdir_p(undone_dir())
+      File.ln(current, undone_path(track, file_size(current)))
+    else
+      File.rm_rf(undone_dir())
+    end
+  end
 
   defp original_snapshot_attrs(%Track{original_loudness_lufs: lufs}, _track) when is_number(lufs),
     do: %{}

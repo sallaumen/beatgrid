@@ -9,6 +9,9 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`
 const pad2 = n => String(n).padStart(2, '0')
 const mss = s => `${Math.floor(s / 60)}:${pad2(Math.floor(s % 60))}`
 
+export const trackList = (night, clock) => [night.name, ...night.tracks.flatMap(t => [
+  ...(t.block ? ['', t.block] : []), [clock(t.at), t.title, t.artist && `· ${t.artist}`].filter(Boolean).join(' ')])].join('\n')
+
 function mountPortrait(el) {
 const $ = id => el.querySelector('#night-' + id)
 const life = new AbortController()
@@ -441,6 +444,9 @@ $('save').onclick = () => poster().toBlob(blob => {
   a.href = URL.createObjectURL(blob); a.download = `${slug || 'set'}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
   toast(`Pôster salvo: ${a.download}`)
 })
+// The answer to "que música era aquela?", ready to paste in a message.
+$('copy').onclick = () => navigator.clipboard.writeText(trackList(night, clock)).then(
+  () => toast('Lista copiada.'), () => toast('O navegador não deixou copiar a lista.', CORAL))
 $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen()
 if (!el.requestFullscreen) $('full').hidden = true
 

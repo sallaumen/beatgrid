@@ -179,8 +179,13 @@ defmodule BeatgridWeb.RecSetLiveTest do
     refute has_element?(view, "#set-track-#{b.id} select")
     open_passage(view, b)
     assert has_element?(view, "#set-track-#{b.id} option[value=crossfade][selected]")
+    # The open passage draws both recordings around the moment one gives way to the other.
+    assert has_element?(view, "#set-seam-#{b.id} canvas[data-src^='/audio/#{a.id}/waveform']")
+    assert has_element?(view, "#set-seam-#{b.id} canvas[data-src^='/audio/#{b.id}/waveform']")
+    assert has_element?(view, "#set-seam-#{b.id} button[data-seam-play=out]", "Ouvir a saída")
     open_passage(view, c)
     refute has_element?(view, "#set-track-#{b.id} select")
+    refute has_element?(view, "#set-seam-#{b.id}")
     assert has_element?(view, "#set-track-#{c.id} option[value=cut][selected]")
     assert has_element?(view, "#set-track-#{c.id}", "Fim do set")
 
