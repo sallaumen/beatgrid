@@ -940,7 +940,7 @@ defmodule BeatgridWeb.GenresLive do
                 <% end %>
               </td>
               <td class="hidden py-1.5 pl-2 pr-3 text-right font-mono text-body-sm tabular-nums text-ink-muted wide:table-cell">
-                {Calendar.strftime(t.inserted_at, "%d/%m/%y")}
+                {local_time(t.inserted_at, "%d/%m/%y")}
               </td>
             </tr>
           </tbody>
