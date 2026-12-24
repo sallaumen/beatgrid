@@ -3,6 +3,7 @@
 // interrupted an effect, not which calls were made.
 import assert from "node:assert/strict"
 import test from "node:test"
+import {loadPeaks} from "../../assets/js/dj/waveform.js"
 import {engineRig, fxRig, stereoRecord} from "./support/sim_rig.mjs"
 
 async function onAir(t, atS = 9, callbacks = {}) {
@@ -194,4 +195,49 @@ test("PLAY after an interrupted echo-out starts the DJ's echo from rest", async 
   engine.playPause("a")
   run(1_000)
   assert.ok(Math.abs(deck.feedback.gain.value - rest) < 0.005, `feedback is ${deck.feedback.gain.value}`)
+})
+
+// A record that comes back quieter at its chorus: Show answers it with the beat_tuck, on the dry.
+async function showOnAir(t, id, chorusMs) {
+  const pcm = Float32Array.from({length: 60_000}, (_, i) => i < chorusMs ? .3 : .1)
+  t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))
+  await loadPeaks(id, id, {decodeAudioData: async () => ({duration: 60, sampleRate: 1000, length: pcm.length,
+    numberOfChannels: 1, getChannelData: () => pcm})})
+  const settled = [], rig = await engineRig(t, {showSettled: event => settled.push(event.status)})
+  const {engine, track, a, run} = rig
+  const chorus = {type: "cue", source: "auto", ms: chorusMs, role: "repeated_section", repeat_ms: chorusMs + 20_000}
+  engine.loadDeck("a", {...track(id), markers: [chorus]}, {autoplay: true})
+  await Promise.resolve()
+  a.currentTime = 27.5
+  run(1)
+  engine.setShowArmed(true)
+  assert.deepEqual(engine.snapshot().score.events.map(e => [e.kind, e.endMs]), [["beat_tuck", chorusMs]])
+  assert.equal(engine.oneClickFx("a", "repete", {}).ok, true)
+  const {plan, endMs} = rig.reports.at(-1)
+  // Plays to `untilMs` and tells how open the dry got while the loop's copy sounded.
+  const loudest = untilMs => {
+    let peak = 0
+    while (a.currentTime * 1000 < untilMs) {
+      run(5)
+      if (a.currentTime * 1000 > plan.captureEndMs + 10) peak = Math.max(peak, engine.decks.a.dry.gain.value)
+    }
+    return peak
+  }
+  return {engine, settled, plan, endMs, loudest}
+}
+
+test("Show leaves the dry shut while a hand's Repete plays its copy", async t => {
+  const {settled, endMs, loudest} = await showOnAir(t, "show-under-repete", 31_500)
+  const peak = loudest(endMs - 10)
+  assert.ok(peak < .01, `the record came back at ${peak.toFixed(2)} over its own loop`)
+  assert.deepEqual(settled, [])
+})
+
+test("a Show gesture a knob interrupts does not reopen the dry a Repete has taken", async t => {
+  const {engine, settled, plan, endMs, loudest} = await showOnAir(t, "show-before-repete", 30_700)
+  assert.ok(loudest(plan.captureEndMs + 50) < .01)
+  engine.setFilter("a", .1)
+  assert.deepEqual(settled, ["interrupted"])
+  const peak = loudest(endMs - 10)
+  assert.ok(peak < .01, `the record came back at ${peak.toFixed(2)} over its own loop`)
 })

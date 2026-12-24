@@ -30,28 +30,36 @@ defmodule Beatgrid.Audio.GainApplierCli do
   @spec mp3gain_steps(number()) :: integer()
   def mp3gain_steps(gain_db), do: round(gain_db / @mp3gain_step_db)
 
+  @doc "The mp3gain executable, or nil. Without it every MP3 is encoded again, with loss."
+  @spec mp3gain() :: String.t() | nil
+  def mp3gain,
+    do:
+      System.find_executable(
+        Application.get_env(:beatgrid, __MODULE__, [])[:mp3gain] || "mp3gain"
+      )
+
   defp apply_mp3(path, gain_db) do
-    case System.find_executable("mp3gain") do
+    case mp3gain() do
       nil ->
         Logger.warning("mp3gain not found; falling back to ffmpeg re-encode for #{path}")
         apply_ffmpeg(path, gain_db, ".mp3")
 
-      _mp3gain ->
+      mp3gain ->
         steps = mp3gain_steps(gain_db)
 
-        if steps == 0, do: :ok, else: run_mp3gain(path, steps)
+        if steps == 0, do: :ok, else: run_mp3gain(mp3gain, path, steps)
     end
   rescue
     error -> {:error, {:mp3gain_exception, Exception.message(error)}}
   end
 
-  defp run_mp3gain(path, steps) do
+  defp run_mp3gain(mp3gain, path, steps) do
     tmp = Path.join(Path.dirname(path), ".gain-" <> Path.basename(path))
     args = ["-q", "-p", "-g", to_string(steps), tmp]
 
     with :ok <- File.cp(path, tmp),
          {:ok, {_out, 0}} <-
-           Cli.command("mp3gain", args, timeout(), stderr_to_stdout: true),
+           Cli.command(mp3gain, args, timeout(), stderr_to_stdout: true),
          :ok <- non_empty_file(tmp),
          :ok <- File.rename(tmp, path) do
       :ok
