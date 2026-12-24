@@ -119,6 +119,38 @@ defmodule BeatgridWeb.DashboardLiveTest do
     refute has_element?(library, "#library-track-#{missing.id}")
   end
 
+  test "the map puts one dot per track at its folder and tempo, and a cell opens just those", %{
+    conn: conn
+  } do
+    insert(:genre_folder, key: "roots", display_name: "Roots", dir_name: "Roots")
+    slow = insert(:track, genre_folder: "roots", bpm_manual: 90.0)
+    edge = insert(:track, genre_folder: "roots", bpm_manual: 94.9)
+    insert(:track, genre_folder: "roots", bpm_manual: 95.0)
+    insert(:track, genre_folder: "roots", bpm_manual: 110.0)
+    insert(:track, genre_folder: "roots")
+    insert(:track, genre_folder: nil, bpm_manual: 90.0)
+
+    {:ok, view, _html} = live(conn, ~p"/painel")
+    path = ~p"/?#{[bpm_max: "94.99", bpm_min: "90", genre_folder: "roots"]}"
+    cell = "#dashboard-genres a[href='#{path}']"
+
+    assert has_element?(
+             view,
+             "#{cell}[aria-label='Abrir Biblioteca: Roots, De 90 a menos de 95 BPM, 2 faixas']"
+           )
+
+    assert view |> element(cell) |> render() |> String.split("<i") |> length() == 3
+    # 90, 95, 100 (empty), 105 (empty) and 110.
+    assert view |> render() |> String.split("crate-cell") |> length() == 6
+    assert has_element?(view, "#dashboard-genres", "1 sem BPM fora do mapa")
+
+    assert {:ok, library, _html} =
+             view |> element(cell) |> render_click() |> follow_redirect(conn, path)
+
+    assert has_element?(library, "main header [role=status]", "2 faixas")
+    for track <- [slow, edge], do: assert(has_element?(library, "#library-track-#{track.id}"))
+  end
+
   test "genre links skip blank legacy keys and preserve named folders outside the catalog", %{
     conn: conn
   } do
@@ -611,7 +643,7 @@ defmodule BeatgridWeb.DashboardLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/painel?genero=#{key}")
     assert has_element?(view, "#dashboard-genres [title='Roots do acervo']")
-    assert has_element?(view, "#dashboard-genres [style$='background:#abc123']")
+    assert has_element?(view, "#dashboard-genres [style='--c:#abc123']")
 
     assert has_element?(
              view,
@@ -622,10 +654,10 @@ defmodule BeatgridWeb.DashboardLiveTest do
     assert has_element?(view, "#gaps-scope [style='background:#abc123']")
     assert has_element?(view, "#gaps-scope", "Roots do acervo")
     assert has_element?(view, "#dashboard-genres [title='MPB revisada']")
-    assert has_element?(view, "#dashboard-genres [style$='background:#8b7bf0']")
+    assert has_element?(view, "#dashboard-genres [style='--c:#8b7bf0']")
     assert has_element?(view, "button[phx-value-folder=mpb] [style='background:#8b7bf0']")
     assert has_element?(view, "#dashboard-genres [title=unknown_folder]")
-    assert has_element?(view, "#dashboard-genres [style$='background:#9498a6']")
+    assert has_element?(view, "#dashboard-genres [style='--c:#9498a6']")
     refute has_element?(view, "#dashboard-genres a[href*='genero=unknown_folder']")
     assert has_element?(view, "#dashboard-genres a[href='/?genre_folder=unknown_folder']")
   end
