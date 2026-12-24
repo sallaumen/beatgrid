@@ -114,6 +114,17 @@ defmodule Beatgrid.SetGroups do
   defp change_style(styles, track_id, ""), do: Map.delete(styles, track_id)
   defp change_style(styles, track_id, name), do: Map.put(styles, track_id, name)
 
+  @doc "The copy that replaced a recording inherits its group style, unless it has its own."
+  def adopt_style(from_id, to_id) do
+    Enum.each(GroupQuery.styling(from_id), fn id ->
+      {:ok, _} =
+        edit(id, fn group ->
+          {style, styles} = Map.pop(group.styles, from_id)
+          %{styles: Map.put_new(styles, to_id, style)}
+        end)
+    end)
+  end
+
   defp member?(group, track_id) do
     Enum.any?(plan(group).blocks, fn block -> Enum.any?(block.tracks, &(&1.id == track_id)) end)
   end

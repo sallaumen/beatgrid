@@ -189,6 +189,11 @@ defmodule BeatgridWeb.RescueLive do
            )
            |> load()
 
+         {:error, :file_healthy} ->
+           socket
+           |> put_flash(:info, "O arquivo no disco está íntegro. Nada foi trocado.")
+           |> load()
+
          {:error, reason} ->
            fail(socket, id, restore_error(reason))
        end
@@ -388,6 +393,7 @@ defmodule BeatgridWeb.RescueLive do
   end
 
   defp restore_error(:no_backup), do: "Sem backup no disco para esta faixa."
+  defp restore_error(:backup_corrupt), do: "O backup também está danificado. Nada foi trocado."
   defp restore_error(_reason), do: "A restauração falhou — o arquivo de backup está íntegro?"
 
   defp adopt_error(:no_candidate),
@@ -549,6 +555,8 @@ defmodule BeatgridWeb.RescueLive do
   attr :entry, :map, required: true
 
   defp resolved_row(assigns) do
+    assigns = assign(assigns, damaged?: assigns.entry.track.integrity_status == :corrupt)
+
     ~H"""
     <li
       id={"resolvida-#{@entry.track.id}"}
@@ -560,7 +568,12 @@ defmodule BeatgridWeb.RescueLive do
           <span :if={@entry.track.tag_artist not in [nil, ""]} class="text-body text-ink-secondary">
             {@entry.track.tag_artist}
           </span>
-          <.chip label={if @entry.undo == :adopt, do: "Consertada", else: "Restaurada"} color="green" />
+          <.chip :if={@damaged?} label="Ainda danificada" color="amber" />
+          <.chip
+            :if={!@damaged?}
+            label={if @entry.undo == :adopt, do: "Consertada", else: "Restaurada"}
+            color="green"
+          />
         </div>
         <p class="break-words font-mono text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
           {@entry.track.rel_path}
@@ -568,6 +581,7 @@ defmodule BeatgridWeb.RescueLive do
         <p class="text-body-sm text-ink-muted">
           {@entry.text}
           <span :if={@entry.track.integrity_status == :ok}>Íntegra.</span>
+          <span :if={@damaged?}>Esta cópia também não decodifica até o fim.</span>
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
@@ -916,10 +930,16 @@ defmodule BeatgridWeb.RescueLive do
           class="px-3 py-2 text-body-sm text-ink-secondary"
         >
           <%= if @missing? do %>
-            Nenhuma cópia encontrada no disco, na quarentena ou nos backups. Baixe a faixa de novo em Importações.
+            Nenhuma cópia encontrada no disco, na quarentena ou nos backups.
           <% else %>
-            Sem backup de ganho para este arquivo. Baixe a faixa de novo em Importações.
+            Sem backup de ganho para este arquivo.
           <% end %>
+          <.link
+            navigate={~p"/importados?faixa=#{@item.track.id}"}
+            class="booth-feedback ml-1 inline-flex items-center gap-1 font-semibold text-primary-soft hover:underline"
+          >
+            Buscar outra versão <.icon name="hero-arrow-right-mini" class="size-4" />
+          </.link>
         </li>
       </ul>
       <p :if={@item.candidates != []} class="mt-1.5 text-body-sm text-ink-muted">

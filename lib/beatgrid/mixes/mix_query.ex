@@ -6,6 +6,16 @@ defmodule Beatgrid.Mixes.MixQuery do
   alias Beatgrid.Mixes.{DjPart, Mix, Segment}
   alias Beatgrid.Repo
 
+  alias Beatgrid.Workers.{
+    MixAnalyzeWorker,
+    MixCutWorker,
+    MixDjAudioWorker,
+    MixDownloadWorker,
+    MixRecognizeWorker
+  }
+
+  @incomplete Oban.Job.unique_states(:incomplete)
+
   @spec get(binary()) :: Mix.t() | nil
   def get(id), do: Repo.get(Mix, id)
 
@@ -17,8 +27,8 @@ defmodule Beatgrid.Mixes.MixQuery do
   @spec lock_active_analysis(binary()) :: Oban.Job.t() | nil
   def lock_active_analysis(id) do
     Oban.Job.query(
-      worker: Beatgrid.Workers.MixAnalyzeWorker,
-      state: Oban.Job.unique_states(:incomplete),
+      worker: MixAnalyzeWorker,
+      state: @incomplete,
       args: %{mix_id: id}
     )
     |> order_by([j],
@@ -29,6 +39,62 @@ defmodule Beatgrid.Mixes.MixQuery do
     |> limit(1)
     |> lock("FOR UPDATE")
     |> Repo.one()
+  end
+
+  @doc """
+  Lock the cut of this exact range that has not started, so its words can be corrected.
+  One already published only waits to be acknowledged.
+  """
+  @spec lock_waiting_cut(binary(), map()) :: Oban.Job.t() | nil
+  def lock_waiting_cut(id, cut) do
+    Oban.Job.query(
+      worker: MixCutWorker,
+      state: @incomplete -- [:executing],
+      args: %{mix_id: id, start_ms: cut.start_ms, end_ms: cut.end_ms}
+    )
+    |> where([j], is_nil(j.meta["cut_published"]))
+    |> order_by([j], asc: j.id)
+    |> limit(1)
+    |> lock("FOR UPDATE")
+    |> Repo.one()
+  end
+
+  @doc "Whether an unfinished job of this mix still has to read its audio file."
+  @spec audio_in_use?(binary()) :: boolean()
+  def audio_in_use?(id) do
+    Oban.Job.query(
+      worker: [MixAnalyzeWorker, MixCutWorker, MixDjAudioWorker, MixRecognizeWorker],
+      state: @incomplete,
+      args: %{mix_id: id}
+    )
+    |> Repo.exists?()
+  end
+
+  @doc """
+  Names the segments of a mix as they are now, `nil` when it has none. Any edit, link, merge,
+  split or replacement gives another version. The rows stay locked for the transaction.
+  """
+  @spec lock_segments_version(binary()) :: String.t() | nil
+  def lock_segments_version(mix_id) do
+    from(s in Segment,
+      where: s.mix_id == ^mix_id,
+      order_by: s.id,
+      lock: "FOR UPDATE",
+      select: [
+        s.id,
+        s.start_ms,
+        s.end_ms,
+        s.artist,
+        s.title,
+        s.name_source,
+        s.matched_track_id
+      ]
+    )
+    |> Repo.all()
+    |> case do
+      [] -> nil
+      rows -> :sha256 |> :crypto.hash(:erlang.term_to_binary(rows)) |> Base.encode16()
+    end
   end
 
   @doc "Locks a mix and the owners of its reviewed cache path in a stable order."
@@ -54,17 +120,45 @@ defmodule Beatgrid.Mixes.MixQuery do
 
   @spec get_with_dj_parts(binary()) :: Mix.t() | nil
   def get_with_dj_parts(id) do
-    Mix
-    |> Repo.get(id)
-    |> Repo.preload(
-      segments: segments_by_position(),
-      dj_parts: from(p in DjPart, order_by: [asc: p.position])
-    )
+    with %Mix{} = mix <- Repo.get(Mix, id) do
+      mix
+      |> Repo.preload(
+        segments: segments_by_position(),
+        dj_parts: from(p in DjPart, order_by: [asc: p.position])
+      )
+      |> List.wrap()
+      |> settle()
+      |> hd()
+    end
   end
 
   @spec list() :: [Mix.t()]
   def list do
-    Repo.all(from m in Mix, order_by: [desc: m.inserted_at], preload: [:segments])
+    from(m in Mix, order_by: [desc: m.inserted_at], preload: [:segments])
+    |> Repo.all()
+    |> settle()
+  end
+
+  # `:downloading` and `:analyzing` describe a job. One that was cancelled, or died with its
+  # row, tells the mix nothing, so without it the recording is what its segments say.
+  defp settle(mixes) do
+    if Enum.any?(mixes, &in_progress?/1), do: settle(mixes, working_ids()), else: mixes
+  end
+
+  defp settle(mixes, working) do
+    Enum.map(mixes, fn mix ->
+      if in_progress?(mix) and mix.id not in working,
+        do: %{mix | status: if(mix.segments == [], do: :failed, else: :ready)},
+        else: mix
+    end)
+  end
+
+  defp in_progress?(mix), do: mix.status in [:downloading, :analyzing]
+
+  defp working_ids do
+    Oban.Job.query(worker: [MixDownloadWorker, MixAnalyzeWorker], state: @incomplete)
+    |> select([j], j.args["mix_id"])
+    |> Repo.all()
   end
 
   @spec get_segment(binary()) :: Segment.t() | nil

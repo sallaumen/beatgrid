@@ -85,6 +85,79 @@ defmodule Beatgrid.MixesCutTest do
       assert File.read!(Path.join(root, second.rel_path)) == "audio from 20000"
     end
 
+    test "corrected words for a range still waiting replace the ones it would publish", %{
+      mix: mix
+    } do
+      folder = insert(:genre_folder, dir_name: "Forró Pé de Serra")
+      segment = insert(:mix_segment, mix: mix, start_ms: 43_000, end_ms: 90_000)
+      expect(Beatgrid.Audio.MixCutterMock, :cut, fn _, dest, _ -> File.write!(dest, "cut") end)
+
+      {:ok, first} = Mixes.request_cut(mix, cut_attrs(%{title: "Perdda", segment_id: segment.id}))
+      {:ok, second} = Mixes.request_cut(mix, cut_attrs(%{folder_key: folder.key}))
+
+      assert second.id == first.id
+      assert [job] = all_enqueued(worker: MixCutWorker)
+      assert :ok = MixCutWorker.perform(job)
+      rel = "Forró Pé de Serra/Zé - Perdida no Set.mp3"
+      assert %{tag_title: "Perdida no Set", id: track_id} = Tracks.get_by_path(rel)
+      # The segment the first request came from is still the one that gains the match.
+      assert Repo.reload!(segment).matched_track_id == track_id
+    end
+
+    test "corrected words after the first cut ran are another cut", %{mix: mix} do
+      stub(Beatgrid.Audio.MixCutterMock, :cut, fn _, dest, _ -> File.write!(dest, "cut") end)
+
+      for state <- ["executing", "completed"] do
+        {:ok, first} = Mixes.request_cut(mix, cut_attrs(%{title: "Perdda #{state}"}))
+        Repo.get!(Oban.Job, first.id) |> Ecto.Changeset.change(state: state) |> Repo.update!()
+
+        {:ok, repeated} = Mixes.request_cut(mix, cut_attrs(%{title: "Perdda #{state}"}))
+        assert repeated.conflict? and repeated.id == first.id
+
+        {:ok, corrected} = Mixes.request_cut(mix, cut_attrs(%{title: "Perdida #{state}"}))
+        refute corrected.conflict? or corrected.id == first.id
+        assert :ok = MixCutWorker.perform(Repo.get!(Oban.Job, corrected.id))
+        assert Tracks.get_by_path("_Inbox/Zé - Perdida #{state}.mp3")
+        Oban.cancel_all_jobs(Oban.Job)
+      end
+    end
+
+    test "a cut already published ignores corrections, so they become another cut", %{mix: mix} do
+      stub(Beatgrid.Audio.MixCutterMock, :cut, fn _, dest, _ -> File.write!(dest, "cut") end)
+      {:ok, first} = Mixes.request_cut(mix, cut_attrs(%{title: "Perdda"}))
+      # The app closed between the publication and the acknowledgement: the row is still waiting.
+      assert :ok = MixCutWorker.perform(Repo.get!(Oban.Job, first.id))
+
+      {:ok, corrected} = Mixes.request_cut(mix, cut_attrs(%{title: "Perdida"}))
+      refute corrected.id == first.id
+    end
+
+    test "the audio stays while a cut waits for it, and goes once the cut is done", %{
+      mix: %{id: id}
+    } do
+      audio = Path.join([Beatgrid.Library.library_root(), "_Mixes", "set.mp3"])
+      File.mkdir_p!(Path.dirname(audio))
+      File.write!(audio, "mp3")
+      {:ok, mix} = Mixes.update_mix(Mixes.get_mix(id), %{audio_path: audio})
+      {:ok, job} = Mixes.request_cut(mix, cut_attrs())
+
+      for state <- ["available", "executing", "retryable"] do
+        Repo.get!(Oban.Job, job.id) |> Ecto.Changeset.change(state: state) |> Repo.update!()
+
+        assert {:error, %Beatgrid.Error{code: :mix_audio_in_use}} =
+                 Mixes.release_audio(mix, Mixes.audio_cache_id(mix))
+      end
+
+      assert File.exists?(audio)
+      Repo.get!(Oban.Job, job.id) |> Ecto.Changeset.change(state: "completed") |> Repo.update!()
+      assert {:ok, {_mix, :removed}} = Mixes.release_audio(mix, Mixes.audio_cache_id(mix))
+    end
+
+    test "a page still showing the deleted audio cannot queue a cut", %{mix: mix} do
+      {:ok, _} = Mixes.update_mix(mix, %{audio_path: nil, audio_deleted_at: DateTime.utc_now()})
+      assert {:error, :no_audio} = Mixes.request_cut(mix, cut_attrs())
+    end
+
     test "rejects nonsense before anything is queued", %{mix: mix} do
       assert {:error, :title_required} = Mixes.request_cut(mix, cut_attrs(%{title: "  "}))
       assert {:error, :invalid_range} = Mixes.request_cut(mix, cut_attrs(%{start_ms: nil}))

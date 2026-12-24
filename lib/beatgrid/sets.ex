@@ -11,11 +11,13 @@ defmodule Beatgrid.Sets do
   import Ecto.Query, only: [where: 3]
 
   alias Beatgrid.Error
+  alias Beatgrid.GroupSessions
   alias Beatgrid.Library
   alias Beatgrid.Library.{Health, Marker, Track}
   alias Beatgrid.Lyrics
   alias Beatgrid.Mixing
   alias Beatgrid.Repo
+  alias Beatgrid.SetGroups
   alias Beatgrid.Settings
 
   alias Beatgrid.Sets.{
@@ -1412,11 +1414,16 @@ defmodule Beatgrid.Sets do
   until the pre-trip check flagged a ghost). When the keeper already sits in
   the same set, the duplicate's row is dropped and the order reindexed. The
   pair's transition decision rides along (same song; timing re-derives from
-  the keeper's markers at hint time). Undoing the dedup batch does NOT undo
-  the adoption — both copies are the same recording, the seat stays valid.
+  the keeper's markers at hint time). Saved group queues and group styles follow
+  too. Undoing the dedup batch does NOT undo the adoption — both copies are the
+  same recording, the seat stays valid.
   """
   @spec adopt_memberships(Ecto.UUID.t(), Ecto.UUID.t()) :: {:ok, non_neg_integer()}
   def adopt_memberships(loser_track_id, keeper_track_id) do
+    # Groups lock before sets, the order in which a group queue starts.
+    SetGroups.adopt_style(loser_track_id, keeper_track_id)
+    GroupSessions.adopt_track(loser_track_id, keeper_track_id)
+
     rows = RecSetQuery.rows_for_track(loser_track_id)
 
     affected =

@@ -915,15 +915,11 @@ defmodule BeatgridWeb.TrackLive do
     end
   end
 
-  defp needs_recovery?(track),
-    do:
-      track.status in [:missing, :quarantined] or
-        track.integrity_status in [:missing_file, :corrupt]
+  defp needs_recovery?(track), do: Health.blocking_problem(track) != nil
 
   defp file_status(%{status: :quarantined}), do: "Arquivo na quarentena"
   defp file_status(%{status: :missing}), do: health_label(:missing_file)
-  defp file_status(%{integrity_status: :missing_file}), do: health_label(:missing_file)
-  defp file_status(%{integrity_status: :corrupt}), do: health_label(:corrupt)
+  defp file_status(track), do: track |> Health.blocking_problem() |> health_label()
 
   # Parse ms (no crash on junk), re-read the track fresh (no lost update), mutate, reload.
   @impl true

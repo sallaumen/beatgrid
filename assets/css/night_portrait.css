@@ -77,6 +77,13 @@ footer li{display:flex;gap:6px;align-items:center}
 footer .dot{margin:0}
 kbd{font:500 10px var(--font-mono);color:var(--color-ink-secondary);border:1px solid rgba(255,255,255,.10);border-radius:5px;padding:1px 5px}
 @media (max-width:1700px){footer .keys{display:none}}
+/* A phone or a narrow window: the name, what is playing and the controls stack. */
+@media (max-width:900px){
+  header{grid-template-columns:minmax(0,1fr);gap:10px;padding:12px 16px 8px}
+  #night-now{max-width:none;min-height:0;text-align:left}
+  .controls{flex-wrap:wrap;justify-content:flex-start}
+  footer{padding:8px 16px 12px}
+}
 #night-toast{position:fixed;right:16px;top:16px;z-index:6;max-width:384px;background:var(--color-surface);border:1px solid color-mix(in srgb,var(--c,var(--color-green)) 32%,transparent);border-radius:11px;box-shadow:0 12px 32px rgba(0,0,0,.5);padding:11px 14px;color:var(--color-ink-secondary);visibility:hidden}
 #night-toast.show{visibility:visible}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

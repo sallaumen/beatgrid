@@ -7,7 +7,7 @@ defmodule Beatgrid.Workers.AnalyzeWorker do
   use Oban.Worker,
     queue: :analysis,
     max_attempts: 2,
-    unique: [period: 300, keys: [:track_id], states: :incomplete]
+    unique: [period: :infinity, keys: [:track_id], states: :incomplete]
 
   alias Beatgrid.Analysis
   alias Beatgrid.Library.{Preparation, Tracks}

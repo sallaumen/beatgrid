@@ -9,9 +9,9 @@ defmodule Beatgrid.Workers.ExpandWorker do
     queue: :youtube,
     max_attempts: 3,
     unique: [
-      period: 3600,
+      period: :infinity,
       keys: [:url],
-      states: [:available, :scheduled, :executing, :retryable, :suspended]
+      states: :incomplete
     ]
 
   alias Beatgrid.YouTube

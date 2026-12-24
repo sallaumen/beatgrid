@@ -50,6 +50,7 @@ export const DjConsole = {
   mounted() {
     this.setId = this.el.dataset.setId || null
     this.tracks = {a: null, b: null}
+    this.played = new Set()
     this.waves = {a: null, b: null}
     this.paintCrossfader = mountCrossfader(
       byId("dj-mixer"), pos => this.engine.setCrossfader(pos)
@@ -292,6 +293,7 @@ export const DjConsole = {
         this.engine.clearPassageReadings()
         this.programScore.clear()
         this.roomScore.clear()
+        this.played.clear()
       }
       this.setId = id
       if (this.pendingLoad?.autoplay && this.pendingLoad.set_id !== id) {
@@ -484,6 +486,8 @@ export const DjConsole = {
       }
     }
     window.addEventListener("beatgrid:playing", this.onForeignPlay)
+    this.onKeptBooth = () => this.notice("A cabine está tocando. Pause os decks para voltar à página anterior.")
+    window.addEventListener("beatgrid:kept-booth", this.onKeptBooth)
 
     this.sourceWorkspace = mountSourceWorkspace(this.el.closest("#dj-booth"))
     this.controller = mountController({
@@ -576,6 +580,7 @@ export const DjConsole = {
       auto: snap.auto,
       loop: this.storedLoop(),
       set_id: this.setId || null,
+      played: [...this.played],
     })
   },
 
@@ -598,6 +603,7 @@ export const DjConsole = {
     this.recordMaps.b.destroy()
     this.controller.destroy()
     window.removeEventListener("beatgrid:playing", this.onForeignPlay)
+    window.removeEventListener("beatgrid:kept-booth", this.onKeptBooth)
     this.releaseKeyboard()
     this.sourceWorkspace.destroy()
     this.queueEdit.destroy()
@@ -778,6 +784,7 @@ export const DjConsole = {
   // A record that takes the floor answers whatever load was waiting to fill the silence.
   onAir(trackId) {
     this.lastPlayedId = trackId
+    this.played.add(trackId)
     this.pendingLoad = null
   },
 

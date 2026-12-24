@@ -7,6 +7,7 @@ defmodule BeatgridWeb.MaintenanceLive do
   alias Beatgrid.{Backup, Dashboard, Integrations}
   alias Beatgrid.Dashboard.Preview
   alias Beatgrid.Jobs.Failure
+  alias Beatgrid.Library.Normalize
   alias BeatgridWeb.{MaintenanceNavigation, TrackNavigation}
 
   # A longer list is narrowed by the search field instead of being rendered whole.
@@ -926,11 +927,11 @@ defmodule BeatgridWeb.MaintenanceLive do
   defp filter_rows(rows, ""), do: rows
 
   defp filter_rows(rows, query) do
-    needle = String.downcase(query)
+    needle = Normalize.normalize(query)
 
     Enum.filter(rows, fn row ->
       [row.title, row.artist, row.folder]
-      |> Enum.any?(&(is_binary(&1) and String.contains?(String.downcase(&1), needle)))
+      |> Enum.any?(&String.contains?(Normalize.normalize(&1), needle))
     end)
   end
 

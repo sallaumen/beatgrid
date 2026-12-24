@@ -25,7 +25,15 @@ function page(t, playing) {
     browser.dispatchEvent(event)
     return event.defaultPrevented
   }
-  return {socket, calls, nodes, leave, tick: ms => t.mock.timers.tick(ms)}
+  let told = 0
+  browser.addEventListener("beatgrid:kept-booth", () => told++)
+  const navigate = detail => {
+    told = 0
+    const event = new CustomEvent("phx:before-navigate", {cancelable: true, detail})
+    browser.dispatchEvent(event)
+    return {stayed: event.defaultPrevented, told}
+  }
+  return {socket, calls, nodes, leave, navigate, tick: ms => t.mock.timers.tick(ms)}
 }
 
 for (const id of ["dj-audio-a", "dj-audio-b", "player-audio"]) {
@@ -49,6 +57,17 @@ test("a silent page still reloads", t => {
   assert.equal(boothSounding(), false)
   socket.reloadWithJitter({})
   assert.deepEqual(calls, ["reload"])
+})
+
+test("the back gesture leaves a playing booth where it is and says why", t => {
+  const {nodes, navigate} = page(t)
+  const library = "http://localhost:4003/biblioteca"
+  assert.deepEqual(navigate({pop: true, href: library}), {stayed: false, told: 0}, "a silent booth lets it go")
+  nodes["dj-audio-a"] = {paused: false, ended: false}
+  assert.deepEqual(navigate({pop: true, href: library}), {stayed: true, told: 1})
+  assert.deepEqual(navigate({pop: true, href: "http://localhost:4003/discotecagem?set=1"}), {stayed: false, told: 0},
+    "going back to the previous queue stays in the booth")
+  assert.deepEqual(navigate({pop: false, href: library}), {stayed: false, told: 0})
 })
 
 test("the browser asks before unloading a booth that is playing", t => {
