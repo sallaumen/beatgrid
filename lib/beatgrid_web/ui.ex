@@ -600,6 +600,16 @@ defmodule BeatgridWeb.UI do
   defp marker_type_title("vocal"), do: "Voz · marque o início da palavra ou frase cantada"
   defp marker_type_title(_cue), do: "Cue genérico"
 
+  @doc """
+  The address of a recording's wave. Only the sound renews it: a new tag or score keeps the
+  wave the browser already has.
+  """
+  @spec wave_path(Beatgrid.Library.Track.t()) :: String.t()
+  def wave_path(track) do
+    version = :erlang.phash2({track.content_sha256, track.file_size_bytes, track.loudness_lufs})
+    "/audio/#{track.id}/waveform?v=#{version}"
+  end
+
   @doc "App shell: left nav rail + main content + the sticky global player."
   attr :active, :atom, default: :biblioteca
   attr :socket, Phoenix.LiveView.Socket, required: true

@@ -527,6 +527,12 @@ a file that cannot be read leaves the lane plain.
   one of loudness (`assets/js/library_waves.js`): the width is the length, the height
   is not scaled to the record's own peak, and the color is the folder's. The keys (J/K)
   open their row's wave; a mouse never moves the rows under it.
+- **The set's tape.** In Montagem de sets the running order carries one tape
+  (`assets/js/set_tape.js`): each record is as tall as it is long and hangs at its
+  tempo, solid instead of barred because a row is only 40 to 100px. Between two
+  records it bends in `primary` when the tempo carries, tears with an `amber` bar as
+  wide as the jump, and rests on a `green` dotted line. A new order glides from where
+  each record was. That is the only motion of the list.
 - The bars cover about 0.3s each on a four-minute record. They place a section,
   never a beat; beat work stays with the booth's scrolling wave.
 

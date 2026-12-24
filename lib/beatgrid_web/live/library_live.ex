@@ -2374,7 +2374,7 @@ defmodule BeatgridWeb.LibraryLive do
         class="lib-wave"
         aria-hidden="true"
         data-src={"/audio/#{@track.id}"}
-        data-levels={~p"/audio/#{@track.id}/waveform?v=#{wave_version(@track)}"}
+        data-levels={wave_path(@track)}
         data-ms={@track.duration_ms || 0}
         data-marks={wave_marks(@track)}
       >
@@ -2385,10 +2385,6 @@ defmodule BeatgridWeb.LibraryLive do
   end
 
   defp ruler_ms, do: @ruler_ms
-
-  # Only the sound decides: a new tag or score keeps the wave the browser already has.
-  defp wave_version(track),
-    do: :erlang.phash2({track.content_sha256, track.file_size_bytes, track.loudness_lufs})
 
   defp wave_marks(track) do
     Jason.encode!(
