@@ -74,7 +74,7 @@ export function startDecodedEntry(ctx, media, buffer, offset, input, mediaGain, 
   function seek(seconds, positionAfter) {
     if (closed) return false
     if (seconds >= buffer.duration) { release(); return false }
-    const prior = source, rate = prior.rate()
+    const prior = source, rate = prior.targetRate()
     // Both heads receive the same future audio timestamp. A loop carries the
     // setup time into its next lap; a hot cue plays its very first sample.
     const lead = prior.position() < buffer.duration ? 256 / ctx.sampleRate : 0

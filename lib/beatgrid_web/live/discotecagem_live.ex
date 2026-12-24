@@ -85,6 +85,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
        pointer_id: nil,
        predecessors: nil,
        unseated: %{},
+       failed: MapSet.new(),
        room_available?: true,
        # Faixas que já foram ao ar nesta sessão do set (deck_started/transição).
        # Efêmero e por-set: zera ao trocar de set. Marca a Fila e a Biblioteca.
@@ -598,7 +599,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
         socket
       )
       when deck in ["a", "b"] do
-    {:noreply, socket |> maybe_learn_fire_point(params) |> follow_started_deck(deck, to_id)}
+    socket = socket |> maybe_learn_fire_point(params) |> assign(failed: MapSet.new())
+    {:noreply, follow_started_deck(socket, deck, to_id)}
   end
 
   # Checagem pré-viagem: o que quebraria o set no meio da estrada, ANTES de sair.
@@ -649,6 +651,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # Erro de mídia: a faixa é PULADA, nunca derruba o som (regra nunca-mais).
   def handle_event("deck_error", %{"deck" => deck, "track_id" => id} = params, socket)
       when deck in ["a", "b"] do
+    socket = update(socket, :failed, &MapSet.put(&1, id))
+
     if deck == socket.assigns.active_deck do
       {:noreply, failed_active_deck(socket, deck, id, error_was_playing(params, socket))}
     else
@@ -852,7 +856,20 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
     if is_list(predecessors) and id == pointer and is_nil(in_set_entry(socket, id)),
       do: seatless_hint(socket, predecessors),
-      else: set && BoothQueue.next(set, id, active_track(socket), loop_opts(socket))
+      else: set && next_playable(socket, set, id)
+  end
+
+  # Neither a record that already failed since the last passage nor the one on air:
+  # the loop would arm it over itself, or bounce between broken files forever.
+  defp next_playable(%{assigns: %{failed: failed, pointer_id: pointer}} = socket, set, id) do
+    entries =
+      Enum.reject(BoothQueue.entries(set), fn %{track: track} ->
+        key = playback_id(track)
+        key != id and key in failed
+      end)
+
+    hint = Sets.hint_after(entries, id, active_track(socket), loop_opts(socket))
+    if hint && playback_id(hint.track) != pointer, do: hint
   end
 
   defp restore_paused_session(socket, deck, decks, manual) do
@@ -1198,7 +1215,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # O DJ disparou a dica com a própria mão (tecla T / botão da viagem) ou deixou
   # a janela AUTO disparar depois de adiar — os dois são decisões humanas sobre
   # O PONTO, então o par aprende. "ended" (a faixa morreu) e "palette" (disparo
-  # avulso da paleta, sem par do set) não ensinam nada.
+  # avulso da paleta, sem par do set) não ensinam nada, nem a janela que ninguém
+  # adiou: ali foi o AUTO que pulou um silêncio gravado ou esperou a próxima.
   defp maybe_learn_fire_point(%{assigns: %{set: %Session{}}} = socket, _), do: socket
 
   defp maybe_learn_fire_point(
@@ -1209,10 +1227,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
            "to_track_id" => to_id,
            "at_ms" => at,
            "set_id" => armed_set
-         }
+         } = params
        )
        when origin in ["hint", "window"] and is_binary(from_id) and is_integer(at) do
-    with {:ok, set_id} <- Ecto.UUID.cast(armed_set),
+    with true <- origin == "hint" or params["postponed"] == true,
+         {:ok, set_id} <- Ecto.UUID.cast(armed_set),
          {:ok, ms} <- Sets.learn_fire_point(set_id, to_id, from_id, at),
          %{id: ^set_id} <- socket.assigns.set do
       put_flash(socket, :info, "📌 Ponto aprendido — este par agora sai em #{format_ms(ms)}.")
