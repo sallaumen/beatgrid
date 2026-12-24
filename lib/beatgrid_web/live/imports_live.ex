@@ -1425,7 +1425,7 @@ defmodule BeatgridWeb.ImportsLive do
           />
           <a
             :if={@search}
-            href={"https://www.youtube.com/results?" <> URI.encode_query(%{"search_query" => @search})}
+            href={Link.search_url([@search])}
             target="_blank"
             rel="noopener"
             class="mt-2 inline-flex text-body-sm text-primary-soft underline"

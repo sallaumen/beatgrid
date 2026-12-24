@@ -10,6 +10,7 @@ defmodule Beatgrid.Repertoire do
   alias Beatgrid.Library.{GenreFolder, Track, Tracks}
   alias Beatgrid.Repertoire.{Recommendation, RecommendationQuery}
   alias Beatgrid.Repo
+  alias Beatgrid.YouTube.Link
 
   @rec_topic "recommendations"
 
@@ -160,7 +161,7 @@ defmodule Beatgrid.Repertoire do
   @doc "The YouTube search URL for a recommendation's query."
   @spec youtube_search_url(Recommendation.t()) :: String.t()
   def youtube_search_url(%Recommendation{youtube_query: q}),
-    do: "https://www.youtube.com/results?search_query=" <> URI.encode_www_form(q || "")
+    do: Link.search_url([q])
 
   @doc "Subscribes the caller to the recommendations PubSub topic."
   def subscribe, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, @rec_topic)

@@ -96,7 +96,7 @@ try {
     // Follow the generated set across both decks. The DJ's chosen echo
     // follows a vocal cut to 17 seconds on the incoming record.
     await seek(90)
-    await page.waitForFunction(() => document.querySelector("#dj-log").textContent.includes("transição CUT → deck B"))
+    await page.waitForFunction(() => document.querySelector("#dj-log").textContent.includes("transição Corte → deck B"))
     const positionB = page.getByRole("slider", {name: "Posição na faixa inteira do deck B"})
     await page.waitForFunction(() => {
       const range = document.querySelector('[aria-label="Posição na faixa inteira do deck B"]')
@@ -106,7 +106,7 @@ try {
       input.value = "86"
       input.dispatchEvent(new Event("change", {bubbles: true}))
     })
-    await page.waitForFunction(() => document.querySelector("#dj-log").textContent.includes("transição ECHO → deck A"))
+    await page.waitForFunction(() => document.querySelector("#dj-log").textContent.includes("transição Eco → deck A"))
     await page.locator('button[phx-click="stop_all"]').click()
     await timeline.locator("[data-show-clock]").waitFor({state: "hidden"})
     assert.equal(await timeline.locator("[data-show-event]:visible").count(), 0)
