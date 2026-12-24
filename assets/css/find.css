@@ -1,0 +1,90 @@
+/* "Achar" (find_live.ex): one field over any screen, worked by the arrows and Enter. */
+.find {
+  width: min(40rem, calc(100vw - 2rem));
+  max-width: none;
+  max-height: min(34rem, calc(100dvh - 6rem));
+  margin: 4.5rem auto auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-elevated);
+}
+.find::backdrop { background: rgb(0 0 0 / .55); }
+.find-panel { display: flex; flex-direction: column; max-height: inherit; }
+.find-field {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  padding: 0 .875rem;
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--text-muted);
+}
+.find-field input {
+  flex: 1;
+  min-width: 0;
+  height: 3rem;
+  background: none;
+  color: var(--text-primary);
+  font-size: var(--text-heading);
+  outline: none;
+}
+.find-field input::placeholder { color: var(--text-faint); }
+.find-track {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .5rem 1rem;
+  align-items: baseline;
+  padding: .75rem .875rem;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--surface-deep);
+}
+.find-track-title { font-size: var(--text-body-lg); font-weight: 600; overflow-wrap: anywhere; }
+.find-wave { grid-column: 1 / -1; height: 2.5rem; color: var(--primary); }
+.find-wave canvas { display: block; width: 100%; height: 100%; }
+.find-notice { padding: .625rem .875rem 0; color: var(--text-secondary); font-size: var(--text-body); }
+.find-notice[data-tone="done"] { color: var(--green); }
+.find-options { min-height: 0; overflow-y: auto; padding: .375rem; scroll-padding: 2rem .375rem; }
+.find-group {
+  padding: .5rem .5rem .25rem;
+  color: var(--text-faint);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.find-option {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: .25rem .5rem;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+}
+.find-option[aria-selected="true"] { background: var(--primary-deep); color: var(--text-primary); }
+.find-label { display: block; color: var(--text-primary); font-size: var(--text-body-lg); font-weight: 500; overflow-wrap: anywhere; }
+.find-sub { display: block; color: var(--text-muted); font-size: var(--text-body-sm); }
+.find-facts { flex-shrink: 0; color: var(--text-muted); font: 500 var(--text-body-sm)/1.4 var(--font-mono); white-space: nowrap; }
+.find-option[aria-selected="true"] :is(.find-sub, .find-facts) { color: var(--text-primary); }
+.find-empty { padding: 1rem .875rem 1.25rem; color: var(--text-secondary); font-size: var(--text-body); }
+.find-keys {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  padding: .5rem .875rem;
+  border-top: 1px solid var(--border-soft);
+  color: var(--text-muted);
+  font-size: var(--text-body-sm);
+}
+.find-keys kbd:not(:first-child) { margin-inline-start: .5rem; }
+.find-keys kbd + kbd { margin-inline-start: 0 !important; }
+@media (prefers-reduced-motion: no-preference) {
+  .find[open] { animation: find-in var(--motion-disclosure) var(--ease-out, ease-out); }
+  @keyframes find-in { from { opacity: 0; translate: 0 -.5rem; } }
+}

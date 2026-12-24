@@ -1558,6 +1558,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const audio = delayed && !wasPlaying ? getDeckAudio(to.trackId) : null
     const fallback = (cue, reason = "dropUnavailable") => {
       if (from.loop.on) clearLoop(from)
+      // The drop would have opened this level on its landing. A cut never does, and an
+      // interrupted transition may have left the record halfway in, or still shut.
+      to.controls.level = 1
+      to.settleParam(to.gain.gain)
+      to.gain.gain.linearRampToValueAtTime(1, ctx.currentTime + 0.2)
       cut(from, to, cue, {...event, type: "cut"})
       emit(reason)
     }

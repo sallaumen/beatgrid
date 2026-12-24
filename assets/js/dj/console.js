@@ -705,6 +705,10 @@ export const DjConsole = {
   // só as recusas avisam.
   actFire() {
     const res = this.engine.fireHint()
+    // With a set open and both decks empty, "the next one" is the first.
+    const start = !res.ok && !this.tracks.a && !this.tracks.b &&
+      document.querySelector('[phx-click="play_set"]:enabled')
+    if (start) return start.click()
     if (!res.ok) this.notice(res.reason === "no_hint" ? "sem próxima armada para disparar" : FIRE_ERRORS[res.reason] || "transição indisponível")
   },
 
