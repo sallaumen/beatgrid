@@ -62,7 +62,7 @@ defmodule BeatgridWeb.ImportsLive do
     batch = valid_uuid(params["lote"])
 
     online_route =
-      case Map.take(params, ["lote", "recomendacao"]) do
+      case Map.take(params, ["lote", "recomendacao", "faixa"]) do
         query when map_size(query) == 0 -> ~p"/importados"
         query -> ~p"/importados?#{query}"
       end
@@ -76,19 +76,42 @@ defmodule BeatgridWeb.ImportsLive do
        download_filter:
          if(batch == socket.assigns.batch, do: socket.assigns.download_filter, else: "all")
      )
-     |> review_recommendation(valid_uuid(params["recomendacao"]))
+     |> review_recommendation(wanted(params))
      |> load_activity()}
   end
 
-  defp review_recommendation(socket, requested_id) do
-    current = socket.assigns.recommendation
+  # What the DJ came to find: a saved suggestion, or a track whose file is gone.
+  defp wanted(params) do
+    case {valid_uuid(params["recomendacao"]), valid_uuid(params["faixa"])} do
+      {nil, nil} -> nil
+      {nil, track_id} -> {:track, track_id}
+      {id, _track_id} -> {:recommendation, id}
+    end
+  end
 
-    if (current && current.id) == requested_id do
-      socket
-    else
-      socket
-      |> cancel_async(:preview)
-      |> reset_preview(requested_id && Repertoire.get_recommendation(requested_id))
+  defp review_recommendation(socket, wanted) do
+    if subject(socket.assigns.recommendation) == wanted,
+      do: socket,
+      else: socket |> cancel_async(:preview) |> reset_preview(find_wanted(wanted))
+  end
+
+  defp subject(nil), do: nil
+  defp subject(%{track_id: id, id: nil}), do: {:track, id}
+  defp subject(%{id: id}), do: {:recommendation, id}
+
+  defp find_wanted(nil), do: nil
+  defp find_wanted({:recommendation, id}), do: Repertoire.get_recommendation(id)
+
+  # No id: the download answers no saved suggestion.
+  defp find_wanted({:track, id}) do
+    with %{} = track <- Tracks.get(id) do
+      %{
+        id: nil,
+        track_id: id,
+        artist: track.tag_artist,
+        song: track_title(track),
+        youtube_query: nil
+      }
     end
   end
 
