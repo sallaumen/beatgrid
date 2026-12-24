@@ -3,6 +3,9 @@ defmodule Beatgrid.Spotify.Embed do
   @behaviour Beatgrid.Spotify.Playlist
   alias Beatgrid.Error
 
+  # The public embed lists at most this many entries and never says how many it left out.
+  @entry_limit 100
+
   @impl true
   def fetch(reference, options \\ []) do
     {kind, id} =
@@ -26,11 +29,21 @@ defmodule Beatgrid.Spotify.Embed do
 
   defp catalog(:playlist, %{"title" => title, "trackList" => entries}) when is_list(entries) do
     tracks =
-      for %{"title" => title, "subtitle" => artist} <- entries,
-          is_binary(title) and is_binary(artist),
-          do: %{title: title, artist: artist}
+      for %{"title" => title} = entry <- entries, is_binary(title) and String.trim(title) != "" do
+        %{title: title, artist: if(is_binary(entry["subtitle"]), do: entry["subtitle"], else: "")}
+      end
 
-    {:ok, %{title: title, tracks: tracks}}
+    if tracks == [] and entries != [] do
+      :unavailable
+    else
+      {:ok,
+       %{
+         title: title,
+         tracks: tracks,
+         partial?: length(entries) >= @entry_limit,
+         unread: length(entries) - length(tracks)
+       }}
+    end
   end
 
   defp catalog(:track, %{"type" => "track", "title" => title, "artists" => artists})

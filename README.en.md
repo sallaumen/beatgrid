@@ -109,7 +109,8 @@ Navigation labels are in Brazilian Portuguese.
   to select tracks from it. The queue shows the state of each download and supports retries.
 - **Public Spotify playlists** serve as a repertoire reference. Review tracks exposed
   by the public preview, check artist/title matches in your library, and search YouTube
-  for versions. The DJ chooses the video. Audio availability depends on YouTube.
+  for versions. The preview lists up to 100 tracks and the screen says when it may be cut
+  short. The DJ chooses the video. Audio availability depends on YouTube.
 - Every disk change follows **propose → review → apply → undo**, recorded in
   an operations log.
 

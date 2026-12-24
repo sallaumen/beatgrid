@@ -16,7 +16,10 @@ mix release --path "$dest"
 cp macos/desktop "$dest/"
 cp "macos/$arch.lock" "$dest/runtime.lock"
 # Include the package manager and its license, not the third-party audio/database packages.
-curl -fsSL --retry 3 "https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-0/micromamba-$platform" -o "$dest/micromamba"
+# From conda-forge, whose files never change: the binary on the GitHub release was replaced
+# under the same version on 2026-12-18 and no longer matches the package it came from.
+curl -fsSL --retry 3 "https://conda.anaconda.org/conda-forge/$platform/micromamba-2.10.0-0.tar.bz2" -o "$RUNNER_TEMP/micromamba.tar.bz2"
+tar -xjf "$RUNNER_TEMP/micromamba.tar.bz2" -C "$dest" --strip-components 1 bin/micromamba
 echo "$sha  $dest/micromamba" | shasum -a 256 -c -
 chmod +x "$dest/micromamba"
 cp macos/MAMBA-LICENSE "$dest/"

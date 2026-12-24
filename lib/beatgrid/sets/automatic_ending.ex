@@ -80,7 +80,7 @@ defmodule Beatgrid.Sets.AutomaticEnding do
   def allow_tail_blend(hint, _from), do: hint
 
   defp pinned?(decision, from, exit) do
-    match?({_, :learned}, exit) or not is_nil(Marker.manual(from, "outro")) or
+    match?({_, :learned}, exit) or not is_nil(TransitionTiming.authored_exit(from)) or
       decision["vocal_from_track_id"] == from.id
   end
 
