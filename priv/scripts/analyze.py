@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Local BPM + key + beat analysis for one audio file. Prints JSON {bpm, key, mode, beats}.
 
+bpm is null when no pulse was found, key and mode when nothing sounds.
+
 key is a pitch class (0=C … 11=B), mode is 1=major / 0=minor — matching the
 Beatgrid.Soundcharts.Camelot.from_key/2 convention. Key is estimated with the
 Krumhansl-Schmuckler profiles correlated against the mean chroma vector.
@@ -68,8 +70,10 @@ def analyze(path):
     maj_i, maj_c = best_key(MAJOR, chroma_mean)
     min_i, min_c = best_key(MINOR, chroma_mean)
     key, mode = (maj_i, 1) if maj_c >= min_c else (min_i, 0)
+    if np.isnan(min_c):  # silence has a flat chroma, which correlates with no key
+        key, mode = None, None
 
-    return {"bpm": bpm, "key": key, "mode": mode, "beats": [int(round(b * 1000)) for b in beats]}
+    return {"bpm": bpm or None, "key": key, "mode": mode, "beats": [int(round(b * 1000)) for b in beats]}
 
 
 if __name__ == "__main__":

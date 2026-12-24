@@ -1,9 +1,13 @@
-"""Regression checks for the tempo the analyzer stores."""
+"""Regression checks for the tempo and key the analyzer stores."""
+import json
+import os
+import tempfile
 import unittest
+import wave
 
 import numpy as np
 
-from analyze import precise_bpm, tempo_and_beats
+from analyze import analyze, precise_bpm, tempo_and_beats
 
 SR = 22050
 # librosa's coarse tempo at hop 512 can only be 60 * SR / 512 / lag.
@@ -42,6 +46,25 @@ class PreciseTempoTest(unittest.TestCase):
         # Each tracked beat is on a drum stroke: 0.37 s plus whole beats, within a hop or two.
         offsets = [(b - 0.37) / period for b in beats]
         self.assertLess(max(abs(o - round(o)) * period for o in offsets), 0.03)
+
+
+class UnknownTest(unittest.TestCase):
+    def analyzed(self, y):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "São João.wav")
+            with wave.open(path, "wb") as out:
+                out.setparams((1, 2, SR, 0, "NONE", ""))
+                out.writeframes((y * 32000).astype("<i2").tobytes())
+            return json.loads(json.dumps(analyze(path), allow_nan=False))
+
+    def test_silence_has_no_tempo_and_no_key(self):
+        self.assertEqual(self.analyzed(np.zeros(10 * SR)),
+                         {"bpm": None, "key": None, "mode": None, "beats": []})
+
+    def test_a_held_note_has_no_tempo_and_keeps_its_key(self):
+        found = self.analyzed(0.3 * np.sin(2 * np.pi * 440 * np.arange(10 * SR) / SR))
+        self.assertIsNone(found["bpm"])
+        self.assertEqual(found["key"], 9)
 
 
 if __name__ == "__main__":
