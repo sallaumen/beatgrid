@@ -2545,7 +2545,6 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (xfade.curve !== next) passage.mixChanged()
     xfade.curve = next
     setCrossfader(xfade.pos)
-    emit("xfadeCurve", {curve: xfade.curve})
   }
 
   function setLiveDeckControl(deckId, key, value, apply) {
@@ -3816,10 +3815,6 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const s = Math.min(Math.max(seconds, 1.5), 20)
       state.transitionScale = s / REF_LEN_S
       return s
-    },
-
-    transitionLengthS() {
-      return REF_LEN_S * state.transitionScale
     },
 
     // ── headphone cue (PFL) ────────────────────────────────────────────────────

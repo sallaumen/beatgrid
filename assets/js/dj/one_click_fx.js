@@ -1384,7 +1384,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const lookupMs = context.move?.rest && Number.isFinite(context.move.landMs) ? context.move.landMs : positionMs
     const lookupBpm = grid.tracked && deck.bpm > 0 ? 60_000 / grid.beatMs(lookupMs) : deck.bpm
     const found = context.move && (PLANNED_FX.includes(kind) || (kind === "salao" && context.move.verse))
-      ? plannedSpot(kind, context.move, {positionMs, bpm: lookupBpm, durationMs, lyrics: context.lyrics})
+      ? plannedSpot(kind, context.move, {positionMs, bpm: lookupBpm, durationMs})
       : findSpot(kind, {positionMs, bpm: lookupBpm, durationMs, gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics,
         beats: context.beats, beatTimes: context.beatTimes, loop: context.move ? null : deck.loop})
     const bpm = found?.loop ? deck.bpm : found && grid.tracked ? 60_000 / grid.beatMs(found.endMs) : lookupBpm

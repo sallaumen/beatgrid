@@ -342,7 +342,6 @@ defmodule BeatgridWeb.JobsLive do
   # (Enrich/Recommend) only reference a track when their scope says so.
   @track_id_arg %{
     "AnalyzeWorker" => "track_id",
-    "ResolveSongWorker" => "track_id",
     "GainApplyWorker" => "track_id",
     "IntegrityCheckWorker" => "track_id",
     "LoudnessWorker" => "track_id",
@@ -1295,7 +1294,6 @@ defmodule BeatgridWeb.JobsLive do
     "ExpandWorker" => "Expandir playlist",
     "ImportWorker" => "Importar arquivos",
     "EnrichWorker" => "Enriquecer metadados",
-    "ResolveSongWorker" => "Resolver no Soundcharts",
     "ReResolveWorker" => "Re-resolver match",
     "ReevaluateWorker" => "Re-avaliar com IA",
     "ClassifyWorker" => "Classificar gênero com IA",

@@ -116,30 +116,6 @@ defmodule Beatgrid.Soundcharts do
     end
   end
 
-  @doc """
-  Resolves up to `limit` unresolved tracks, stopping early if the budget floor
-  is reached. Returns a summary map.
-  """
-  @spec resolve_unresolved(pos_integer()) :: %{
-          resolved: non_neg_integer(),
-          no_match: non_neg_integer(),
-          errors: non_neg_integer(),
-          stopped: boolean()
-        }
-  def resolve_unresolved(limit \\ 50) do
-    [status: :present, resolved: false]
-    |> Tracks.list_by()
-    |> Enum.take(limit)
-    |> Enum.reduce_while(%{resolved: 0, no_match: 0, errors: 0, stopped: false}, fn track, acc ->
-      case resolve_track(track) do
-        {:ok, _} -> {:cont, Map.update!(acc, :resolved, &(&1 + 1))}
-        {:error, :budget_exhausted} -> {:halt, %{acc | stopped: true}}
-        {:error, :no_match} -> {:cont, Map.update!(acc, :no_match, &(&1 + 1))}
-        {:error, _other} -> {:cont, Map.update!(acc, :errors, &(&1 + 1))}
-      end
-    end)
-  end
-
   # --- internals ---
 
   # OK while some account still has quota above the floor; failover happens inside

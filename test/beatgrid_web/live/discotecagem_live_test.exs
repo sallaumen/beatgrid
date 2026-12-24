@@ -2362,7 +2362,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert has_element?(view, "#dj-console[data-rail-tab=biblioteca]")
     assert has_element?(view, "#dj-queue-panel", "Set vazio")
 
-    render_hook(view, "toggle_rail_tab", %{})
+    render_click(view, "rail_tab", %{"tab" => "fila"})
     assert has_element?(view, "#dj-console[data-rail-tab=fila]")
     render_click(view, "rail_tab", %{"tab" => "biblioteca"})
     render_change(view, "select_set", %{"set_id" => populated.id})
@@ -2529,7 +2529,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
         )
 
       view = open_console(conn, set)
-      render_hook(view, "toggle_rail_tab", %{})
+      render_click(view, "rail_tab", %{"tab" => "biblioteca"})
       html = render_change(view, "search_library", %{"q" => ""})
 
       assert has_element?(
