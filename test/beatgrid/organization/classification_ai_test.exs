@@ -4,6 +4,7 @@ defmodule Beatgrid.Organization.ClassificationAITest do
 
   alias Beatgrid.AI.Mock
   alias Beatgrid.Library.Tracks
+  alias Beatgrid.Operations
   alias Beatgrid.Organization
   alias Beatgrid.Organization.ClassificationAI
 
@@ -165,6 +166,8 @@ defmodule Beatgrid.Organization.ClassificationAITest do
          }}
       end)
 
+      stub(Beatgrid.Tagging.Mock, :write_genre, fn _path, _genre -> :ok end)
+
       ClassificationAI.reclassify(tracks: [hi, lo])
 
       # alta confiança: movida e arquivada (sai do balde pendente)
@@ -177,6 +180,41 @@ defmodule Beatgrid.Organization.ClassificationAITest do
                Organization.list_by(status: :pending, source: :claude),
                &(&1.track_id == lo.id)
              )
+    end
+
+    @tag :tmp_dir
+    test "an auto-filed run is one batch the DJ can undo in Revisão", %{tmp_dir: root} do
+      File.mkdir_p!(Path.join(root, "_Inbox"))
+
+      tracks =
+        for name <- ~w(um dois) do
+          File.write!(Path.join(root, "_Inbox/#{name}.mp3"), "x")
+
+          insert(:track,
+            genre_folder: nil,
+            tag_genre: "Rasqueado",
+            rel_path: "_Inbox/#{name}.mp3",
+            filename: "#{name}.mp3"
+          )
+        end
+
+      expect(Beatgrid.AI.Mock, :complete, fn _p, _s, _o ->
+        verdict = %{"folder" => "mpb", "confidence" => 0.95, "rationale" => "claro"}
+        {:ok, %{"classifications" => for(i <- 1..2, do: Map.put(verdict, "index", i))}}
+      end)
+
+      stub(Beatgrid.Tagging.Mock, :write_genre, fn _path, _genre -> :ok end)
+
+      assert %{auto_filed: 2} = ClassificationAI.reclassify(tracks: tracks)
+      assert Enum.map(tracks, &Tracks.get(&1.id).tag_genre) == ["MPB", "MPB"]
+      assert [%{batch_id: batch, undoable?: true}] = Operations.recent_batches()
+
+      assert {:ok, %{failed: 0}} = Operations.undo_batch(batch)
+
+      for track <- tracks do
+        assert %{genre_folder: nil, tag_genre: "Rasqueado"} = Tracks.get(track.id)
+        assert File.exists?(Path.join(root, track.rel_path))
+      end
     end
 
     @tag :tmp_dir
