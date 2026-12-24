@@ -758,7 +758,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     end
   end
 
-  # The scratch engine lives entirely in the `.DjConsole` colocated hook, which
+  # The scratch engine lives entirely in the `.DjConsole` hook (assets/js/dj/console.js), which
   # wires itself to these elements by id at mount. When a layout change moves the
   # scratch panel around the DOM (as the viewport-fit work did), nothing tells us
   # if an id was dropped or renamed — the hook just silently fails to bind and the
