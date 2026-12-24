@@ -111,6 +111,41 @@ defmodule Beatgrid.Sets.PlannerTest do
     refute_receive {:set_changed, ^id}, 100
   end
 
+  test "two recordings of one song never share a plan, nor join the one already in the set", %{
+    set: set
+  } do
+    song = fn title, attrs ->
+      track(
+        [tag_artist: "Gonzaga", norm_artist: "gonzaga", tag_title: title, rating: 10] ++ attrs
+      )
+    end
+
+    seated = song.("Asa Branca", [])
+    song.("Asa Branca (Ao Vivo)", [])
+    xotes = for title <- ["Xote", "Xote", "Xote (Ao Vivo)"], do: song.(title, [])
+    ids = MapSet.new(xotes, & &1.id)
+    {:ok, _} = Sets.append(set, seated)
+
+    {:ok, _} =
+      plan(set, %{"mode" => "tracks", "track_count" => "60", "fill_mode" => "append"})
+
+    planned = Sets.tracks(set)
+    assert Enum.count(planned, &(&1.tag_title =~ "Asa Branca")) == 1
+    assert Enum.count(planned, &(&1.id in ids)) == 1
+    assert length(planned) == 32
+    assert List.last(Sets.entries(set)).role == "queda"
+  end
+
+  test "a remix keeps both recordings of a song the DJ put in the set", %{set: set} do
+    both =
+      for title <- ["Xote", "Xote (Ao Vivo)"],
+          do: track(tag_artist: "Gonzaga", norm_artist: "gonzaga", tag_title: title)
+
+    {:ok, 2} = Sets.append_many(set, both)
+    {:ok, _} = Sets.remix(set)
+    assert length(Sets.tracks(set)) == 2
+  end
+
   test "a DJ's opening tag brings a fitting warm-up forward in the full candidate pool", %{
     set: set
   } do
