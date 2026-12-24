@@ -24,7 +24,7 @@ defmodule Beatgrid.Jobs do
   @max_job_id 9_223_372_036_854_775_807
   # Workers whose every run may spend AudD or Soundcharts calls. A bulk retry
   # skips them; the DJ retries those one job at a time.
-  @paid_workers ~w(MixRecognizeWorker ResolveSongWorker ReResolveWorker EnrichWorker)
+  @paid_workers ~w(MixRecognizeWorker ReResolveWorker EnrichWorker)
 
   @doc "All job state names supported by Oban."
   @spec states() :: [String.t()]

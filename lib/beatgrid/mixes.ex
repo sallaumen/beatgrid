@@ -623,11 +623,6 @@ defmodule Beatgrid.Mixes do
     |> Enum.sort_by(fn {part, _segs} -> if part, do: part.start_ms, else: :infinity end)
   end
 
-  @spec snap_to_segment_starts([integer()], [Segment.t()]) :: [integer()]
-  def snap_to_segment_starts(boundaries, segments) do
-    boundaries |> Enum.map(&snap_start(&1, segments)) |> Enum.uniq() |> Enum.sort()
-  end
-
   defp snap_start(b, []), do: b
 
   defp snap_start(b, segments),

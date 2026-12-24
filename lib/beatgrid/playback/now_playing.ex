@@ -55,10 +55,6 @@ defmodule Beatgrid.Playback.NowPlaying do
   @spec release() :: :ok
   def release, do: GenServer.call(__MODULE__, :release)
 
-  @doc "Unconditionally reset the pointer without broadcasting."
-  @spec reset() :: :ok
-  def reset, do: GenServer.call(__MODULE__, :reset)
-
   @impl true
   def init(_opts), do: {:ok, %{pointer: @empty, owner: nil, ref: nil}}
 
@@ -92,9 +88,6 @@ defmodule Beatgrid.Playback.NowPlaying do
     do: {:reply, :ok, publish(state, @empty, nil)}
 
   def handle_call(:release, _from, state), do: {:reply, :ok, state}
-
-  def handle_call(:reset, _from, state),
-    do: {:reply, :ok, %{monitor_owner(state, nil) | pointer: @empty}}
 
   @impl true
   def handle_info({:DOWN, ref, :process, _pid, _reason}, %{ref: ref} = state),

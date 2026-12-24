@@ -207,25 +207,6 @@ defmodule Beatgrid.Sets do
     end)
   end
 
-  @doc "The set's opening track (position order), or nil if empty — for \"Tocar set\"."
-  @spec first_track(RecSet.t() | Ecto.UUID.t()) :: Library.Track.t() | nil
-  def first_track(%RecSet{id: id}), do: first_track(id)
-
-  def first_track(set_id) when is_binary(set_id),
-    do: RecSetQuery.first_track(set_id)
-
-  @doc """
-  The track right after `current_track_id` in the set's current order, or nil if it
-  is the last track or not a member. Queries the order fresh each call, so the player
-  only needs to hold the pointer `(set_id, current_track_id)` — a reorder is honored
-  automatically with no re-sync.
-  """
-  @spec next_after(RecSet.t() | Ecto.UUID.t(), Ecto.UUID.t()) :: Library.Track.t() | nil
-  def next_after(%RecSet{id: id}, current_track_id), do: next_after(id, current_track_id)
-
-  def next_after(set_id, current_track_id) when is_binary(set_id),
-    do: RecSetQuery.next_track(set_id, current_track_id)
-
   @doc "The next present track after the current member in the set's current order."
   @spec next_present_after(Ecto.UUID.t(), Ecto.UUID.t()) :: Library.Track.t() | nil
   defdelegate next_present_after(set_id, current_track_id),
@@ -971,15 +952,7 @@ defmodule Beatgrid.Sets do
     |> Repo.insert(on_conflict: :nothing, conflict_target: [:rec_set_id, :track_id])
   end
 
-  @doc "Removes every track from the set. Returns the set."
-  @spec clear(RecSet.t()) :: RecSet.t()
-  def clear(%RecSet{id: id} = set) do
-    cleared = clear_quiet(set)
-    broadcast_set_changed(id)
-    cleared
-  end
-
-  @doc "`clear/1` without the broadcast — a `:replace` plan clears inside its transaction."
+  @doc "Removes every track, unannounced: a `:replace` plan clears inside its transaction."
   @spec clear_quiet(RecSet.t()) :: RecSet.t()
   def clear_quiet(%RecSet{id: id} = set) do
     {_n, _} = SetTrack |> where([st], st.rec_set_id == ^id) |> Repo.delete_all()
@@ -1500,18 +1473,6 @@ defmodule Beatgrid.Sets do
     }
   end
 
-  @doc "Suggested transitions for every consecutive pair: `[{receiving_track_id, transition}]`."
-  @spec suggest_all(RecSet.t()) :: [{Ecto.UUID.t(), map()}]
-  def suggest_all(%RecSet{} = set) do
-    set
-    |> tracks()
-    |> Enum.chunk_every(2, 1, :discard)
-    |> Enum.with_index(2)
-    |> Enum.map(fn {[prev, this], position} ->
-      {this.id, suggest_transition(prev, this, position)}
-    end)
-  end
-
   @doc """
   Sets the incoming transition on the entry that receives it (the later track).
   A track no longer in the set (edited elsewhere) is an error, not a crash.
@@ -1927,13 +1888,6 @@ defmodule Beatgrid.Sets do
 
   defp prepare_plan_membership(set, :replace), do: clear_quiet(set)
   defp prepare_plan_membership(set, :append), do: set
-
-  @doc """
-  Estimates how many tracks fill `minutes`, from the average duration of present
-  library tracks that fit the preset (its excluded styles are left out of the mean).
-  """
-  @spec estimate_count_for_duration(pos_integer(), keyword()) :: pos_integer()
-  defdelegate estimate_count_for_duration(minutes, opts \\ []), to: Planner
 
   @doc """
   Rephrases the same recordings using the planner's tempo continuity, energy arc

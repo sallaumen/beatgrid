@@ -1036,29 +1036,6 @@ defmodule BeatgridWeb.UI do
     """
   end
 
-  @doc "Dashboard KPI card (label + big mono value + optional sub)."
-  attr :label, :string, required: true
-  attr :value, :any, required: true
-  attr :sub, :string, default: nil
-  attr :color, :string, default: "#eef0f5"
-  attr :alert, :boolean, default: false
-
-  def kpi_card(assigns) do
-    ~H"""
-    <div class={[
-      "rounded-xl bg-surface px-[15px] py-[13px]",
-      @alert && "border border-coral/25",
-      !@alert && "border border-white/8"
-    ]}>
-      <p class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">{@label}</p>
-      <p class="mt-1 font-mono text-[25px] font-semibold leading-none" style={"color:#{@color}"}>
-        {@value}
-      </p>
-      <p :if={@sub} class="mt-1 text-[10.5px] text-ink-faint">{@sub}</p>
-    </div>
-    """
-  end
-
   @doc """
   Review card for one suggestion (a rename or an AI classification). Presentational:
   the LiveView maps a suggestion to these attrs and handles the `toggle_select`/

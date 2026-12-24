@@ -125,7 +125,7 @@ defmodule Beatgrid.JobsTest do
 
   test "retry_failed leaves paid workers alone, even when filtered to one" do
     paid =
-      for worker <- ~w(MixRecognizeWorker ResolveSongWorker ReResolveWorker EnrichWorker) do
+      for worker <- ~w(MixRecognizeWorker ReResolveWorker EnrichWorker) do
         Repo.insert!(%Oban.Job{
           worker: "Beatgrid.Workers.#{worker}",
           queue: "default",
@@ -395,7 +395,7 @@ defmodule Beatgrid.JobsTest do
 
     test "a group retry re-queues only its own failed jobs and never the paid ones" do
       mine = failed("GainApplyWorker", %{}, "{:error, :boom}")
-      paid = failed("ResolveSongWorker", %{}, "{:error, :boom}")
+      paid = failed("ReResolveWorker", %{}, "{:error, :boom}")
       other = failed("GainApplyWorker", %{}, "{:error, :boom}")
       done = job("GainApplyWorker", [])
 

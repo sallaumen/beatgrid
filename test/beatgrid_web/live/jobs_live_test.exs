@@ -191,14 +191,14 @@ defmodule BeatgridWeb.JobsLiveTest do
   test "a paid worker's failures offer no bulk retry, only the per-job one", %{conn: conn} do
     job =
       Beatgrid.Repo.insert!(%Oban.Job{
-        worker: "Beatgrid.Workers.ResolveSongWorker",
+        worker: "Beatgrid.Workers.ReResolveWorker",
         queue: "soundcharts",
         args: %{"track_id" => Ecto.UUID.generate()},
         state: "cancelled",
         errors: [%{"attempt" => 1, "error" => "sem cota"}]
       })
 
-    {:ok, view, _} = live(conn, ~p"/jobs?state=failed&worker=ResolveSongWorker")
+    {:ok, view, _} = live(conn, ~p"/jobs?state=failed&worker=ReResolveWorker")
 
     refute has_element?(view, "#failure-#{job.id} button[phx-click=retry_group]")
     view |> element("#failure-#{job.id} button[phx-click=toggle_group]") |> render_click()
