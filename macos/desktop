@@ -54,6 +54,16 @@ if [[ $1 == stop ]]; then
   exit 0
 fi
 
+# Fail before initializing keys, starting Postgres or running a migration.
+# Recheck just before launch in case the port changed hands during setup.
+check_http_port() {
+  if (: <"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
+    echo "A porta $PORT já está em uso por outro programa neste Mac. Feche esse programa e abra o Beatgrid de novo." >&2
+    exit 1
+  fi
+}
+if ! running; then check_http_port; fi
+
 if [[ ! -s database.key ]]; then openssl rand -hex 32 > database.key; fi
 if [[ ! -s session.key ]]; then openssl rand -hex 64 > session.key; fi
 if [[ ! -f .env ]]; then
@@ -87,11 +97,7 @@ if [[ $1 == install ]]; then
     end)'
 fi
 if ! running; then
-  # The check below would take any program answering on this port for Beatgrid.
-  if (: <"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
-    echo "A porta $PORT já está em uso por outro programa neste Mac. Feche esse programa e abra o Beatgrid de novo." >&2
-    exit 1
-  fi
+  check_http_port
   nohup "$package/bin/beatgrid" start </dev/null >server.log 2>&1 &
   echo $! >server.pid
 fi
