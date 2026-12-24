@@ -3070,6 +3070,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function releaseDeck(deck) {
     if (!deckBusy(deck.id)) emit("deckFreed", {deck: deck.id})
     retryReadyHint(deck)
+    // The pause ran out under this hand: the next record was waiting for it to let go.
+    const gap = activeBreatherGap()
+    if (deck.id === state.activeDeck && gap && gap.deadline <= performance.now()) gap.start(true)
   }
 
   function deckBusy(id) {
