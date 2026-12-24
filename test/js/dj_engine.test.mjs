@@ -6823,3 +6823,39 @@ test("chorus pickup preserves the singer's anticipation and refuses a missing be
   engine.armHint(hint)
   assert.ok(cueChorus(engine, hint, "rec", 39900).error)
 })
+
+test("a parked next hint retried every frame cannot revoke a brake between two playing decks", async t => {
+  const {engine, a, hint, advances, tick} = await scratchBooth(t, "one")
+  a.at(3)
+  hint(null, "two")
+  engine.playPause("b")
+  const next = {track: {id: "three", src: "three", bpm: 120}, transition: null, source_track_id: "two"}
+  assert.equal(engine.armHint(next), false)
+  engine.setCrossfader(.15)
+  assert.equal(engine.fireManual("brake").ok, true)
+  assert.equal(engine.armHint(next), false)
+  assert.equal(engine.armHint(next), false, "the next song is still waiting, not dropped")
+  tick(1200)
+  assert.deepEqual(advances.map(e => e.type), ["brake"])
+  assert.equal(engine.armHint(next), "a")
+})
+
+test("a faded-out record frees its deck even when the muted backup reaches the end first", async t => {
+  const freed = []
+  const {engine, a, hint} = await scratchBooth(t, "one", 2, {deckFreed: e => freed.push(e.deck)})
+  const create = engine.ctx.createBufferSource.bind(engine.ctx)
+  let voice
+  t.mock.method(engine.ctx, "createBufferSource", () => (voice = create()))
+  engine.decks.a.playDecoded(getDeckAudio("one"), 7)
+  const last = voice
+  hint(null, "two")
+  engine.playPause("b")
+  engine.setCrossfader(1)
+  a.end()
+  a.dispatchEvent(new Event("pause"))
+  assert.deepEqual(freed, [], "the recording still sounds")
+  engine.ctx.currentTime += 1
+  last.onended()
+  assert.equal(engine.decks.a.audible(), false)
+  assert.deepEqual(freed, ["a"])
+})
