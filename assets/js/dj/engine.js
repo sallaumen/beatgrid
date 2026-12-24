@@ -1311,7 +1311,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         passage.seek(deck, deck.positionMs())
       }
     })
-    listen("waiting", () => { if (!deck.entry) show.cancel(deck) })
+    listen("waiting", () => {
+      if (deck.entry) return
+      show.cancel(deck)
+      // The server went away before the rest of the file arrived. The decoded copy has all of it.
+      if (!deck.el.seeking) deck.takeCachedRecord({rate: deck.playbackRate, vinyl: deck.vinylMode})
+    })
     listen("canplay", () => retryReadyHint(deck))
     listen("durationchange", () => {
       emit("durationChanged", {deck: deck.id})
@@ -1324,6 +1329,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     deck.recordError = () => {
       // A failed backup cannot skip a recording that is still on either bus.
       if (deck.trackId == null || deck.entry) return
+      const copy = deck.wantsPlayback && !deck.playPending && !deck.stopBrake && getDeckAudio(deck.trackId)
+      if (copy && deck.el.currentTime < copy.duration - 0.05) {
+        try {
+          deck.playDecoded(copy, deck.el.currentTime, {rate: deck.baseRate, vinyl: deck.vinylMode})
+          return
+        } catch { /* the device refused the voice: this is a real failure */ }
+      }
       // Capture transport intent before pause() clears it. A media failure on
       // a manually paused source must not command playback of the other deck.
       const trackId = deck.trackId
