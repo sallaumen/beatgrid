@@ -333,6 +333,14 @@ defmodule BeatgridWeb.MixLive do
          |> reload_mix()
          |> put_flash(:error, "A cópia de áudio mudou. Confira o set antes de apagar.")}
 
+      {:error, %Beatgrid.Error{code: :mix_audio_in_use}} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Áudio mantido. Um recorte, análise ou reconhecimento deste set ainda precisa dele."
+         )}
+
       {:error, _} ->
         {:noreply,
          put_flash(socket, :error, "Não consegui apagar o áudio. O arquivo continua no disco.")}
@@ -736,8 +744,15 @@ defmodule BeatgridWeb.MixLive do
               </div>
             </div>
 
-            <div :if={@mix.audio_deleted_at} class="mt-3 flex flex-wrap items-center gap-2 desk:mt-0">
-              <p class="text-body-sm text-ink-muted">Áudio apagado (análise preservada).</p>
+            <div
+              :if={
+                @mix.audio_deleted_at || (is_nil(@mix.audio_path) and @mix.status != :downloading)
+              }
+              class="mt-3 flex flex-wrap items-center gap-2 desk:mt-0"
+            >
+              <p :if={@mix.audio_deleted_at} class="text-body-sm text-ink-muted">
+                Áudio apagado (análise preservada).
+              </p>
               <button
                 :if={@mix.status != :downloading}
                 phx-click="redownload_audio"
@@ -1209,7 +1224,14 @@ defmodule BeatgridWeb.MixLive do
             <p :if={@mix.status == :failed} role="alert" class="mt-4 text-body-sm text-coral">
               {if playable?(@mix),
                 do: "A análise falhou. Tente analisar as faixas novamente.",
-                else: "Não foi possível baixar o áudio da gravação."}
+                else: "O áudio da gravação não foi baixado."}
+            </p>
+            <p
+              :if={@mix.status == :ready and @mix.error == "tracklist_unread"}
+              role="status"
+              class="mt-4 text-body-sm text-ink-secondary"
+            >
+              A lista de faixas da descrição não foi lida. As faixas foram detectadas só pelo áudio, sem nomes. Reanalisar faixas tenta ler de novo.
             </p>
 
             <div class="mt-4 grid items-start gap-2 md:grid-cols-2 desk:mt-2 desk:grid-cols-1">
@@ -2811,6 +2833,13 @@ defmodule BeatgridWeb.MixLive do
   defp progress_label(%{stage: stage, done: done, total: total})
        when is_integer(done) and is_integer(total),
        do: "#{stage_pt(stage)} #{done}/#{total}"
+
+  defp progress_label(%{stage: "analysis_kept"}),
+    do:
+      "As faixas mudaram depois do pedido, então a análise não substituiu nada. Para refazer, clique em Reanalisar faixas."
+
+  defp progress_label(%{stage: "dj_none"}),
+    do: "Nenhum DJ encontrado. A divisão atual foi mantida."
 
   defp progress_label(_), do: nil
 

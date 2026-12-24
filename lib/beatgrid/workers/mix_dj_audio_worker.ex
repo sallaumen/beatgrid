@@ -1,5 +1,5 @@
 defmodule Beatgrid.Workers.MixDjAudioWorker do
-  @moduledoc "Best-effort DJ boundaries from audio novelty peaks (button-triggered)."
+  @moduledoc "Best-effort DJ boundaries from audio novelty peaks, by button or after a full analysis."
   use Oban.Worker,
     queue: :mixes,
     max_attempts: 3,
@@ -9,7 +9,7 @@ defmodule Beatgrid.Workers.MixDjAudioWorker do
       states: [:available, :scheduled, :executing, :retryable, :suspended]
     ]
 
-  alias Beatgrid.Mixes
+  alias Beatgrid.{Error, Mixes}
   alias Beatgrid.Mixes.MixQuery
 
   @segmenter Application.compile_env(
@@ -45,6 +45,13 @@ defmodule Beatgrid.Workers.MixDjAudioWorker do
     end
   end
 
+  defp apply_parts(mix, []) do
+    Mixes.broadcast_completion(%{mix_id: mix.id, stage: "dj_none"})
+
+    {:cancel,
+     Error.new(:no_dj_found, "O áudio não mostra troca de DJ. A divisão atual foi mantida.")}
+  end
+
   defp apply_parts(mix, parts) do
     case Mixes.replace_dj_parts(mix, :audio, parts) do
       {:ok, _n} ->
@@ -54,7 +61,7 @@ defmodule Beatgrid.Workers.MixDjAudioWorker do
       {:error, :manual_present} ->
         {:cancel, :manual_present}
 
-      {:error, %Beatgrid.Error{code: :mix_not_found}} ->
+      {:error, %Error{code: :mix_not_found}} ->
         {:cancel, :mix_not_found}
 
       {:error, _reason} = error ->

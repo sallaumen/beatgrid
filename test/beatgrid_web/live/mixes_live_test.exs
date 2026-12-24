@@ -211,6 +211,8 @@ defmodule BeatgridWeb.MixesLiveTest do
 
     analyzing = insert(:mix, status: :analyzing, duration_ms: 62_000)
     downloading = insert(:mix, status: :downloading, duration_ms: nil)
+    {:ok, _} = Beatgrid.Workers.MixAnalyzeWorker.enqueue(analyzing)
+    {:ok, _} = Beatgrid.Workers.MixDownloadWorker.enqueue(downloading)
     failed = insert(:mix, status: :failed, source: "other", duration_ms: 0)
 
     for {mix, position, match} <- [
