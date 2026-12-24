@@ -176,9 +176,9 @@ defmodule BeatgridWeb.FindLive do
 
   # What the DJ is looking at or hearing: the song playing, then the page's own song.
   defp at_hand(context) do
-    playing = Playback.now_playing()
-
-    [playing && playing.track_id, context.track_id] |> Enum.uniq() |> Enum.flat_map(&present/1)
+    [Playback.now_playing().track_id, context.track_id]
+    |> Enum.uniq()
+    |> Enum.flat_map(&present/1)
   end
 
   defp present(id) do
