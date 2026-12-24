@@ -341,8 +341,7 @@ defmodule Beatgrid.YouTube do
     tracks
     |> Enum.zip(parsed)
     |> Enum.count(fn {t, p} ->
-      p.artist &&
-        match?({:ok, _}, Tracks.update(t, %{tag_artist: p.artist, tag_title: p.title}))
+      p.artist && match?({:ok, _}, Tracks.fill_credits(t.id, p))
     end)
   end
 
