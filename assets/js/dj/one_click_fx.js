@@ -2044,7 +2044,9 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         // The media clock may cross the boundary a render quantum before
         // Web Audio. Keep the sweep deliberately scheduled on that wrap.
         const landing = armed.spot.loop && armed.spot.loop === deck.loop
-        if (loopWrap && armed.sounding && (armed.startS <= ctx.currentTime || landing) && !DRY_FX.includes(kind)) {
+        // A layer rendered from the record (Foco, Oitava, Reverso) fits only the bars it was made
+        // from: on the next pass it would play them over other ones.
+        if (loopWrap && armed.sounding && (armed.startS <= ctx.currentTime || landing) && !DRY_FX.includes(kind) && !armed.source) {
           armed.wrapped = true
           continue
         }
