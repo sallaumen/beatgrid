@@ -44,6 +44,38 @@ defmodule Beatgrid.Audio.MarkerDetectorCliTest do
                Markers.auto_markers(outcome, track, [%{held | "end_ms" => 10_400}])
     end
 
+    test "a broken result cannot replace the track's existing cues" do
+      for bad <- [
+            %{},
+            %{sections: "unfinished"},
+            %{sections: [100, nil]},
+            %{sections: [], intro_ms: -1},
+            %{sections: [], repeats: [%{ms: 2200, repeat_ms: 1800}]},
+            %{sections: [], outro_ms: 5000, outro_drop_db: "unknown"}
+          ] do
+        assert {:error, _} = MarkerDetectorCli.parse(Jason.encode!(%{markers: bad}))
+      end
+    end
+
+    test "rejects unusable opening evidence and mismatched section lists" do
+      for bad <- [
+            %{sections: [], opening: %{}},
+            %{sections: [], opening: %{ms: -1, reason: "silence"}},
+            %{sections: [], opening: %{ms: 0, reason: "unknown"}},
+            %{sections: [5000], repeats: []}
+          ] do
+        assert {:error, _} = MarkerDetectorCli.parse(Jason.encode!(%{markers: bad}))
+      end
+
+      data = %{sections: [], repeats: [], opening: %{ms: 0, beat_ms: 0, reason: "original"}}
+      assert {:ok, _} = MarkerDetectorCli.parse(Jason.encode!(%{markers: data}))
+    end
+
+    test "a truncated final result cannot be rescued by an earlier result" do
+      output = ~s({"markers":{"sections":[100]}}\n{"markers":)
+      assert {:error, _} = MarkerDetectorCli.parse(output)
+    end
+
     test "errors when no markers line exists" do
       assert {:error, {:no_markers, _}} = MarkerDetectorCli.parse("garbage\n")
     end
