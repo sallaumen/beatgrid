@@ -729,6 +729,25 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
       assert reloaded |> element("#run_markers-status") |> render() =~ "Última execução"
     end
 
+    test "a run whose last job fails ends on screen without a reload", %{conn: conn} do
+      marker_job(state: "available")
+      {:ok, view, _html} = live(conn, ~p"/manutencao")
+      assert has_element?(view, "#run_markers-status", "0/1")
+      assert has_element?(view, "button[disabled]", "Mapeamento em andamento…")
+
+      assert %{cancelled: 1} = Oban.drain_queue(queue: :analysis)
+      assert has_element?(view, "#run_markers-status", "Última execução")
+      refute has_element?(view, "button", "Mapeamento em andamento…")
+    end
+
+    test "a cancelled run frees Remapear tudo", %{conn: conn} do
+      marker_job(state: "available")
+      {:ok, view, _html} = live(conn, ~p"/manutencao")
+
+      view |> element("#run_markers-status button", "Cancelar restantes") |> render_click()
+      assert has_element?(view, "button:not([disabled])", "Remapear tudo")
+    end
+
     test "a marker run remains available while a set is playing", %{conn: conn} do
       insert(:track, status: :present, cue_points: [])
       marker_job(state: "available")

@@ -5,14 +5,12 @@ defmodule Beatgrid.Markers do
   its `cue_points` — replacing any prior auto markers but PRESERVING manual ones —
   then broadcasts so the player and the track page refresh.
   """
-  import Ecto.Query, only: [from: 2]
 
   alias Beatgrid.Audio.MarkerDetector
   alias Beatgrid.Library
   alias Beatgrid.Library.{EndingVoice, MusicalOpening, RepeatedCue, Track, Tracks}
   alias Beatgrid.Lyrics
   alias Beatgrid.Playback
-  alias Beatgrid.Repo
   alias Beatgrid.Workers.MarkerAnalyzeWorker
 
   # NOT "markers": that topic already carries {:markers_changed, id} to the
@@ -106,18 +104,6 @@ defmodule Beatgrid.Markers do
   @doc "Mapped-vs-total counts over present tracks (for the Painel's progress bar)."
   @spec progress() :: %{mapped: non_neg_integer(), total: non_neg_integer()}
   defdelegate progress(), to: Tracks, as: :marker_progress
-
-  @doc "Marker-analysis jobs still in flight — the live feedback for a re-map."
-  @spec queued_count() :: non_neg_integer()
-  def queued_count do
-    Repo.aggregate(
-      from(j in Oban.Job,
-        where: j.worker == "Beatgrid.Workers.MarkerAnalyzeWorker",
-        where: j.state in ["available", "scheduled", "executing", "retryable"]
-      ),
-      :count
-    )
-  end
 
   @doc """
   Enqueues a `MarkerAnalyzeWorker` for every present track without auto markers

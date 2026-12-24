@@ -402,6 +402,36 @@ defmodule Beatgrid.Jobs do
     end
   end
 
+  @settled_topic "jobs:settled"
+
+  @doc "Hear every job that ended, whatever the outcome (contract: `Beatgrid.Events.job_settled/0`)."
+  @spec subscribe_settled() :: :ok | {:error, term()}
+  def subscribe_settled, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, @settled_topic)
+
+  @doc false
+  def attach_settled do
+    :telemetry.attach_many(
+      {__MODULE__, :settled},
+      [[:oban, :job, :stop], [:oban, :job, :exception]],
+      &__MODULE__.handle_settled/4,
+      nil
+    )
+  end
+
+  # Oban emits this after it stored the outcome, so whoever reads the job table on
+  # hearing it finds the job finished. A worker announcing from `perform` cannot
+  # promise that, and says nothing when it fails.
+  @doc false
+  def handle_settled(_event, _measurements, %{worker: worker, state: state}, _config)
+      when state in [:success, :cancelled, :discard] do
+    Phoenix.PubSub.broadcast(Beatgrid.PubSub, @settled_topic, {:job_settled, worker})
+  rescue
+    # PubSub may be down on shutdown; telemetry detaches a handler that raises.
+    ArgumentError -> :ok
+  end
+
+  def handle_settled(_event, _measurements, _metadata, _config), do: :ok
+
   @doc "Cancels the jobs of `worker` that have not started; the ones executing finish."
   @spec cancel_waiting(module()) :: non_neg_integer()
   def cancel_waiting(worker) do

@@ -35,6 +35,7 @@ defmodule Beatgrid.Application do
     )
 
     Beatgrid.Analysis.attach_job_results()
+    Beatgrid.Jobs.attach_settled()
 
     children = [
       BeatgridWeb.Telemetry,
