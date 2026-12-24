@@ -12,8 +12,8 @@ defmodule BeatgridWeb.MixReviewTest do
 
   @paid ~U[2026-11-01 10:00:00Z]
 
-  defp present_track(artist, title) do
-    insert(:track,
+  defp present_track(artist, title, attrs \\ []) do
+    defaults = [
       status: :present,
       tag_artist: artist,
       tag_title: title,
@@ -21,7 +21,9 @@ defmodule BeatgridWeb.MixReviewTest do
       bpm_detected: 96.4,
       norm_artist: Normalize.normalize(artist),
       norm_title: Normalize.normalize(title)
-    )
+    ]
+
+    insert(:track, Keyword.merge(defaults, attrs))
   end
 
   defp recording(_ctx) do
@@ -76,6 +78,20 @@ defmodule BeatgridWeb.MixReviewTest do
 
   defp row(view, seg), do: element(view, "[data-seg]:has(#segment-metadata-#{seg.id})")
   defp row_html(view, seg), do: view |> row(seg) |> render()
+
+  defp option_values(view, track) do
+    [bpm, key] =
+      for cell <- ["span:nth-child(3)", "span:nth-child(4)"] do
+        view
+        |> element("button[data-link-option][phx-value-track='#{track.id}'] > #{cell}")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.text()
+        |> String.trim()
+      end
+
+    {bpm, key}
+  end
 
   describe "one line per track, by situation" do
     setup :recording
@@ -235,6 +251,24 @@ defmodule BeatgridWeb.MixReviewTest do
       linked = Repo.get!(Segment, ctx.missing.id)
       assert linked.artist == "Luiz Wanderley" and not is_nil(linked.matched_track_id)
       assert row_html(view, ctx.missing) =~ "Na biblioteca"
+    end
+
+    test "an option shows the same BPM and key as the rest of the app", ctx do
+      song = insert(:soundcharts_song, tempo_bpm: 62.0, camelot: "8A")
+      measured = [soundcharts_song: song, bpm_detected: 124.0, camelot_detected: "5A"]
+      catalogued = present_track("Luiz Wanderley", "Taieiras", measured)
+
+      corrected =
+        present_track("Marinês", "Taieiras", measured ++ [bpm_manual: 63.0, camelot_manual: "9A"])
+
+      unmeasured = present_track("Trio Nordestino", "Taieiras", bpm_detected: nil)
+
+      {:ok, view, _html} = live(ctx.conn, ~p"/sets-online/#{ctx.mix.id}")
+      view |> element("#segment-link-open-#{ctx.missing.id}") |> render_click()
+
+      assert option_values(view, catalogued) == {"62", "8A"}
+      assert option_values(view, corrected) == {"63", "9A"}
+      assert option_values(view, unmeasured) == {"", "—"}
     end
 
     test "without a library match the row offers a search; a linked row can be unlinked", ctx do

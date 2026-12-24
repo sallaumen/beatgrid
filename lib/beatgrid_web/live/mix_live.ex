@@ -5,6 +5,7 @@ defmodule BeatgridWeb.MixLive do
   import BeatgridWeb.MixPresentation, only: [format_clock: 1]
   import BeatgridWeb.UI
 
+  alias Beatgrid.Library
   alias Beatgrid.Library.{GenreFolders, Normalize}
   alias Beatgrid.Mixes
   alias Beatgrid.Mixes.Transition
@@ -2776,10 +2777,10 @@ defmodule BeatgridWeb.MixLive do
               {track.genre_folder || "sem pasta"}
             </span>
             <span class="hidden font-mono text-body-sm tabular-nums text-ink-secondary @min-[40rem]:block">
-              {track_bpm(track)}
+              {(bpm = Library.effective(track).bpm) && round(bpm)}
             </span>
             <span class="hidden @min-[40rem]:block">
-              <.camelot_seal value={track.camelot_manual || track.camelot_detected} />
+              <.camelot_seal value={effective_camelot(track)} />
             </span>
           </button>
         </li>
@@ -2796,13 +2797,6 @@ defmodule BeatgridWeb.MixLive do
       </p>
     </div>
     """
-  end
-
-  defp track_bpm(track) do
-    case track.bpm_manual || track.bpm_detected do
-      nil -> ""
-      bpm -> round(bpm)
-    end
   end
 
   defp named?(%{artist: a, title: t}), do: present?(a) or present?(t)

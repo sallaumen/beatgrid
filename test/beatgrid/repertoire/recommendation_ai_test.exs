@@ -68,6 +68,18 @@ defmodule Beatgrid.Repertoire.RecommendationAITest do
 
       assert {:ok, [%Gap{artist: "Gilberto Gil"}]} = RecommendationAI.suggest_matches(track)
     end
+
+    test "sends the BPM and key the DJ corrected, not the catalogue's" do
+      song = insert(:soundcharts_song, tempo_bpm: 120.0, camelot: "8A")
+      track = insert(:track, soundcharts_song: song, bpm_manual: 128.0, camelot_manual: "11A")
+
+      expect(Mock, :complete, fn prompt, _schema, _opts ->
+        assert prompt =~ ~s(BPM: 128.0 · key: "11A")
+        {:ok, %{"matches" => []}}
+      end)
+
+      assert {:ok, []} = RecommendationAI.suggest_matches(track)
+    end
   end
 
   describe "suggest_description/2" do
