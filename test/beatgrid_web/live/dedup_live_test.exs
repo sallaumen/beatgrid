@@ -99,7 +99,7 @@ defmodule BeatgridWeb.DedupLiveTest do
     assert has_element?(
              view,
              "[aria-label='Filtrar por tipo'] button[aria-pressed=true]",
-             "todas"
+             "Todas"
            )
 
     assert has_element?(view, "a[href='/resgate#quarentena']", "Recuperar cópias da quarentena")
