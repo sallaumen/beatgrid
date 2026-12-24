@@ -1,7 +1,9 @@
 # MIX_ENV=test PLAYWRIGHT_MODULE=/path/to/playwright mix run --no-start test/browser/library_keys.exs
-alias Beatgrid.{BrowserFixture, Factory}
+alias Beatgrid.{BrowserFixture, Factory, Sets}
 
 BrowserFixture.run(fn url ->
+  {:ok, _} = Sets.create("Sexta")
+
   for n <- 1..60 do
     Factory.insert(:track,
       tag_title: "Xote #{String.pad_leading("#{n}", 2, "0")}",
