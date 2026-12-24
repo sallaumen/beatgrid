@@ -142,6 +142,12 @@ async function duplicates(page, engine, width) {
   assert.equal(await visibleRow('Pasta'), 0);
   await inspect(page, engine, width, 'duplicates');
 
+  const note = group.locator('td details');
+  await note.locator('summary').press('Enter');
+  assert.ok(await note.evaluate(el => el.open), 'Enter expands the full note');
+  await note.locator('summary').press('Space');
+  assert.ok(await note.evaluate(el => !el.open), 'Space closes the note without playing a copy');
+
   // The move is confirmed on the page, never by a browser dialog.
   page.on('dialog', () => assert.fail('Duplicatas must not open a native dialog'));
   const confirm = group.locator('[id^=dedup-confirm-]');
@@ -167,6 +173,7 @@ async function duplicates(page, engine, width) {
   await rendered();
   await page.keyboard.press('Enter');
   await confirm.waitFor();
+  await checkHeldKeys(group);
   await page.keyboard.press('Escape');
   await confirm.waitFor({state: 'detached'});
 
@@ -174,6 +181,29 @@ async function duplicates(page, engine, width) {
   assert.equal(await visibleRow('Pasta'), 1);
   assert.ok(await group.isVisible());
   assert.ok(await page.locator('#' + selectedId).isChecked());
+}
+
+// Intercept clicks before LiveView can act, including on a failing run.
+async function checkHeldKeys(group) {
+  const events = await group.evaluate(root => {
+    const unexpected = [];
+    const block = event => {
+      unexpected.push(event.target.getAttribute('phx-click'));
+      event.stopImmediatePropagation();
+      event.preventDefault();
+    };
+    root.addEventListener('click', block, true);
+    try {
+      for (const [target, key] of [[root, 'Enter'], [root, 'm'], [root.querySelector('[data-dedup-primary]'), 'Enter']]) {
+        const event = new KeyboardEvent('keydown', {key, repeat: true, bubbles: true, cancelable: true});
+        if (target.dispatchEvent(event)) unexpected.push('native ' + key);
+      }
+      return unexpected;
+    } finally {
+      root.removeEventListener('click', block, true);
+    }
+  });
+  assert.deepEqual(events, [], 'Holding a key cannot confirm a move or dismiss the next group');
 }
 
 async function compareGroupSizes(page, engine, width) {
