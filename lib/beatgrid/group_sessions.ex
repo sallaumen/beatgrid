@@ -83,10 +83,18 @@ defmodule Beatgrid.GroupSessions do
     |> Repo.insert()
   end
 
-  def profile(session, profile, :booth) do
-    with {:ok, saved} <- session |> Session.changeset(%{fx_profile: profile}) |> Repo.update() do
-      {:ok, saved.fx_profile}
-    end
+  # The booth keeps the struct it opened. Compare with the row, or Ecto sees no change to save.
+  def profile(%Session{id: id}, profile, :booth) do
+    Repo.transact(fn ->
+      with %Session{} = session <- SessionQuery.lock(id),
+           changeset = Session.changeset(session, %{fx_profile: profile}),
+           {:ok, saved} <- Repo.update(changeset) do
+        {:ok, saved.fx_profile}
+      else
+        nil -> failure(:missing_session)
+        error -> error
+      end
+    end)
   end
 
   def move(session, key, position, :booth) do
@@ -145,9 +153,13 @@ defmodule Beatgrid.GroupSessions do
     end)
   end
 
-  def add(session, track, place, pointer, :booth) do
+  @doc """
+  Adds a request at the end, at an ordinal or as the Próxima: right after the slot on
+  air or, when that one is not in the queue, after its nearest surviving predecessor.
+  """
+  def add(session, track, place, pointer, predecessors, :booth) do
     edit(session, fn slots ->
-      position = insert_position(slots, place, pointer)
+      position = insert_position(slots, place, [pointer | predecessors || []])
 
       if position in 1..(length(slots) + 1) do
         slot = %{
@@ -165,8 +177,22 @@ defmodule Beatgrid.GroupSessions do
   end
 
   defp insert_position(slots, :end, _), do: length(slots) + 1
-  defp insert_position(slots, :next, pointer), do: (index_for(slots, pointer) || -1) + 2
+
+  defp insert_position(slots, :next, anchors),
+    do: Enum.find_value(anchors, -1, &index_for(slots, &1)) + 2
+
   defp insert_position(_, position, _), do: position
+
+  @doc "Every saved queue plays the copy that replaced a recording, from the same slots."
+  def adopt_track(from_id, to_id) do
+    Enum.each(SessionQuery.holding(from_id), fn session ->
+      {:ok, _} =
+        edit(session, fn slots -> {:ok, Enum.map(slots, &repoint(&1, from_id, to_id)), :ok} end)
+    end)
+  end
+
+  defp repoint(%{"track_id" => from_id} = slot, from_id, to_id), do: %{slot | "track_id" => to_id}
+  defp repoint(slot, _from_id, _to_id), do: slot
 
   defp index_for(slots, key), do: Enum.find_index(slots, &(Session.key(&1) == key))
 
@@ -174,7 +200,7 @@ defmodule Beatgrid.GroupSessions do
     result =
       Repo.transact(fn ->
         with %Session{} = session <- SessionQuery.lock(id),
-             {:ok, slots, value} <- change.(session.slots),
+             {:ok, slots, value} <- session.slots |> SessionQuery.surviving() |> change.(),
              {:ok, _} <- session |> Session.changeset(%{slots: slots}) |> Repo.update() do
           {:ok, value}
         else
