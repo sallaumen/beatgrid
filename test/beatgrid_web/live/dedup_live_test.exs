@@ -59,7 +59,7 @@ defmodule BeatgridWeb.DedupLiveTest do
 
   # Moving files takes two steps on the page: ask, then confirm.
   defp resolve_confirmed(view, group_id) do
-    button = "button[phx-click=resolve][phx-value-group='#{group_id}']"
+    button = "button[data-dedup-primary][phx-value-group='#{group_id}']"
     view |> element(button) |> render_click()
     assert has_element?(view, "#dedup-confirm-#{group_id}")
     view |> element(button) |> render_click()
@@ -309,6 +309,22 @@ defmodule BeatgridWeb.DedupLiveTest do
   end
 
   @tag :tmp_dir
+  test "replaying the request to preview a move cannot confirm it", %{conn: conn, tmp_dir: root} do
+    %{group: group, keep: keep, dup: dup} = exact_pair(root)
+    {:ok, view, _} = live(conn, ~p"/dedup")
+    request = %{"group" => group.id, "track" => keep.id}
+
+    for _ <- 1..2, do: render_click(view, "resolve", request)
+    assert has_element?(view, "#dedup-confirm-#{group.id}")
+    assert Tracks.get(dup.id).status == :present
+
+    view |> element("button[phx-click=cancel_confirm]") |> render_click()
+    for _ <- 1..2, do: render_click(view, "resolve_batch", %{})
+    assert has_element?(view, "#dedup-batch-confirm")
+    assert Tracks.get(dup.id).status == :present
+  end
+
+  @tag :tmp_dir
   test "Manter selecionada + quarentenar quarantines the non-keeper and toasts", %{
     conn: conn,
     tmp_dir: root
@@ -320,7 +336,7 @@ defmodule BeatgridWeb.DedupLiveTest do
     # The first click only asks, on the page: nothing moves yet.
     view |> element("button[phx-click=resolve][phx-value-group='#{g.id}']") |> render_click()
     assert has_element?(view, "#dedup-confirm-#{g.id}", "MPB/a.mp3")
-    assert has_element?(view, "button[phx-click=resolve]", "Confirmar e mover 1")
+    assert has_element?(view, "button[phx-click=confirm_group]", "Confirmar e mover 1")
     assert Tracks.get(dup.id).status == :present
 
     view |> element("button[phx-click=cancel_confirm]") |> render_click()
@@ -673,7 +689,7 @@ defmodule BeatgridWeb.DedupLiveTest do
       assert Enum.all?(losers, &(Tracks.get(&1.id).status == :present))
 
       html =
-        view |> element("#dedup-batch-confirm button[phx-click=resolve_batch]") |> render_click()
+        view |> element("#dedup-batch-confirm button[phx-click=confirm_batch]") |> render_click()
 
       assert html =~ "2 cópias movidas para a quarentena. 2 grupos resolvidos."
       assert Enum.all?(losers, &(Tracks.get(&1.id).status == :quarantined))
