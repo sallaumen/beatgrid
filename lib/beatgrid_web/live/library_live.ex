@@ -612,6 +612,13 @@ defmodule BeatgridWeb.LibraryLive do
      |> load_tracks()}
   end
 
+  def handle_info(
+        {:batch_undone, %{batch_id: batch_id, failed: failed}},
+        %{assigns: %{move_toast: {:undoing, batch_id}}} = socket
+      )
+      when failed > 0,
+      do: {:noreply, incomplete_undo(socket)}
+
   def handle_info({:batch_undone, %{batch_id: batch_id}}, socket) do
     toast =
       case socket.assigns.move_toast do
@@ -627,13 +634,8 @@ defmodule BeatgridWeb.LibraryLive do
   def handle_info(
         {:batch_undo_failed, %{batch_id: batch_id}},
         %{assigns: %{move_toast: {:undoing, batch_id}}} = socket
-      ) do
-    {:noreply,
-     socket
-     |> assign(move_toast: nil)
-     |> put_flash(:error, "Não consegui desfazer a movimentação inteira. Confira as pastas.")
-     |> load_tracks()}
-  end
+      ),
+      do: {:noreply, incomplete_undo(socket)}
 
   def handle_info({:batch_undo_failed, _other}, socket), do: {:noreply, load_tracks(socket)}
 
@@ -2712,6 +2714,13 @@ defmodule BeatgridWeb.LibraryLive do
   # result carrying the batch_id behind a "Desfazer", then "desfazendo…".
   attr :toast, :any, required: true
 
+  defp incomplete_undo(socket) do
+    socket
+    |> assign(move_toast: nil)
+    |> put_flash(:error, "Não consegui desfazer a movimentação inteira. Confira as pastas.")
+    |> load_tracks()
+  end
+
   defp move_toast(assigns) do
     {label, undoable} =
       case assigns.toast do
@@ -2728,7 +2737,7 @@ defmodule BeatgridWeb.LibraryLive do
           {suggestion_label(n) <> " no disco." <> not_applied_label(failed), n > 0}
 
         {:moved, n, failed, _batch_id} ->
-          {move_toast_label(n) <> left_behind_label(failed), n > 0}
+          {moved_label(n, failed), n > 0}
       end
 
     assigns = assign(assigns, label: label, undoable: undoable)
@@ -2818,16 +2827,6 @@ defmodule BeatgridWeb.LibraryLive do
     </div>
     """
   end
-
-  defp move_toast_label(0), do: "Nada foi movido."
-  defp move_toast_label(1), do: "1 faixa movida."
-  defp move_toast_label(n), do: "#{n} faixas movidas."
-
-  # "Failed" covers a track already in the folder as well as a real disk error,
-  # so the label states what happened without guessing why.
-  defp left_behind_label(0), do: ""
-  defp left_behind_label(1), do: " 1 ficou onde estava."
-  defp left_behind_label(n), do: " #{n} ficaram onde estavam."
 
   # Bottom action bar while anything is selected: fix, mark, quarantine.
   attr :count, :integer, required: true
