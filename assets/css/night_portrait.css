@@ -1,0 +1,83 @@
+/* Retrato da noite: a set as one landscape. The drawing is night_portrait.js. */
+@keyframes night-write { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+#night-portrait {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  min-height: 36rem;
+  height: 100%;
+  background: var(--color-base);
+  color: var(--color-ink);
+  font: 400 12px/1.5 var(--font-sans);
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .night-back { display: inline-flex; align-items: center; gap: 4px; color: var(--color-ink-muted); font-size: 11px; }
+  .night-back:hover { color: var(--color-ink); }
+  .loud:disabled { opacity: .4; cursor: default; }
+  &:fullscreen .night-back { display: none; }
+header{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) auto;gap:24px;align-items:center;padding:14px 24px 10px}
+h1{font-size:22px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#night-stats{font-size:11px;color:var(--color-ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#night-stats button{background:none;border:0;padding:0;color:var(--color-coral-soft);cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,var(--color-coral) 50%,transparent)}
+#night-now{max-width:min(46vw,760px);text-align:center;min-height:38px}
+#night-now b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#night-now span{color:var(--color-ink-muted);font-size:11px;white-space:nowrap}
+#night-now .mono{color:var(--color-ink-secondary)}
+.controls{display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.controls label{display:flex;gap:8px;align-items:center;color:var(--color-ink-muted);font-size:11px}
+.controls input,.quiet,.loud{height:34px;border-radius:9px;border:1px solid rgba(255,255,255,.08);background:var(--color-input);padding:0 12px;white-space:nowrap}
+.controls input{width:86px;padding:0 10px;color:var(--color-ink)}
+.quiet,.loud{cursor:pointer;display:inline-flex;gap:8px;align-items:center;font-weight:500;color:var(--color-ink-secondary)}
+.quiet:hover{color:var(--color-ink)}
+.quiet{min-width:96px;justify-content:center}
+.loud{background:var(--color-primary-deep);border-color:transparent;color:#fff;font-weight:600}
+.loud:hover{background:color-mix(in srgb,var(--color-primary-deep) 88%,#fff)}
+.quiet:active,.loud:active{transform:translateY(1px)}
+svg{display:block;flex:none}
+
+.stage{position:relative;min-height:0;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#night-recs{list-style:none;padding:0;position:absolute;inset:0}
+.rec{position:absolute;background:none;border:0;padding:0;cursor:pointer;text-align:left;border-radius:5px}
+.rec:focus-visible{outline-offset:-1px;z-index:2}
+.rec i{position:absolute;top:0;left:var(--at,0);width:1px;height:calc(100% - var(--labels));background:rgba(238,240,245,.55);opacity:0;pointer-events:none}
+.rec:hover i,.rec:focus-visible i{opacity:1}
+.rec span{position:absolute;left:0;right:6px;bottom:var(--pad);height:calc(var(--labels) - var(--pad));overflow:hidden;line-height:1.35}
+.rec b,.rec small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rec b{font-size:var(--fs);font-weight:500;color:var(--color-ink-secondary)}
+.rec small{font-size:var(--fs2);color:var(--color-ink-faint)}
+.rec small em{font-style:normal;color:var(--color-ink-muted)}
+.rec:hover b,.rec:focus-visible b,.rec.on b{color:var(--color-ink)}
+.rec.on b{font-weight:600}
+.rec.gone{cursor:not-allowed}
+.rec.gone small em{color:var(--color-coral-soft)}
+.edge{position:absolute;left:24px;font-size:13px;font-weight:500;color:var(--color-ink-secondary);transform:translateY(-100%);line-height:1;padding-bottom:7px;pointer-events:none}
+.edge.end{color:var(--color-ink-muted)}
+@media (prefers-reduced-motion:no-preference){
+  /* The night is written once, left to right, like a seismograph pen. */
+  .stage.write{animation:night-write .9s cubic-bezier(.2,.7,.2,1)}
+  
+  .rec b{transition:color .11s}
+  #night-tip{transition:opacity .11s}
+}
+
+#night-tip{position:fixed;z-index:5;width:max-content;max-width:340px;background:var(--color-surface);border:1px solid rgba(255,255,255,.10);border-radius:11px;box-shadow:0 12px 32px rgba(0,0,0,.5);padding:12px 14px;pointer-events:none;opacity:0;left:0;top:0}
+#night-tip.show{opacity:1}
+#night-tip h2{font-size:13px;font-weight:600;line-height:1.35}
+#night-tip p{color:var(--color-ink-muted)}
+#night-tip .facts{display:flex;flex-wrap:wrap;gap:3px 12px;margin-top:8px;font-size:11px;color:var(--color-ink-secondary)}
+#night-tip .facts span{white-space:nowrap}
+#night-tip .facts u{text-decoration:none;color:var(--color-ink-faint);font-family:var(--font-sans)}
+#night-tip .act{margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.08);font-size:11px;color:var(--color-ink-muted)}
+#night-tip .bad{color:var(--color-coral-soft)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--c);margin-right:6px;vertical-align:-1px}
+
+footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 28px;padding:8px 24px 12px;font-size:11px;color:var(--color-ink-muted);white-space:nowrap}
+footer ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px}
+footer li{display:flex;gap:6px;align-items:center}
+footer .dot{margin:0}
+kbd{font:500 10px var(--font-mono);color:var(--color-ink-secondary);border:1px solid rgba(255,255,255,.10);border-radius:5px;padding:1px 5px}
+@media (max-width:1700px){footer .keys{display:none}}
+#night-toast{position:fixed;right:16px;top:16px;z-index:6;max-width:384px;background:var(--color-surface);border:1px solid color-mix(in srgb,var(--c,var(--color-green)) 32%,transparent);border-radius:11px;box-shadow:0 12px 32px rgba(0,0,0,.5);padding:11px 14px;color:var(--color-ink-secondary);visibility:hidden}
+#night-toast.show{visibility:visible}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+}

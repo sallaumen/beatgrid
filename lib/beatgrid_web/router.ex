@@ -32,6 +32,7 @@ defmodule BeatgridWeb.Router do
       live "/painel", DashboardLive, :index
       live "/set", RecSetLive, :index
       live "/set/:id", RecSetLive, :show
+      live "/set/:id/retrato", NightPortraitLive, :show
       live "/grupos", SetGroupLive, :index
       live "/grupos/:id", SetGroupLive, :show
       live "/discotecagem", DiscotecagemLive, :index
@@ -46,6 +47,7 @@ defmodule BeatgridWeb.Router do
 
     get "/audio/:id/original", AudioController, :original
     get "/audio/:id/candidate", AudioController, :candidate
+    get "/audio/:id/waveform", AudioController, :waveform
     get "/audio/:id", AudioController, :show
     get "/sets-online/:id/audio", AudioController, :mix
   end

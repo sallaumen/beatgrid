@@ -1987,6 +1987,15 @@ defmodule BeatgridWeb.RecSetLive do
                   details={@set_details}
                   busy?={MapSet.member?(@planning_sets, @set.id)}
                 />
+                <.link
+                  :if={@entries != []}
+                  id="set-portrait"
+                  navigate={~p"/set/#{@set.id}/retrato"}
+                  title="Ver a noite inteira desenhada e salvar o pôster com as músicas"
+                  class="group-action text-primary-soft"
+                >
+                  <.icon name="hero-photo" class="size-4" />Retrato
+                </.link>
               </div>
 
               <.toast :if={@toast} toast={@toast} />
