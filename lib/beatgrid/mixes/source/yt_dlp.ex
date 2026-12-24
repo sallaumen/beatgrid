@@ -14,7 +14,6 @@ defmodule Beatgrid.Mixes.Source.YtDlp do
 
   @sep "\t"
   @default_timeout_ms 900_000
-  @error_excerpt 1_000
 
   @impl true
   def fetch(url, dest_dir) do
@@ -41,7 +40,7 @@ defmodule Beatgrid.Mixes.Source.YtDlp do
         parse_meta(out, dest_dir)
 
       {:ok, {out, code}} ->
-        {:error, YtDlpError.from_exit(code, String.slice(out, 0, @error_excerpt))}
+        {:error, YtDlpError.from_exit(code, out)}
 
       {:error, {:exit, reason}} ->
         {:error, {:yt_dlp_exception, inspect(reason)}}

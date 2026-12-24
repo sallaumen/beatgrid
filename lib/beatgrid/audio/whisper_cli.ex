@@ -22,7 +22,7 @@ defmodule Beatgrid.Audio.WhisperCli do
   @behaviour Beatgrid.Audio.LyricTranscriber
 
   alias Beatgrid.Audio.PythonEnv
-  alias Beatgrid.{Cli, Error}
+  alias Beatgrid.{Cli, Error, Workspace}
 
   require Logger
 
@@ -414,39 +414,16 @@ defmodule Beatgrid.Audio.WhisperCli do
   defp in_workspace(nil, _fun), do: workspace_error()
 
   defp in_workspace(root, fun) do
-    dir =
-      Path.join(
-        root,
-        "beatgrid-lyrics-" <> Base.url_encode64(:crypto.strong_rand_bytes(16), padding: false)
-      )
+    name = "beatgrid-lyrics-" <> Base.url_encode64(:crypto.strong_rand_bytes(16), padding: false)
 
-    case File.mkdir(dir) do
-      :ok ->
-        # A worker killed during inference cannot run its own after clause.
-        caller = self()
-        cleaner = spawn(fn -> cleanup_on_exit(caller, dir) end)
+    result =
+      Workspace.within(Path.join(root, name), fn dir ->
+        with :ok <- File.chmod(dir, 0o700), do: fun.(dir)
+      end)
 
-        try do
-          case File.chmod(dir, 0o700) do
-            :ok -> fun.(dir)
-            {:error, _} -> workspace_error()
-          end
-        after
-          File.rm_rf(dir)
-          send(cleaner, :closed)
-        end
-
-      {:error, _} ->
-        workspace_error()
-    end
-  end
-
-  defp cleanup_on_exit(caller, dir) do
-    ref = Process.monitor(caller)
-
-    receive do
-      {:DOWN, ^ref, :process, ^caller, _} -> File.rm_rf(dir)
-      :closed -> :ok
+    case result do
+      {:error, reason} when is_atom(reason) -> workspace_error()
+      result -> result
     end
   end
 

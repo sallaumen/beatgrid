@@ -154,7 +154,7 @@ defmodule BeatgridWeb.MixesLiveTest do
         position: 0,
         start_ms: 1_188_000,
         title: "Taieiras",
-        artist: "Brazilian beats",
+        artist: "Brazilian & Zé",
         name_source: :fingerprint
       )
 
@@ -180,7 +180,7 @@ defmodule BeatgridWeb.MixesLiveTest do
 
     assert has_element?(
              view,
-             ~s|#{row} a[href*="search_query=Brazilian"][target=_blank]|,
+             ~s|#{row} a[href$="search_query=Brazilian+%26+Z%C3%A9+Taieiras"][target=_blank]|,
              "YouTube"
            )
 

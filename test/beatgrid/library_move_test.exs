@@ -238,6 +238,65 @@ defmodule Beatgrid.LibraryMoveTest do
     end
   end
 
+  describe "a genre written after the gain" do
+    setup do
+      stub(Beatgrid.Audio.GainApplierMock, :apply, fn path, _gain ->
+        File.write(path, "gained " <> File.read!(path))
+      end)
+
+      stub(Beatgrid.Audio.LoudnessMock, :measure, fn path ->
+        case File.read!(path) do
+          "gained" <> _rest -> {:ok, %{lufs: -14.0, true_peak: -2.0, lra: 4.0}}
+          _original -> {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}}
+        end
+      end)
+
+      :ok
+    end
+
+    @tag :tmp_dir
+    test "stays in the file when the gain is undone", %{tmp_dir: root} do
+      track = movable_track!(root)
+      batch = Uniq.UUID.uuid7()
+
+      assert {:ok, gained} = Beatgrid.Loudness.apply_gain(track, batch_id: batch)
+      assert {:ok, moved, _move} = Library.move_to_folder(gained, "forro")
+      assert File.read!(Path.join(root, moved.rel_path)) == "gained audio|Forró"
+
+      assert {:ok, %{undone: 1, failed: 0}} = Operations.undo_batch(batch)
+      assert Tracks.get(track.id).tag_genre == "Forró"
+      assert File.read!(Path.join(root, moved.rel_path)) == "audio|Forró"
+      assert File.ls!(Path.join(root, "Forró")) == ["x.mp3"]
+    end
+
+    @tag :tmp_dir
+    test "does not come back when its filing was undone before the gain", %{tmp_dir: root} do
+      track = movable_track!(root)
+      assert {:ok, moved, filing} = Library.move_to_folder(track, "forro")
+      batch = Uniq.UUID.uuid7()
+      assert {:ok, _gained} = Beatgrid.Loudness.apply_gain(moved, batch_id: batch)
+      assert {:ok, %{undone: 2, failed: 0}} = Operations.undo_batch(filing)
+
+      assert {:ok, %{undone: 1, failed: 0}} = Operations.undo_batch(batch)
+      assert Tracks.get(track.id).tag_genre == "custom"
+      assert File.read!(Path.join(root, track.rel_path)) == "audio|custom"
+    end
+
+    @tag :tmp_dir
+    test "a writer failure leaves the levelled file and its gain alone", %{tmp_dir: root} do
+      track = movable_track!(root)
+      batch = Uniq.UUID.uuid7()
+      assert {:ok, gained} = Beatgrid.Loudness.apply_gain(track, batch_id: batch)
+      assert {:ok, moved, _move} = Library.move_to_folder(gained, "forro")
+      stub(Beatgrid.Tagging.Mock, :write_genre, fn _path, _genre -> {:error, :boom} end)
+
+      assert {:ok, %{undone: 0, failed: 1}} = Operations.undo_batch(batch)
+      assert File.read!(Path.join(root, moved.rel_path)) == "gained audio|Forró"
+      assert Tracks.get(track.id).gain_applied_db == 6.0
+      assert File.ls!(Path.join(root, "Forró")) == ["x.mp3"]
+    end
+  end
+
   defp movable_track!(root) do
     insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB")
     insert(:genre_folder, key: "forro", display_name: "Forró", dir_name: "Forró")
@@ -254,5 +313,39 @@ defmodule Beatgrid.LibraryMoveTest do
       filename: "x.mp3",
       tag_genre: "custom"
     )
+  end
+
+  describe "quarantine" do
+    setup %{tmp_dir: root} do
+      insert(:genre_folder, key: "forro", display_name: "Forró", dir_name: "Forró")
+      File.mkdir_p!(Path.join(root, "Forró"))
+      File.write!(Path.join(root, "Forró/x.mp3"), "bytes")
+
+      %{
+        track: insert(:track, rel_path: "Forró/x.mp3", filename: "x.mp3", genre_folder: "forro")
+      }
+    end
+
+    @tag :tmp_dir
+    test "by hand remembers the folder, so Resgate sends the track back", ctx do
+      assert {:ok, moved} = Library.quarantine_by_hand(ctx.track, Ecto.UUID.generate())
+      assert moved.rel_path == "_Quarantine/x.mp3"
+
+      assert {:ok, back} = Beatgrid.Rescue.restore_from_quarantine(Tracks.get(ctx.track.id))
+      assert {back.rel_path, back.status, back.genre_folder} == {"Forró/x.mp3", :present, "forro"}
+      assert File.read!(Path.join(ctx.tmp_dir, "Forró/x.mp3")) == "bytes"
+    end
+
+    @tag :tmp_dir
+    test "holds a track until Resgate: no move or rename takes it out half restored", ctx do
+      {:ok, _} = Library.quarantine_by_hand(ctx.track, Ecto.UUID.generate())
+      held = Tracks.get(ctx.track.id)
+
+      assert {:error, :quarantined} = Library.move_to_folder(held, "forro")
+      assert {:error, :quarantined} = Library.rename(held, "y.mp3")
+      assert {:error, :quarantined} = Library.rename_reviewed(held, "y.mp3")
+      assert {:error, :quarantined} = Library.relocate(held, "Forró/x.mp3", "forro")
+      assert Tracks.get(held.id).rel_path == "_Quarantine/x.mp3"
+    end
   end
 end

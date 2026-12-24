@@ -764,6 +764,7 @@ defmodule BeatgridWeb.JobsLive do
     "youtube" => "YouTube",
     "mixes" => "Sets gravados",
     "scan" => "Disco",
+    "imports" => "Importação local",
     "soundcharts" => "Catálogo",
     "ai" => "IA",
     "default" => "Arquivos e backup"

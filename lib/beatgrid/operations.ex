@@ -48,6 +48,10 @@ defmodule Beatgrid.Operations do
 
   defdelegate current_gains(track_ids), to: OperationQuery
 
+  @doc "Whether the app wrote or put back the track's genre tag after this operation."
+  @spec tagged_since?(Operation.t()) :: boolean()
+  defdelegate tagged_since?(operation), to: OperationQuery
+
   @doc "Latest quarantine moves that still have an applied operation to undo."
   @spec current_quarantines([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => Operation.t()}
   defdelegate current_quarantines(track_ids), to: OperationQuery
@@ -285,6 +289,7 @@ defmodule Beatgrid.Operations do
   defp undo_one(%Operation{kind: :tag, from: from} = op) do
     case Tracks.get(op.track_id) do
       nil -> mark_failed(op, :track_not_found)
+      %{tag_genre: genre} when genre != op.to -> mark_failed(op, :tag_changed)
       track -> do_undo(op, track, &Tagging.restore_genre(&1, from))
     end
   end
@@ -411,10 +416,11 @@ defmodule Beatgrid.Operations do
   defp update_undone(op),
     do: op |> Operation.changeset(%{status: :undone, error: nil}) |> Repo.update()
 
-  # A failed restoration hasn't reverted the operation. Keep it applied so its
-  # exact version remains eligible when the original becomes available again.
+  # A failed restoration hasn't reverted the operation. Keep it applied so the DJ
+  # can try again when the file is back. Only what no longer exists is final.
   defp mark_failed(%Operation{kind: kind} = op, error)
-       when kind in [:gain, :quarantine, :adopt] do
+       when kind in [:gain, :quarantine, :adopt] or
+              error not in [:track_not_found, :suggestion_not_found] do
     {:ok, _} = op |> Operation.changeset(%{error: inspect(error)}) |> Repo.update()
     :failed
   end

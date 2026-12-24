@@ -3,7 +3,7 @@ defmodule Beatgrid.Library.Tracks do
   Context for tracks — the physical audio files in the library. Reads are
   delegated to `Beatgrid.Library.TrackQuery`; mutations live here.
   """
-  import Ecto.Query, only: [select: 3, where: 3]
+  import Ecto.Query, only: [from: 2, select: 3, update: 3, where: 3]
 
   alias Beatgrid.Error
   alias Beatgrid.Gold
@@ -267,6 +267,52 @@ defmodule Beatgrid.Library.Tracks do
 
         {:ok, count}
     end
+  end
+
+  @doc "Adds one tag to a track of any status, keeping what other screens tagged meanwhile."
+  @spec add_tag(Ecto.UUID.t(), String.t()) :: :ok
+  def add_tag(id, tag) when is_binary(tag) do
+    Track
+    |> where([t], t.id == ^id and fragment("NOT (? = ANY(COALESCE(?, '{}')))", ^tag, t.tags))
+    |> update([t],
+      set: [
+        tags: fragment("array_append(COALESCE(?, '{}'), ?)", t.tags, ^tag),
+        updated_at: ^DateTime.utc_now(:second)
+      ]
+    )
+    |> Repo.update_all([])
+
+    :ok
+  end
+
+  @doc "Removes one tag from a track, keeping the others as they are now."
+  @spec remove_tag(Ecto.UUID.t(), String.t()) :: :ok
+  def remove_tag(id, tag) when is_binary(tag) do
+    Track
+    |> where([t], t.id == ^id)
+    |> Repo.update_all(pull: [tags: tag], set: [updated_at: DateTime.utc_now(:second)])
+
+    :ok
+  end
+
+  @doc """
+  Fills the credits an AI read from a raw title. They were asked for minutes ago, so the
+  row is read again: a field the DJ typed, or an artist found meanwhile, stays.
+  """
+  @spec fill_credits(Ecto.UUID.t(), %{artist: String.t(), title: String.t()}) ::
+          {:ok, Track.t()} | {:error, :already_credited | Ecto.Changeset.t()}
+  def fill_credits(id, %{artist: artist, title: title}) do
+    Repo.transact(fn ->
+      case Repo.one(from t in Track, where: t.id == ^id, lock: "FOR UPDATE") do
+        %{tag_artist: nil} = track ->
+          typed = track.manual_fields || []
+          credits = %{"artist" => {:tag_artist, artist}, "title" => {:tag_title, title}}
+          update(track, credits |> Map.drop(typed) |> Map.values() |> Map.new())
+
+        _credited ->
+          {:error, :already_credited}
+      end
+    end)
   end
 
   defp rating_scope(id, origin) do
