@@ -34,17 +34,24 @@ defmodule Beatgrid.Audio.LibrosaCli do
     error -> {:error, {:analyze_exception, Exception.message(error)}}
   end
 
+  # Unknown is null: no pulse was found, or nothing sounds.
+  defguardp tempo?(bpm) when is_number(bpm) or is_nil(bpm)
+
+  defguardp key?(key, mode)
+            when (is_integer(key) and is_integer(mode)) or (is_nil(key) and is_nil(mode))
+
   @doc "Parses the analyzer script's JSON line into the typed result."
   @spec parse(String.t()) :: {:ok, Beatgrid.Audio.Analyzer.result()} | {:error, term()}
   def parse(output) do
     case Jason.decode(output) do
       {:ok, %{"bpm" => bpm, "key" => key, "mode" => mode} = result}
-      when is_number(bpm) and is_integer(key) and is_integer(mode) ->
+      when tempo?(bpm) and key?(key, mode) ->
         # A line from a script older than the beats has none.
         beats = Map.get(result, "beats", [])
 
         if is_list(beats) and Enum.all?(beats, &(is_number(&1) and &1 >= 0)),
-          do: {:ok, %{bpm: bpm / 1, key: key, mode: mode, beats: Enum.map(beats, &round/1)}},
+          do:
+            {:ok, %{bpm: bpm && bpm / 1, key: key, mode: mode, beats: Enum.map(beats, &round/1)}},
           else: {:error, {:unexpected_output, result}}
 
       {:ok, other} ->

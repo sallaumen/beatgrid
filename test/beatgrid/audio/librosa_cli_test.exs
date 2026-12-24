@@ -19,6 +19,13 @@ defmodule Beatgrid.Audio.LibrosaCliTest do
       assert {:ok, %{bpm: 120.0}} = LibrosaCli.parse(~s({"bpm":120,"key":0,"mode":1}))
     end
 
+    test "no beat and no sound read as unknown, never as 0 BPM in C minor" do
+      assert {:ok, %{bpm: nil, key: nil, mode: nil, beats: []}} =
+               LibrosaCli.parse(~s({"bpm":null,"key":null,"mode":null,"beats":[]}))
+
+      assert {:error, _} = LibrosaCli.parse(~s({"bpm":0.0,"key":9,"mode":null,"beats":[]}))
+    end
+
     test "errors on non-JSON or unexpected shapes" do
       assert {:error, _} = LibrosaCli.parse("boom")
       assert {:error, _} = LibrosaCli.parse(~s({"bpm":120}))
@@ -38,12 +45,7 @@ defmodule Beatgrid.Audio.LibrosaCliTest do
   # `:librosa`-tagged: runs the real python+librosa script; excluded by default.
   @tag :librosa
   test "analyzes a real mp3 via the librosa script" do
-    # the fixture is a ~1s clip — too short for a real tempo (bpm 0.0) — so this
-    # asserts the real pipeline runs and returns the right shape, not exact values.
-    assert {:ok, %{bpm: bpm, key: key, mode: mode, beats: beats}} = LibrosaCli.analyze(@fixture)
-    assert is_float(bpm) and bpm >= 0
-    assert is_list(beats)
-    assert key in 0..11
-    assert mode in 0..1
+    # the fixture is ~1s of silence: the real pipeline runs and finds nothing to report.
+    assert {:ok, %{bpm: nil, key: nil, mode: nil, beats: []}} = LibrosaCli.analyze(@fixture)
   end
 end
