@@ -511,6 +511,30 @@ defmodule Beatgrid.Library do
     end)
   end
 
+  @doc """
+  What a proposal's card tells the DJ after a rename or move that can still work once
+  something changes, or nil when trying again cannot help.
+  """
+  @spec retry_hint(term()) :: String.t() | nil
+  def retry_hint({:error, %Beatgrid.Error{code: :filename_too_long}}),
+    do: "O nome não cabe nesta pasta. Edite a sugestão com um nome mais curto."
+
+  def retry_hint({:error, :invalid_filename}),
+    do: "O nome do arquivo não pode ter barra. Edite a sugestão."
+
+  def retry_hint({:error, :source_missing}),
+    do: "O arquivo não está na pasta onde deveria. Confira em Resgate e aplique de novo."
+
+  def retry_hint({:error, :quarantined}),
+    do: "A faixa está na quarentena. Restaure em Resgate e aplique de novo."
+
+  def retry_hint({:error, reason}) when is_atom(reason) do
+    if :file.format_error(reason) != ~c"unknown POSIX error",
+      do: "O disco recusou a mudança (#{reason}). Aplique de novo."
+  end
+
+  def retry_hint(_permanent), do: nil
+
   defp reviewed_path(track, {artist, title, version}) do
     available_credit_path(
       artist,

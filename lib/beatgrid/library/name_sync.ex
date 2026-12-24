@@ -263,14 +263,13 @@ defmodule Beatgrid.Library.NameSync do
     )
   end
 
-  defp mark_failed(suggestion, {:error, %Beatgrid.Error{code: :filename_too_long}}) do
-    update_status(suggestion, :pending,
-      error: "O nome não cabe nesta pasta. Edite a sugestão com um nome mais curto."
-    )
+  # `:failed` leaves the review for good, so only what can never be applied goes there.
+  defp mark_failed(suggestion, error) do
+    case Library.retry_hint(error) do
+      nil -> update_status(suggestion, :failed, error: inspect(error))
+      hint -> update_status(suggestion, :pending, error: hint)
+    end
   end
-
-  defp mark_failed(suggestion, error),
-    do: update_status(suggestion, :failed, error: inspect(error))
 
   defp update_status(suggestion, status, extra \\ []) do
     suggestion

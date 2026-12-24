@@ -98,7 +98,11 @@ defmodule Beatgrid.Organization do
           {:ok, MoveSuggestion.t()} | {:error, Ecto.Changeset.t()}
   def edit_to(suggestion, to_genre_folder) do
     suggestion
-    |> MoveSuggestion.changeset(%{to_genre_folder: to_genre_folder, status: :approved})
+    |> MoveSuggestion.changeset(%{
+      to_genre_folder: to_genre_folder,
+      status: :approved,
+      error: nil
+    })
     |> Repo.update()
   end
 
@@ -145,12 +149,17 @@ defmodule Beatgrid.Organization do
   defp mark_applied(suggestion, from) do
     update_status(suggestion, :applied,
       from_rel_path: from,
+      error: nil,
       applied_at: DateTime.truncate(DateTime.utc_now(), :second)
     )
   end
 
+  # `:failed` leaves the review for good, so only what can never be applied goes there.
   defp mark_failed(suggestion, error) do
-    update_status(suggestion, :failed, error: inspect(error))
+    case Library.retry_hint(error) do
+      nil -> update_status(suggestion, :failed, error: inspect(error))
+      hint -> update_status(suggestion, :pending, error: hint)
+    end
   end
 
   defp update_status(suggestion, status, extra \\ []) do
