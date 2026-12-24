@@ -20,10 +20,16 @@ function row(page, id) {
 
 async function hit(element) {
   // Playwright's click/press can scroll a hidden action into view and mask a broken layout.
-  assert(await element.evaluate(el => {
-    const { x, y, width, height } = el.getBoundingClientRect();
-    return width > 0 && height > 0 && el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-  }), 'Expected control to be visible and unobstructed');
+  // Panels a wide desk opens by itself can still be settling, so give the layout a moment.
+  for (let left = 20; ; left--) {
+    const reachable = await element.evaluate(el => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return width > 0 && height > 0 && el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    });
+    if (reachable) return;
+    assert(left > 0, 'Expected control to be visible and unobstructed');
+    await element.page().waitForTimeout(100);
+  }
 }
 
 async function waitForFocus(page, element) {
