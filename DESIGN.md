@@ -449,6 +449,7 @@ flips to near-black or white. Tint is the resting state; solid is the act.
 - **Placement:** the group is fixed top-right (`right-4 top-4`, 320px → 384px at
   `sm`) and stacks its toasts in a column with an 8px gap. Positioning lives on
   the *group*, never on the individual toast, or two flashes land on each other.
+  In the booth the group goes to the bottom right: the top is the transport.
 - **Style:** `surface` bg, `lg` radius, `elevated` shadow (it floats), and a
   hairline border in the semantic accent — green/30 for `:info`, coral/35 for
   `:error`. Icon in the accent, title in `ink`, message in `ink-secondary`, both
@@ -506,6 +507,29 @@ The most physical surface in the app keeps these materials inside the console:
   #e6e9f2, #ff8c42, #e84dc4, #ff6b9d, #48dbfb, #feca57.
 - **Vinyl:** radial groove rings (#0c0c0f / #3a3a44) with a primary label dot;
   spins via `animate-spin` gated by `body[data-playing]` — motion means audio.
+
+### The record's wave
+The recording's own loudness, 600 levels read from the file
+(`GET /audio/:id/waveform`) and drawn by `assets/js/track_wave.js`: 2px bars on a
+3px pitch, scaled to the record's own peak. The booth draws its decoded peaks the
+same way. It is a picture of the file, so it is never a placeholder or an ornament:
+a file that cannot be read leaves the lane plain.
+- **Lit is heard, dim is not.** Behind the needle, or on the audible side of a
+  passage, the bars are at full strength; ahead, or skipped, a veil of the lane's
+  background dims them.
+- **Ink needle, amber passage.** The needle is `ink`; the moment the next record
+  comes in is `amber`. Markers keep their type color on top.
+- **Color says which surface.** The deck's accent where a deck plays, `primary` in
+  the player, `ink-secondary` or `ink-faint` where the wave is only reference.
+- **One time scale when waves are compared.** Copies of a duplicate and the two
+  sides of a passage share it, and what lies outside a record stays blank.
+- The bars cover about 0.3s each on a four-minute record. They place a section,
+  never a beat; beat work stays with the booth's scrolling wave.
+
+### Keys on the controls
+`?` in the booth draws each key on the control it moves, in `ink` with `base`
+lettering, the only inverted caps in the app, plus one bar with the whole list.
+A new booth shortcut enters both through `assets/js/dj/booth_keys.js`.
 
 ### Covers
 Album art at `sm` (7px) radius (≤60px) or `2xl` (14px) above; fallback is a
