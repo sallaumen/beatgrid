@@ -90,6 +90,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
        # Efêmero e por-set: zera ao trocar de set. Marca a Fila e a Biblioteca.
        played: MapSet.new(),
        reserve: [],
+       reserve_timer: nil,
        preflight: nil,
        rail_tab: nil,
        crate: BoothLibrary.search(%BoothLibrary{}, %{}),
@@ -769,6 +770,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       when event in [:group_changed, :group_sessions_changed] and not is_nil(picker),
       do: {:noreply, browse_groups(socket)}
 
+  def handle_info(:plan_reserve, socket), do: {:noreply, start_plan(socket)}
   def handle_info(_msg, socket), do: {:noreply, socket}
 
   @impl true
@@ -1468,18 +1470,21 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # The passages the booth can play on its own if this process, the server or the
   # database goes away: about twenty minutes of forró. See assets/js/dj/reserve.js.
   @reserve 6
+  @reserve_after_ms 500
 
-  # The next record is urgent and this plan is not: it must not keep the DJ's next command waiting.
+  # The next record is urgent and this plan is not: it waits for the queue to settle and is
+  # made outside this process, so it never keeps the DJ's next command waiting.
   defp plan_reserve(socket) do
+    if timer = socket.assigns.reserve_timer, do: Process.cancel_timer(timer)
+    assign(socket, reserve_timer: Process.send_after(self(), :plan_reserve, @reserve_after_ms))
+  end
+
+  defp start_plan(socket) do
     assigns =
-      Map.take(socket.assigns, [
-        :place,
-        :entries,
-        :active_deck,
-        :deck_a,
-        :deck_b,
-        :reserve
-      ])
+      Map.take(
+        socket.assigns,
+        ~w(place entries active_deck deck_a deck_b reserve)a
+      )
 
     start_async(socket, :reserve, fn ->
       hints = reserve(assigns)
