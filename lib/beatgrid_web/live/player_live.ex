@@ -185,10 +185,15 @@ defmodule BeatgridWeb.PlayerLive do
     end
   end
 
-  # Push the now-playing track's cue points to the hook, which draws the seek-lane ticks.
+  # Push the now-playing track's cue points and waveform to the hook, which draws the seek lane.
   defp push_markers(socket) do
     track = socket.assigns.now_playing
-    push_event(socket, "player_markers", %{track_id: track.id, markers: track.cue_points || []})
+
+    push_event(socket, "player_markers", %{
+      track_id: track.id,
+      markers: track.cue_points || [],
+      wave: ~p"/audio/#{track.id}/waveform?v=#{DateTime.to_unix(track.updated_at)}"
+    })
   end
 
   # Re-read the track fresh (so a concurrent track-page edit isn't clobbered), apply the
@@ -341,7 +346,9 @@ defmodule BeatgridWeb.PlayerLive do
             <span id="player-toggle-icon" class="hero-play-solid size-4" aria-hidden="true" />
           </button>
           <span id="player-elapsed" class="text-ink-faint w-9 text-right font-mono text-[11px]">0:00</span>
-          <div class="relative min-w-0 flex-1">
+          <div id="player-lane" class="player-lane relative min-w-0 flex-1">
+            <canvas id="player-wave" class="text-primary" aria-hidden="true"></canvas>
+            <span class="player-lane-ahead" aria-hidden="true"></span>
             <div id="player-marker-lane" class="pointer-events-none absolute inset-x-0 -top-2 h-2.5">
             </div>
             <input

@@ -269,7 +269,8 @@ defmodule BeatgridWeb.PlayerLiveTest do
     render_hook(view, "track_ended", %{"track_id" => b.id, "set_id" => set.id, "play_token" => 3})
     assert_push_event(view, "play_track", %{id: id, set_id: set_id, after_token: 3})
     assert {id, set_id} == {c.id, set.id}
-    assert_push_event(view, "player_markers", %{track_id: ^id})
+    assert_push_event(view, "player_markers", %{track_id: ^id, wave: wave})
+    assert wave =~ "/audio/#{id}/waveform?v="
 
     render_hook(view, "track_ended", %{"track_id" => c.id, "set_id" => set.id, "play_token" => 4})
     assert_push_event(view, "player_set_finished", %{after_token: 4})

@@ -43,6 +43,10 @@ defmodule Beatgrid.BrowserFixture do
       )
 
       {:ok, _} = Application.ensure_all_started(:beatgrid)
+      # The player and the track page draw the fixture's own audio.
+      {:ok, _} = Application.ensure_all_started(:mox)
+      Mox.set_mox_global()
+      Mox.stub_with(Beatgrid.Audio.WaveformMock, Beatgrid.Audio.FfmpegWaveform)
 
       try do
         with_sandbox(scenario)
