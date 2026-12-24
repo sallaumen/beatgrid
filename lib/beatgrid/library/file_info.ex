@@ -225,7 +225,8 @@ defmodule Beatgrid.Library.FileInfo do
         |> Stream.reject(&hidden?/1)
         |> Stream.flat_map(&classify(Path.join(dir, &1)))
 
-      {:error, reason} -> [listing_error(dir, reason)]
+      {:error, reason} ->
+        [listing_error(dir, reason)]
     end
   end
 
