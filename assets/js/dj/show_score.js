@@ -1,3 +1,4 @@
+import {DRY_FX} from "./fx_traits.js"
 import {isSectionCue} from "./section_cue.js"
 
 // Read a bounded sample of both channels around each cue, even for long records.
@@ -76,6 +77,9 @@ function overlapsRepeat(event, move) {
   return move && event.atMs < (move.protectUntilMs ?? move.landMs) && move.fromMs < event.endMs
 }
 
+// A sounding Repete or Tremolo owns the dry: writing it would play the record over its own loop.
+const dryTaken = deck => DRY_FX.some(kind => deck.fx?.state(kind) === "on")
+
 export function createShow(ctx, transport, audioFor, onSettled) {
   let armed = false, timer, track = null, plan = null, run = null
   const history = new Map(), skipped = new Set()
@@ -92,7 +96,7 @@ export function createShow(ctx, transport, audioFor, onSettled) {
     if (now >= end && pos >= event.endMs && followsRecord) {
       status = "played"
     } else if (interrupt) {
-      release(now)
+      if (event.kind === "bass_lift" || !dryTaken(deck)) release(now)
       if (run.heard) status = "interrupted"
       else skipped.add(event.id)
     } else return
@@ -134,7 +138,7 @@ export function createShow(ctx, transport, audioFor, onSettled) {
       if (!ready || rate !== run.rate || Math.abs(pos - expected) > 150 || run.event.endMs > until) cancel()
       else finish()
     }
-    if (run || !ready || !neutral || !(rate > 0) || history.size === 3) return
+    if (run || !ready || !neutral || dryTaken(deck) || !(rate > 0) || history.size === 3) return
     const event = plan.find(e => !history.has(e.id) && !skipped.has(e.id) &&
       e.endMs <= until && e.atMs >= pos && (e.atMs - pos) / rate <= 400)
     if (!event || overlapsRepeat(event, deck.fx?.repeatReservation())) return
