@@ -28,6 +28,7 @@ import subprocess
 import numpy as np
 import librosa
 
+from beat_tracking import tempo_and_beats
 from musical_opening import recorded_opening
 from musical_ending import recorded_mix_out
 
@@ -65,21 +66,18 @@ def decode(path):
 
 def beat_grid(y):
     """(bpm, beat times in seconds, beat frames). Empty when unbeatable."""
-    try:
-        tempo, beats = librosa.beat.beat_track(y=y, sr=SR, hop_length=HOP)
-    except Exception:
-        return None, np.array([]), np.array([], dtype=int)
-    bpm = round(float(np.atleast_1d(tempo)[0]), 2) or None
-    order = np.sort(beats)
-    times = librosa.frames_to_time(order, sr=SR, hop_length=HOP)
-    return bpm, times, order
+    tempo, times = tempo_and_beats(y, SR)
+    # Timbre features use a coarser grid. Keep the actual times for all cues.
+    frames = np.rint(times * SR / HOP).astype(int)
+    return round(float(tempo), 2) or None, times, frames
 
 
 def snap_ms(ms, beat_times):
-    """Snap a millisecond position to the nearest beat (no-op without beats)."""
+    """Snap within one RMS window, never past a pickup into a later section."""
     if ms is None or beat_times.size == 0:
         return ms
-    return int(round(float(beat_times[np.argmin(np.abs(beat_times - ms / 1000.0))]) * 1000))
+    nearest = int(round(beat_times[np.argmin(np.abs(beat_times - ms / 1000.0))] * 1000))
+    return nearest if abs(nearest - ms) <= 150 else ms
 
 
 def first_sustained(mask, hold):
