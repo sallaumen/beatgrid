@@ -2502,7 +2502,14 @@ defmodule BeatgridWeb.LibraryLive do
   defp folder_cell(assigns) do
     ~H"""
     <div class="relative hidden min-w-0 lg:block">
+      <.folder_offer
+        :if={@suggestion && is_nil(@track.genre_folder)}
+        suggestion={@suggestion}
+        track={@track}
+        open?={@open?}
+      />
       <button
+        :if={is_nil(@suggestion) || @track.genre_folder}
         type="button"
         id={"library-folder-trigger-#{@track.id}"}
         phx-click="folder_menu_toggle"
@@ -2523,7 +2530,7 @@ defmodule BeatgridWeb.LibraryLive do
         />
       </button>
       <.suggestion_offer
-        :if={@suggestion}
+        :if={@suggestion && @track.genre_folder}
         suggestion={@suggestion}
         label="→"
         title={@track.tag_title || @track.filename}
@@ -2577,6 +2584,65 @@ defmodule BeatgridWeb.LibraryLive do
           </button>
         </div>
       <% end %>
+    </div>
+    """
+  end
+
+  # A track with no folder yet shows the suggested one in its place, on the same two
+  # lines as the title, so the row keeps its height. The badge opens the other folders.
+  attr :suggestion, :map, required: true
+  attr :track, :map, required: true
+  attr :open?, :boolean, required: true
+
+  defp folder_offer(assigns) do
+    assigns = assign(assigns, :title, assigns.track.tag_title || assigns.track.filename)
+
+    ~H"""
+    <div
+      role="group"
+      aria-label={"Pasta sugerida para #{@title}"}
+      data-suggestion={@suggestion.id}
+      class="min-w-0"
+    >
+      <button
+        type="button"
+        id={"library-folder-trigger-#{@track.id}"}
+        phx-click="folder_menu_toggle"
+        phx-value-id={@track.id}
+        aria-expanded={to_string(@open?)}
+        aria-controls={@open? && "library-folder-actions-#{@track.id}"}
+        aria-label={"Escolher outra pasta para #{@title} (sugerida: #{folder_label(@suggestion.to_genre_folder)})"}
+        title="Pasta sugerida. Clique para escolher outra."
+        class="flex max-w-full rounded-sm border border-dashed border-white/25 text-left hover:border-white/50"
+      >
+        <.folder_badge folder={@suggestion.to_genre_folder} />
+      </button>
+      <span class="mt-0.5 flex items-center gap-2 text-caption">
+        <span
+          :if={is_number(@suggestion.confidence)}
+          class="font-mono tabular-nums text-ink-muted"
+          title="Confiança da sugestão"
+        >
+          {round(@suggestion.confidence * 100)}%
+        </span>
+        <button
+          type="button"
+          phx-click="accept_suggestion"
+          phx-value-id={@suggestion.id}
+          phx-disable-with="…"
+          class="booth-feedback rounded-xs font-semibold text-primary hover:underline"
+        >
+          Aceitar
+        </button>
+        <button
+          type="button"
+          phx-click="reject_suggestion"
+          phx-value-id={@suggestion.id}
+          class="booth-feedback rounded-xs font-semibold text-ink-secondary hover:underline"
+        >
+          Recusar
+        </button>
+      </span>
     </div>
     """
   end

@@ -158,6 +158,12 @@ try {
   assert.equal(closing.deck, "b")
   await page.waitForFunction(() => document.getElementById("trip-title").textContent === "Fecho" &&
     document.querySelector("#dj-strip-b input").valueAsNumber > 0)
+  // Modo Viagem draws the record that took over, with the needle on it.
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector("#trip-wave canvas")
+    const drawn = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data.some(Boolean)
+    return drawn && !document.querySelector("[data-trip-head]").hidden
+  })
   await page.keyboard.press("Escape")
   await page.locator("#dj-trip").waitFor({state: "hidden"})
   assert.ok(await paints("b") > 0, "Mesa resumes with the new deck already playing")

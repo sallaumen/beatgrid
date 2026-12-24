@@ -1,18 +1,18 @@
 // The full-record envelope uses the same decoded peaks as the moving beat window.
 // Draw the loudest sample in each pixel bucket, including short attacks and the tail.
-function drawEnvelope(canvas, peaks, accent) {
+export function drawEnvelope(canvas, peaks, accent, step = 1) {
   const g = canvas.getContext("2d")
   const {width, height} = canvas
   g.clearRect(0, 0, width, height)
   if (!peaks?.length || !width || !height) return
   g.fillStyle = accent
-  for (let x = 0; x < width; x++) {
+  for (let x = 0; x < width; x += step) {
     const from = Math.floor(x * peaks.length / width)
-    const end = Math.max(from + 1, Math.floor((x + 1) * peaks.length / width))
+    const end = Math.max(from + 1, Math.floor((x + step) * peaks.length / width))
     let peak = 0
     for (let i = from; i < end; i++) peak = Math.max(peak, peaks[i])
     const amplitude = Math.max(1, peak * height)
-    g.fillRect(x, (height - amplitude) / 2, 1, amplitude)
+    g.fillRect(x, (height - amplitude) / 2, Math.ceil(step * .6), amplitude)
   }
 }
 
