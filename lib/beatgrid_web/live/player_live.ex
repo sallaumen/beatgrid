@@ -132,12 +132,10 @@ defmodule BeatgridWeb.PlayerLive do
   # Ignore everything else on the topic (our own {:now_playing, _} echoes, other tracks).
   def handle_info(_msg, socket), do: {:noreply, socket}
 
-  # The tab lost its audio. Another tab or the booth may have taken over already.
+  # Another tab or the booth may have taken over already. The quiet claim is not released here:
+  # if only the connection fell, the record goes on and the claim waits for it.
   @impl true
-  def terminate(_reason, _socket) do
-    Playback.release_now_playing()
-    Playback.deactivate_quiet_mode()
-  end
+  def terminate(_reason, _socket), do: Playback.release_now_playing()
 
   # End of a track. If a set is playing, advance to the next ordered track — the
   # pointer is `(set_id, current track)` and `next_present_after` reads the live order, so a
