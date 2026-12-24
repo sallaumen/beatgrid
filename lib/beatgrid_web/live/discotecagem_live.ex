@@ -617,7 +617,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # deck derrubado acabou de silenciar, então o preload o reencontra livre.
   def handle_event("transition_cancelled", %{"track_id" => id, "deck" => deck}, socket)
       when deck in ["a", "b"] do
-    {:noreply, follow_started_deck(socket, deck, id)}
+    {socket, hint} = adopt_started_deck(socket, deck, id, back_from: socket.assigns.pointer_id)
+    {:noreply, push_hint(socket, hint)}
   end
 
   # O cliente armou a dica num deck concreto — cabeçalho do deck + card Próxima.
@@ -1233,9 +1234,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
     push_hint(socket, hint)
   end
 
-  defp adopt_started_deck(socket, deck, id, previous \\ nil) do
+  defp adopt_started_deck(socket, deck, id, link \\ nil) do
     Playback.activate_quiet_mode()
-    previous = previous || socket.assigns.pointer_id
+    link = link || [from: socket.assigns.pointer_id]
 
     resuming? =
       not socket.assigns.playing? and socket.assigns.active_deck == deck and
@@ -1254,7 +1255,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         {predecessors, hint} =
           if resuming?,
             do: {socket.assigns.predecessors, seatless_hint(socket, socket.assigns.predecessors)},
-            else: resume_unseated(assign(socket, pointer_id: id), previous)
+            else: resume_unseated(assign(socket, pointer_id: id), link)
 
         {assign(socket, pointer_id: id, predecessors: predecessors), hint}
 
@@ -1269,7 +1270,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp restore_playing_session(socket, deck, id, params) do
     {socket, planned} = recall_armed(socket, id, params["armed"])
-    {socket, hint} = adopt_started_deck(socket, deck, id, planned)
+    {socket, hint} = adopt_started_deck(socket, deck, id, back_from: planned)
 
     socket
     |> restore_loaded_decks(params["decks"])
@@ -1560,12 +1561,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # The queue goes on from where the record stood only when this start is part of the
   # set: it follows its predecessor, or takes the floor back from its successor. A
   # record removed earlier and loaded by hand stays outside the set.
-  defp resume_unseated(socket, previous) do
+  defp resume_unseated(socket, [{direction, neighbour}]) do
     with predecessors when is_list(predecessors) <-
            socket.assigns.unseated[socket.assigns.pointer_id],
          hint = seatless_hint(socket, predecessors),
-         true <- previous != nil,
-         true <- previous in [List.first(predecessors), hint && playback_id(hint.track)] do
+         expected =
+           if(direction == :from,
+             do: List.first(predecessors),
+             else: hint && playback_id(hint.track)
+           ),
+         true <- neighbour != nil and neighbour == expected do
       {predecessors, hint}
     else
       _outside_the_set -> {nil, nil}
