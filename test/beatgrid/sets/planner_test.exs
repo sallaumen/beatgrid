@@ -141,7 +141,7 @@ defmodule Beatgrid.Sets.PlannerTest do
       for title <- ["Xote", "Xote (Ao Vivo)"],
           do: track(tag_artist: "Gonzaga", norm_artist: "gonzaga", tag_title: title)
 
-    {:ok, 2} = Sets.append_many(set, both)
+    {:ok, [_, _]} = Sets.append_many(set, both)
     {:ok, _} = Sets.remix(set)
     assert length(Sets.tracks(set)) == 2
   end

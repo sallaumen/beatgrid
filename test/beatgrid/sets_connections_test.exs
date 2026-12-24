@@ -589,7 +589,7 @@ defmodule Beatgrid.SetsConnectionsTest do
           duration_ms: 200_000
         )
 
-      {:ok, 1} = Sets.append_many(ctx.set, [same])
+      {:ok, [_]} = Sets.append_many(ctx.set, [same])
       {:ok, _} = Sets.connect_all(ctx.set)
       assert List.last(types(ctx.set)) == "crossfade"
       :ok = Sets.remove(ctx.set, ctx.fast)
