@@ -113,6 +113,19 @@ defmodule Beatgrid.LibraryTest do
 
       assert %{bpm: 128.0, camelot: "11A", energy: 0.7} = Library.effective(t)
     end
+
+    test "is the only place in Elixir that spells out the precedence" do
+      chain = ~r/(bpm|camelot)_manual \|\||\|\| [\w.@]*(bpm|camelot)_detected/
+
+      offenders =
+        for path <- Path.wildcard("lib/**/*.{ex,heex}"),
+            path != "lib/beatgrid/library.ex",
+            {line, number} <- path |> File.read!() |> String.split("\n") |> Enum.with_index(1),
+            Regex.match?(chain, line),
+            do: "#{path}:#{number}"
+
+      assert offenders == []
+    end
   end
 
   describe "gold + toggle_gold/1" do

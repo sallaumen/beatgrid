@@ -1016,6 +1016,7 @@ defmodule Beatgrid.Library.TrackQuery do
     |> where(^text_match(term))
     |> order_by([t], asc: t.tag_title, asc: t.tag_artist, asc: t.id)
     |> limit(^limit)
+    |> preload(:soundcharts_song)
     |> Repo.all()
   end
 
