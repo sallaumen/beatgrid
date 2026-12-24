@@ -13,11 +13,11 @@
 
 ## Preparar o baile
 
-1. No Estúdio de sets, escolha a duração ou a quantidade de faixas e o desenho do arco. Para dar uma referência de abertura, marque uma faixa da biblioteca com a tag `Abertura` ou `Aquecimento`. Uma marcação de `Pico da Pista` ou `Encerramento` reduz a preferência por ela no primeiro lugar.
+1. Em **Montagem de sets**, escolha a duração ou a quantidade de faixas e o desenho do arco. Para dar uma referência de abertura, marque uma faixa da biblioteca com a tag `Abertura` ou `Aquecimento`. Uma marcação de `Pico da Pista` ou `Encerramento` reduz a preferência por ela no primeiro lugar.
 2. Habilite a combinação de tons quando quiser dar mais peso à roda Camelot. Tons relativos e vizinhos ajudam a mudar de cor ao longo do bloco. O andamento, o papel no arco e as suas avaliações também participam da escolha.
 3. Use `tema:saudade`, por exemplo, para marcar um assunto em duas faixas. Uma conexão por tema ajuda a escolher o repertório. Um verso igual em duas letras locais também favorece o par. Um corte na palavra exige uma posição de áudio em cada gravação.
 4. Confira os pares no editor. Ouça no fone a saída de A e a entrada de B. Um eco escolhido à mão, um final protegido e uma entrada marcada pelo DJ têm prioridade nas decisões correspondentes.
-5. Escolha **Abrir na discotecagem** para tocar pelos dois decks. **Ouvir faixas inteiras** usa o player sequencial. Na cabine, selecione **Tocar set do início** e confira o estado do AUTO.
+5. Escolha **Abrir na cabine** para tocar pelos dois decks. **Ouvir faixas inteiras** usa o player sequencial. Na cabine, selecione **Tocar set do início** e confira o estado do AUTO.
 
 ## Montar uma jornada de três músicas
 
@@ -33,7 +33,7 @@ Abra **Conferir início do refrão**, escolha o CUE e use **Ouvir 4 s antes**. A
 
 ## Preparar uma troca na palavra
 
-Na ficha da faixa, em **Transcrever**, o Mac decodifica o áudio e roda o Whisper localmente. Abra **Revisar trechos**, clique no horário para ouvir e confirme a frase que começa naquele ponto. O trabalho aguarda durante a reprodução da pista. A prévia acompanha o histórico do trabalho de análise. Os marcadores confirmados ficam na faixa.
+Na ficha da faixa, em **Transcrever**, o Mac decodifica o áudio e roda o Whisper localmente. Abra **Revisar trechos**, clique no horário para ouvir e confirme a frase que começa naquele ponto. A transcrição continua durante a reprodução, uma faixa por vez. A prévia acompanha o histórico do trabalho de análise. Os marcadores confirmados ficam na faixa.
 
 Para um encaixe mais fino, toque a gravação, marque o ataque da sílaba e escolha **Voz** nos marcadores. Um horário de linha indicado pelo reconhecedor pode cair antes ou depois da sílaba. Guarde as palavras como você as ouviu. O mecanismo compara caixa, acentos, espaços e pontuação.
 
