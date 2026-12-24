@@ -36,6 +36,7 @@ import {applyFilter, applyTone, createEq, neutralMix, setMixParam, syncedRate} f
 import {recallSplice} from "./record_source.js"
 import {startDecodedEntry} from "./decoded_entry.js"
 import {createPassage} from "./passage.js"
+import {BREATHER_TAIL_S, autoTransition, endingRestHeardMs, fitScale, introWindowS, openingRestMs, passageExit, remainingRestMs, silentLeadMs} from "./passage_timing.js"
 import {createProgramMeter, observeRoomPassage} from "./passage_meter.js"
 import {scheduleBlend} from "./blend_curve.js"
 import {createRehearsal, CUT_OVERLAP_S, rehearsalOverlap, scheduleRehearsalBass} from "./rehearsal.js"
@@ -78,9 +79,6 @@ const RAMP = Object.freeze({
   jogSeekStepS: 0.036, // faster search with the paused platter's outer edge
   scratchDepthS: 0.16,
   scratchGain: 1.5, // up to +3.5 dB for a manual scratch when the recording has headroom
-  // An early-fired breather rides the echo over the CURRENT phrase this long
-  // before dissolving into the gap (mirrors the server's 4s fire lead).
-  breatherMaxTailS: 4,
   breatherEchoMix: 0.30,
   breatherEchoFeedback: 0.42,
   echoReleaseMs: 8,
@@ -1403,8 +1401,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (!hint.transition || deck.waitForTrackEnd) return
     if (!hintFireable(hint)) return // waits; the ended fallback still covers it
 
-    const paddedEnd = paddedBreatherEnd(hint.transition, deck)
-    const fromMs = firePoint(hint.transition, deck, paddedEnd)
+    const {ms: fromMs, padded} = exitOf(hint.transition, deck)
     // A natural cut needs a verified long suffix; ordinary endings still belong to EOF.
     if (hint.transition.finish_at_end && fromMs >= deck.duration * 1000) return
     const pos = deck.positionMs()
@@ -1414,7 +1411,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     // Inside the window only: toggling AUTO on far past the mark must not slam
     // an instant transition — the ended fallback covers the overshoot.
-    if (deck.loop.on || (paddedEnd == null && !hint.transition.finish_at_end && pos > fromMs + RAMP.autoFireSlackMs)) return
+    if (deck.loop.on || (!padded && !hint.transition.finish_at_end && pos > fromMs + RAMP.autoFireSlackMs)) return
     if (pos < fromMs) {
       // Media progress events are coarse. Wake at the marked beat, then check
       // the playing head again because buffering can stop the record mid-phrase.
@@ -1429,109 +1426,38 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
 
     boundaryOnce(deck.trackId, () => fireTransition(
-      deck, decks[hint.deck], hint.transition, "auto", "window", hint.set_id, paddedEnd != null
+      deck, decks[hint.deck], hint.transition, "auto", "window", hint.set_id, padded
     ))
   }
 
-  // Count only decoded silence at a server-approved automatic opening. This
-  // only sets the launch time. Missing evidence abstains.
-  function openingRestMs(transition) {
-    if (!transition?.pair_rest || transition.to_ms !== 0 || !hintFireable(state.hint)) return null
-    const to = decks[state.hint.deck]
-    if (to._cued || to.audible() || to.loop.on || !(to.playbackRate > 0)) return null
-    const audio = getRecordedEnding(to.trackId)
-    if (!audio || !(Math.abs(audio.durationS - to.duration) <= 0.1)) return null
-    return Math.floor(audio.firstSoundS * 1000 / to.playbackRate)
-  }
-
-  // Only at physical EOF: keep the cut's original launch time and leave
-  // 80 ms of preroll at room speed. Never seek through noise or a pickup,
-  // even when the waveform treats it as silence. Bound work at the handoff.
-  function directCutCueMs(to, transition) {
-    if (transition?.type !== "cut" || !transition.finish_at_end || transition.breather ||
-        openingRestMs(transition) == null) return 0
-    const audio = getRecordedEnding(to.trackId)
-    const pcm = getDeckAudio(to.trackId)
-    const skipMs = Math.floor(audio.firstSoundS * 1000 - 80 * to.playbackRate)
-    if (!pcm || skipMs <= 0 || skipMs > 1000) return 0
-    const frames = Math.ceil(skipMs * pcm.sampleRate / 1000)
-    for (let channel = 0; channel < pcm.numberOfChannels; channel++) {
-      const samples = pcm.getChannelData(channel)
-      for (let i = 0; i < frames; i++) {
-        if (samples[i] !== 0) return 0
-      }
+  // What the timing rules may know of a deck right now.
+  function timingOf(deck) {
+    return {
+      durationS: deck.duration,
+      positionMs: deck.positionMs(),
+      rate: deck.playbackRate,
+      looping: deck.loop.on,
+      ending: getRecordedEnding(deck.trackId),
+      program: programDeck() === deck.id,
+      ringing: deck.echoSend.gain.value >= 0.0001 || deck.echoTailUntil > ctx.currentTime,
+      effects: ONE_CLICK_FX.some(kind => deck.fx.state(kind) === "on"),
+      dry: dryForBlend(deck),
+      waiting: state.hint?.deck === deck.id && hintFireable(state.hint) && !deck._cued && !deck.audible(),
     }
-    return skipMs
   }
 
-  // The server checks the marked voice and manual cues. Only substitute a
-  // blend for a natural cut when the live decks still match that evidence.
+  const receiving = () => state.hint && timingOf(decks[state.hint.deck])
+
+  // The armed hint as AUTO would play it from this deck now.
   function autoHint(deck) {
     const hint = state.hint
-    if (!hint?.transition?.blend_tail || deck.id !== state.activeDeck || !blendTail(hint.transition, deck)) return hint
-    const transition = {...hint.transition, type: "crossfade", finish_at_end: false, from_ms: deck.duration * 1000 - 5000}
-    return {...hint, transition}
+    if (!hint?.transition?.blend_tail || deck.id !== state.activeDeck) return hint
+    const transition = autoTransition(hint.transition, timingOf(deck), receiving(), state.postponeMs)
+    return transition === hint.transition ? hint : {...hint, transition}
   }
 
-  function blendTail(transition, deck) {
-    if (!transition.finish_at_end || transition.type !== "cut" ||
-        transition.breather || !(transition.ending_gap_ms > 0) || state.postponeMs) return false
-    if (!(Math.abs(transition.from_ms - deck.duration * 1000) <= 100)) return false
-    const opening = openingRestMs(transition)
-    if (opening == null || opening > 800 || deck.playbackRate !== 1 || deck.loop.on) return false
-    const audio = getRecordedEnding(deck.trackId), to = decks[state.hint.deck]
-    return audio?.fades && Math.abs(audio.durationS - deck.duration) <= .1 &&
-      audio.durationS - audio.lastSoundS < .5 && deck.positionMs() <= deck.duration * 1000 - 4500 &&
-      programDeck() === deck.id && to.playbackRate === 1 && to.duration >= 10 &&
-      dryForBlend(deck) && dryForBlend(to) && !ONE_CLICK_FX.some(kind => deck.fx.state(kind) === "on")
-  }
-
-  function naturalFirePoint(transition, deck) {
-    const end = deck.duration > 0 ? deck.duration * 1000 : Infinity
-    const audio = getRecordedEnding(deck.trackId)
-    if (!audio || Math.abs(audio.durationS - deck.duration) > 0.1 || programDeck() !== deck.id) return end
-    if (transition.type !== "cut" || transition.breather || !(transition.ending_gap_ms > 0)) return end
-    const rate = deck.playbackRate
-    // Keep short recorded breaths intact. A long suffix contributes the requested rest at room speed.
-    const opening = openingRestMs(transition)
-    const minPadding = opening == null ? 2 : 1.25
-    if ((audio.durationS - audio.lastSoundS) / rate < minPadding) return end
-    if (deck.echoSend.gain.value >= 0.0001 || deck.echoTailUntil > ctx.currentTime ||
-        ONE_CLICK_FX.some(kind => deck.fx.state(kind) === "on")) return end
-    const rest = Math.max(0, transition.ending_gap_ms - (opening ?? 0))
-    return Math.min(end, audio.lastSoundS * 1000 + rest * rate + state.postponeMs)
-  }
-
-  // A long, measured suffix is already quiet. Wait for the last sounding
-  // stereo bucket, then count the full dance-floor pause exactly once.
-  function paddedBreatherEnd(transition, deck) {
-    if (!transition.breather || transition.finish_at_end || programDeck() !== deck.id) return null
-    const audio = getRecordedEnding(deck.trackId)
-    if (!audio || !(Math.abs(audio.durationS - deck.duration) <= 0.1)) return null
-    if (!(deck.playbackRate > 0) || (audio.durationS - audio.lastSoundS) / deck.playbackRate < RAMP.breatherMaxTailS) return null
-    if (deck.echoSend.gain.value >= 0.0001 || deck.echoTailUntil > ctx.currentTime ||
-        ONE_CLICK_FX.some(kind => deck.fx.state(kind) === "on")) return null
-    return audio.lastSoundS * 1000
-  }
-
-  function firePoint(transition, deck, paddedEnd = paddedBreatherEnd(transition, deck)) {
-    if (paddedEnd != null) return paddedEnd + state.postponeMs
-    const duration = deck.duration
-    if (transition.finish_at_end) return naturalFirePoint(transition, deck)
-    const mark = transition.breather && Number.isFinite(duration) && duration > 0
-      ? (duration - RAMP.breatherMaxTailS) * 1000
-      : transition.from_ms
-    return clampFromMs(mark, deck) + state.postponeMs
-  }
-
-  // The server already clamped against its known duration; re-clamp against the
-  // REAL media duration (never-again #4 applies twice).
-  function clampFromMs(fromMs, deck) {
-    const durMs = (deck.duration || 0) * 1000
-    if (!durMs) return fromMs ?? Infinity
-    const fallback = durMs - 8000
-    return Math.max(Math.min(fromMs ?? fallback, durMs - 1500), durMs / 2, 0)
-  }
+  const exitOf = (transition, deck) => passageExit(transition, timingOf(deck), receiving(), state.postponeMs)
+  const firePoint = (transition, deck) => exitOf(transition, deck).ms
 
   // ── transitions ──────────────────────────────────────────────────────────────
 
@@ -1703,7 +1629,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         land(span, effectStart)
       }
       const autoHint = mode === "auto" ? state.hint : null
-      state.fireScale = fitScale(from, autoHint, entryMs, autoHint && run === crossfade ? to : null)
+      state.fireScale = fittingScale(from, autoHint, entryMs, autoHint && run === crossfade ? to : null)
       if (state.fireScale < 0.95) emit("transitionSqueezed", {type, factor: state.fireScale})
       const overlap = run(from, to, {token, type, wasPlaying, drop, queueDrop, pulse, suggested, releasedDry})
       state.fireScale = 1
@@ -1759,37 +1685,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     emit("transitionStarted", {...event, toTrackId: to.trackId, toTitle: to.title})
   }
 
-  // How much of the knob's length actually FITS this pair. Two caps, Mixxx
-  // style (duration comes from the pair, the knob is only the ceiling):
-  // - the outgoing track's remaining runway (the blend completes before it dies)
-  // - on AUTO, the incoming track's first section change: the blend should be
-  //   over before its vocals/drop enter, not burying them under the old track.
-  // Coarse on purpose (REF_LEN_S approximates every type's longest ramp).
-  function fitScale(from, hint, toMs, blendReceiver) {
-    // An automatic crossfade runs on the AudioContext clock. Convert each
-    // record's own window before applying room-time margins and the knob.
-    const outRate = blendReceiver ? from.playbackRate : 1
-    const inRate = blendReceiver ? blendReceiver.playbackRate : 1
-    const caps = []
-    const durS = from.duration
-    if (durS && from.trackId != null) {
-      caps.push(Math.max((durS - from.positionMs() / 1000) / outRate - 0.3, 0.4))
-    }
-    const introS = introWindowS(hint, toMs)
-    if (introS != null) caps.push(Math.max(introS / inRate, 2))
-    if (caps.length === 0) return 1
-    return Math.min(1, Math.min(...caps) / (REF_LEN_S * state.transitionScale))
-  }
-
-  // Seconds from the actual entry to the next marked chorus or evidenced recurrence.
-  function introWindowS(hint, toMs) {
-    if (!hint || !hint.track || !Array.isArray(hint.track.markers)) return null
-    const startMs = toMs ?? 0
-    const next = hint.track.markers
-      .filter((m) => isSectionCue(m, hint.track.duration_ms) && m.ms > startMs + 1000)
-      .map((m) => m.ms)
-      .sort((a, b) => a - b)[0]
-    return next == null ? null : (next - startMs) / 1000
+  function fittingScale(from, hint, toMs, blendReceiver) {
+    return fitScale({
+      runwayS: from.duration && from.trackId != null ? from.duration - from.positionMs() / 1000 : null,
+      introS: introWindowS(hint?.track, toMs),
+      lengthS: REF_LEN_S * state.transitionScale,
+      ...(blendReceiver ? {outRate: from.playbackRate, inRate: blendReceiver.playbackRate} : {}),
+    })
   }
 
   function settleTransitionParams(deck) {
@@ -2213,36 +2115,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     state.stopScratchDrop = stop
   }
 
-  // Read at most the requested half-second of room silence. The louder channel
-  // owns the last sounding sample; a quiet left channel cannot hide a right-side note.
-  function remainingEndingGap(from, requestedMs) {
-    const pcm = getDeckAudio(from.trackId)
-    if (!pcm || Math.abs(pcm.duration - from.duration) > 0.1) return requestedMs
-    const rate = pcm.sampleRate * from.playbackRate
-    const count = Math.min(pcm.length, Math.floor(requestedMs * rate / 1000))
-    let quiet = count
-    for (let ch = 0; ch < pcm.numberOfChannels; ch++) {
-      const samples = pcm.getChannelData(ch)
-      for (let i = 0; i < quiet; i++) {
-        if (Math.abs(samples[samples.length - 1 - i]) > 0.001) {
-          quiet = i
-          break
-        }
-      }
-    }
-    return Math.max(0, requestedMs - Math.floor(quiet * 1000 / rate))
-  }
-
-  // Short padding lies inside the four-second tail already playing. Wait for
-  // actual EOF, then count only decoded silence the room could have heard.
+  // A trio's rest starts inside the padding the room already heard, on an AUTO cut only.
   function trioRestCredit(from, event, armedAt) {
     if (event.mode !== "auto" || event.origin !== "window" || event.type !== "cut" ||
-        !from.ended() || !(from.playbackRate > 0) || from.trackId !== event.fromTrackId ||
-        ONE_CLICK_FX.some(kind => from.fx.state(kind) === "on")) return 0
-    const audio = getRecordedEnding(from.trackId)
-    if (!audio || Math.abs(audio.durationS - from.duration) > 0.1) return 0
-    const quietMs = (audio.durationS - audio.lastSoundS) * 1000 / from.playbackRate
-    return Math.max(0, Math.floor(Math.min(quietMs, performance.now() - armedAt)))
+        !from.ended() || from.trackId !== event.fromTrackId) return 0
+    return endingRestHeardMs(timingOf(from), performance.now() - armedAt)
   }
 
   // Respiro do salão: a música que sai toca até o FIM DE VERDADE — o eco
@@ -2278,7 +2155,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const gap = {
       naturalEnding: Boolean(naturalGap),
       fromTrackId: event.fromTrackId,
-      durationMs: naturalGap ? remainingEndingGap(from, transition.ending_gap_ms) : Math.max(transition.gap_ms ?? 3000, 0),
+      durationMs: naturalGap ? remainingRestMs(getDeckAudio(from.trackId), timingOf(from), transition.ending_gap_ms) : Math.max(transition.gap_ms ?? 3000, 0),
       deadline: null,
       timer: null,
       openingCredit: 0,
@@ -2301,7 +2178,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const credit = !naturalGap && !paddedEnd && !ringing ? trioRestCredit(from, event, armedAt) : 0
         const wait = Math.max(0, gap.durationMs - credit) + (release && gap.durationMs > 0 ? RAMP.echoReleaseMs : 0)
         if (naturalGap && !ringing) {
-          gap.openingCredit = Math.min(gap.durationMs, openingRestMs(transition) ?? 0)
+          gap.openingCredit = Math.min(gap.durationMs, openingRestMs(transition, receiving()) ?? 0)
         }
         gap.deadline = performance.now() + wait - gap.openingCredit
         gap.timer = setTimeout(gap.start, wait - gap.openingCredit)
@@ -2311,7 +2188,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         // A replacement, a hand cue or a rate change may withdraw the
         // original credit. Recheck before launch, except for an explicit T.
         if (!retry && gap.openingCredit > 0) {
-          const credit = Math.min(gap.openingCredit, openingRestMs(state.hint?.transition) ?? 0)
+          const credit = Math.min(gap.openingCredit, openingRestMs(state.hint?.transition, receiving()) ?? 0)
           gap.deadline += gap.openingCredit - credit
           gap.openingCredit = credit
           const left = gap.deadline - performance.now()
@@ -2329,7 +2206,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         gap.attemptedLoad = to.loadToken
         const planned = hintPosition(state.hint)
         const direct = naturalGap && gap.openingCredit > 0 && !retry && event.toTrackId === to.trackId
-        const entryMs = direct ? directCutCueMs(to, state.hint.transition) || planned : planned
+        const entryMs = direct ? silentLeadMs(state.hint.transition, receiving(), getDeckAudio(to.trackId)) || planned : planned
         state.pendingEntry = to.id
         receiveEntry(from, to, entryMs, cue => {
           state.breatherGap = null
@@ -2348,7 +2225,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (paddedEnd) from.pause()
     if (paddedEnd || from.ended()) {
       gap.beginGap()
-    } else if (event.mode === "manual" && from.duration - from.positionMs() / 1000 > RAMP.breatherMaxTailS + 1) {
+    } else if (event.mode === "manual" && from.duration - from.positionMs() / 1000 > BREATHER_TAIL_S + 1) {
       // An explicit early fire shortens the current phrase. AUTO always waits
       // for the playing source to end, even if its tempo changes.
       gap.timer = setTimeout(() => {
@@ -2357,7 +2234,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           from.pause()
           gap.beginGap()
         }, 350)
-      }, RAMP.breatherMaxTailS * 1000)
+      }, BREATHER_TAIL_S * 1000)
     }
   }
 
