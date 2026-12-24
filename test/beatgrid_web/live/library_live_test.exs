@@ -19,6 +19,51 @@ defmodule BeatgridWeb.LibraryLiveTest do
     :ok
   end
 
+  test "the row carries its recording's wave, which only the sound renews", %{conn: conn} do
+    track =
+      insert(:track,
+        tag_title: "Baião",
+        duration_ms: 150_000,
+        genre_folder: "forro_roots",
+        loudness_lufs: -14.0,
+        cue_points: [%{"ms" => 12_000, "type" => "intro", "label" => nil}]
+      )
+
+    {:ok, view, _html} = live(conn, ~p"/")
+    wave = "#library-wave-#{track.id}"
+
+    levels = fn ->
+      view
+      |> element(wave)
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.attribute("data-levels")
+    end
+
+    drawn = levels.()
+
+    assert has_element?(view, ~s(#{wave}[data-ms="150000"][data-marks*="12000"]))
+    # Half of the ruler's five minutes, in the folder's color.
+    assert has_element?(view, ~s(.lib-sound[style*="--at:0.5"][style*="#ff8d97"] #{wave}))
+
+    render_hook(view, "rate_key", %{"id" => track.id, "n" => "8"})
+    assert levels.() == drawn
+
+    {:ok, _} = track |> Ecto.Changeset.change(loudness_lufs: -11.0) |> Beatgrid.Repo.update()
+    {:ok, view, _html} = live(conn, ~p"/")
+    refute has_element?(view, ~s(#{wave}[data-levels="#{hd(drawn)}"]))
+  end
+
+  test "sorts by duration from the ruler", %{conn: conn} do
+    insert(:track, tag_title: "Longa", tag_artist: "A", duration_ms: 250_000)
+    insert(:track, tag_title: "Curta", tag_artist: "B", duration_ms: 120_000)
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    html = view |> element("button[phx-value-by=duration]") |> render_click()
+    assert_patch(view)
+    assert before?(html, "Curta", "Longa")
+  end
+
   test "mixing view keeps musical data and similar tracks within reach after hiding filters", %{
     conn: conn
   } do

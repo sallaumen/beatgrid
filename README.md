@@ -73,7 +73,7 @@ Na Discotecagem, abra o nome ao lado de **FX Auto** para [comparar perfis de DJ]
 
 | Área do menu | Página | O que você faz ali |
 | --- | --- | --- |
-| Coleção | Biblioteca | Buscar e ouvir faixas, filtrar por BPM ou tom e organizar várias de uma vez. Abra uma faixa para editar seus dados, notas, marcadores e Selo Ouro. |
+| Coleção | Biblioteca | Buscar e ouvir faixas, ver a onda de cada gravação na mesma régua de tempo e clicar nela para ouvir dali, filtrar por BPM ou tom e organizar várias de uma vez. Abra uma faixa para editar seus dados, notas, marcadores e Selo Ouro. |
 | Coleção | Importações | Em **YouTube e Spotify**, cole uma música ou playlist, ouça as versões e confirme as faixas para baixar. O lote mostra a espera e a importação. Em **Pasta ou arquivo**, revisar os arquivos locais e confirmar a cópia. |
 | Coleção | Repertório | Ver a distribuição da coleção e buscar sugestões por pasta. Uma sugestão escolhida abre a conferência em Importações. |
 | Curadoria | Revisão de sugestões | Aprovar, corrigir ou rejeitar propostas de nome e classificação. Consultar e desfazer lotes aplicados. |

@@ -22,6 +22,15 @@ try {
   // J starts at the top of an untouched list and follows a scroll.
   await page.keyboard.press('j');
   assert.equal((await cursor()).index, 0);
+  // The keys open the wave of their row; a mouse never moves the rows under it.
+  const waveHeight = n => page.locator('[data-row]').nth(n).locator('.lib-wave').evaluate(el => el.clientHeight);
+  await page.waitForFunction(() => document.querySelector('[data-row] .lib-wave').clientHeight > 70);
+  await page.locator('[data-row]').nth(2).locator('.lib-wave').click();
+  assert.equal((await cursor()).index, 2);
+  await page.waitForFunction(() => document.querySelector('[data-row] .lib-wave').clientHeight === 30);
+  assert.equal(await waveHeight(2), 30);
+  await page.keyboard.press('k');
+  await page.keyboard.press('k');
   const scrollTo = top => page.locator('#library-rows').evaluate((pane, y) => { pane.scrollTop = y; }, top);
   await scrollTo(1200);
   await page.keyboard.press('j');
