@@ -16,6 +16,7 @@ defmodule BeatgridWeb.LibraryLive do
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Rescue
   alias Beatgrid.Review
+  alias Beatgrid.Sets
   alias Beatgrid.Soundcharts.Camelot
   alias Beatgrid.VocalReview
   alias Beatgrid.Workers.{MoveBatchWorker, ReviewApplyWorker, UndoBatchWorker}
@@ -84,6 +85,8 @@ defmodule BeatgridWeb.LibraryLive do
        health_scope: %{},
        suggestions: %{},
        job_toast: nil,
+       set_toast: nil,
+       sets: [],
        tom_wheel_open: false,
        move_toast: nil,
        playing_track_id: np.track_id,
@@ -509,6 +512,20 @@ defmodule BeatgridWeb.LibraryLive do
 
   def handle_event("move_selected", _params, socket), do: {:noreply, socket}
 
+  # The picked tracks enter a set in the order the list shows them. A new set opens, to be named.
+  def handle_event("set_selected", %{"set" => choice}, socket) when choice != "" do
+    filters = base_filters(socket)
+    socket = retain_matching_selection(socket, filters)
+    ids = MapSet.to_list(socket.assigns.selected)
+
+    {:noreply, if(ids == [], do: socket, else: add_to_set(socket, choice, ordered(filters, ids)))}
+  end
+
+  def handle_event("set_selected", _params, socket), do: {:noreply, socket}
+
+  def handle_event("dismiss_set_toast", _params, socket),
+    do: {:noreply, assign(socket, set_toast: nil)}
+
   def handle_event("rate_selected", %{"rating" => rating}, socket) do
     case Integer.parse(rating) do
       {n, ""} when n in 0..10 ->
@@ -732,6 +749,26 @@ defmodule BeatgridWeb.LibraryLive do
   defp enqueue_fix("analysis", ids), do: Analysis.enqueue_tracks(ids)
   defp enqueue_fix("integrity", ids), do: Rescue.enqueue_checks(ids)
 
+  defp ordered(filters, ids), do: Tracks.library(Map.put(filters, :ids, ids))
+
+  defp add_to_set(socket, "new", tracks) do
+    case Sets.create_filled("Novo set", tracks) do
+      {:ok, set} -> push_navigate(socket, to: ~p"/set/#{set.id}")
+      {:error, _reason} -> put_flash(socket, :error, "Não foi possível criar o set.")
+    end
+  end
+
+  defp add_to_set(socket, id, tracks) do
+    with {:ok, uuid} <- Ecto.UUID.cast(id),
+         %{} = set <- Sets.get(uuid),
+         {:ok, added} <- Sets.append_many(set, tracks) do
+      toast = %{id: set.id, name: set.name, added: added, already: length(tracks) - added}
+      socket |> assign(set_toast: toast) |> put_selection(MapSet.new())
+    else
+      _ -> put_flash(socket, :error, "Esse set não existe mais. Escolha outro.")
+    end
+  end
+
   defp selected_tracks(socket),
     do: Tracks.list_by(ids: MapSet.to_list(socket.assigns.selected), status: :present)
 
@@ -754,6 +791,7 @@ defmodule BeatgridWeb.LibraryLive do
 
     assign(socket,
       selected: selected,
+      sets: if(MapSet.size(selected) > 0, do: Sets.list(), else: []),
       selection_health: health,
       quarantine_confirm: nil,
       row_menu: nil
@@ -1273,6 +1311,7 @@ defmodule BeatgridWeb.LibraryLive do
 
         <.move_toast :if={@move_toast} toast={@move_toast} />
         <.job_toast :if={@job_toast} toast={@job_toast} />
+        <.set_toast :if={@set_toast} toast={@set_toast} />
         <datalist id="library-tag-options">
           <option :for={tag <- @all_tags} value={tag} />
         </datalist>
@@ -1620,6 +1659,7 @@ defmodule BeatgridWeb.LibraryLive do
           count={MapSet.size(@selected)}
           total={@total}
           folders={@folders}
+          sets={@sets}
           move_toast={@move_toast}
           health={@selection_health}
           confirm={@quarantine_confirm}
@@ -2925,10 +2965,45 @@ defmodule BeatgridWeb.LibraryLive do
     """
   end
 
-  # Bottom action bar while anything is selected: fix, mark, quarantine.
+  attr :toast, :map, required: true
+
+  defp set_toast(assigns) do
+    ~H"""
+    <div
+      id="library-set-toast"
+      role="status"
+      class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-primary/30 bg-primary/10 px-3 py-2 lg:px-5"
+    >
+      <p class="text-body-sm text-ink">
+        {if @toast.added == 0, do: "Nada novo", else: track_count(@toast.added)} em “{@toast.name}”.
+        <span :if={@toast.already > 0} class="text-ink-secondary">
+          {track_count(@toast.already)} já {if @toast.already == 1, do: "estava", else: "estavam"} lá.
+        </span>
+      </p>
+      <div class="flex items-center gap-3">
+        <.link
+          navigate={~p"/set/#{@toast.id}"}
+          class="text-body-sm font-semibold text-primary hover:underline"
+        >
+          Abrir set
+        </.link>
+        <button
+          phx-click="dismiss_set_toast"
+          aria-label="Fechar aviso"
+          class="text-body-sm text-ink-muted hover:text-ink"
+        >
+          <span class="hero-x-mark-mini size-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+    """
+  end
+
+  # Bottom action bar while anything is selected: fix, mark, use in a set, quarantine.
   attr :count, :integer, required: true
   attr :total, :integer, required: true
   attr :folders, :list, required: true
+  attr :sets, :list, required: true
   attr :move_toast, :any, required: true
   attr :health, :map, required: true
   attr :confirm, :list, default: nil
@@ -3075,6 +3150,29 @@ defmodule BeatgridWeb.LibraryLive do
             </select>
           </form>
         </div>
+
+        <form
+          id="batch-set"
+          phx-submit={JS.push("set_selected") |> JS.focus(to: "#library-search-input")}
+          class="flex min-w-0 items-center gap-1.5"
+        >
+          <select
+            name="set"
+            required
+            aria-label="Set que recebe a seleção"
+            class="h-8 max-w-40 rounded-md border border-white/10 bg-input px-2 py-1 text-body-sm focus:border-primary/50"
+          >
+            <option value="">Pôr no set…</option>
+            <option value="new">Novo set</option>
+            <option :for={set <- @sets} value={set.id}>{set.name}</option>
+          </select>
+          <button
+            type="submit"
+            class="booth-feedback booth-press h-8 rounded-md border border-white/10 bg-input px-2 text-body-sm text-ink-secondary hover:text-ink"
+          >
+            Pôr
+          </button>
+        </form>
 
         <button
           type="button"
