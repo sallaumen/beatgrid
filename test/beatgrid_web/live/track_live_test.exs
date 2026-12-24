@@ -484,7 +484,12 @@ defmodule BeatgridWeb.TrackLiveTest do
     {:ok, set} = Sets.create("Baile de sexta")
     {:ok, view, _html} = live(conn, ~p"/track/#{track.id}?set_id=#{set.id}")
 
-    assert has_element?(view, "#track-return[href='/set/#{set.id}']", "Baile de sexta")
+    assert has_element?(
+             view,
+             "#track-return[href='/set/#{set.id}?faixa=#{track.id}']",
+             "Baile de sexta"
+           )
+
     assert has_element?(view, "a[href='/set'][aria-current=page]")
     proposal = URI.encode_query(set_id: set.id, track_id: track.id)
     assert has_element?(view, "#track-use-in-set[href='/set/#{set.id}?#{proposal}']")

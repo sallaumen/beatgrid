@@ -1123,7 +1123,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert has_element?(view, "#dj-library-track-#{avulsa.id} a[href='#{path}'][target='_blank']")
 
     {:ok, ficha, _html} = live(conn, path)
-    assert has_element?(ficha, "a[href='/set/#{set.id}']", "Voltar ao set · #{set.name}")
+    assert has_element?(ficha, "a[href^='/set/#{set.id}?faixa=']", "Voltar ao set · #{set.name}")
 
     {:ok, picker, _html} =
       ficha
