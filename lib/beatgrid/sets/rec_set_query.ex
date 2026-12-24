@@ -92,14 +92,6 @@ defmodule Beatgrid.Sets.RecSetQuery do
     |> Enum.map(& &1.track)
   end
 
-  @doc "The opener, with the same song preload as the whole queue."
-  @spec first_track(Ecto.UUID.t()) :: Beatgrid.Library.Track.t() | nil
-  def first_track(set_id), do: Repo.one(ordered_candidate(set_id))
-
-  @doc "The first member following the current track, including across gaps in stored positions."
-  @spec next_track(Ecto.UUID.t(), Ecto.UUID.t()) :: Beatgrid.Library.Track.t() | nil
-  def next_track(set_id, track_id), do: following_track(ordered_candidate(set_id), track_id)
-
   @doc "The next present member after the current track, including across unavailable members."
   @spec next_present_track(Ecto.UUID.t(), Ecto.UUID.t()) :: Track.t() | nil
   def next_present_track(set_id, track_id) do

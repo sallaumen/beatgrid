@@ -127,7 +127,7 @@ defmodule BeatgridWeb.DashboardLive do
 
   @impl true
   def handle_info({:analysis_tick}, socket),
-    do: {:noreply, assign(socket, bpm: Dashboard.tempo_distribution())}
+    do: {:noreply, assign(socket, Dashboard.tempo())}
 
   def handle_info({:enrich_progress, %{status: :done, total: total}}, socket) when total > 0,
     do: {:noreply, assign(socket, Dashboard.collection_stats())}
@@ -233,6 +233,22 @@ defmodule BeatgridWeb.DashboardLive do
   defp saved_label(1), do: "1 sugestão salva"
   defp saved_label(count), do: "#{count} sugestões salvas"
 
+  # Every step from the slowest to the fastest, so a tempo nobody covers stays visible.
+  defp tempo_buckets(map) when map == %{}, do: []
+
+  defp tempo_buckets(map) do
+    {first, last} = map |> Map.keys() |> Enum.map(&elem(&1, 1)) |> Enum.min_max()
+    Enum.to_list(first..last//5)
+  end
+
+  defp without_bpm(genres, map) do
+    Enum.sum_by(genres, &elem(&1, 1)) - (map |> Map.values() |> Enum.sum())
+  end
+
+  # The Library's upper bound is inclusive; the next step starts at `bucket + 5`.
+  defp tempo_cell(key, bucket),
+    do: %{genre_folder: key, bpm_min: bucket, bpm_max: bucket + 4.99}
+
   defp library_path(filters), do: LibraryNavigation.path(filters, {:artist, :asc})
 
   defp library_drilldown_label(scope, 1), do: "Abrir Biblioteca: #{scope}, 1 faixa"
@@ -249,6 +265,8 @@ defmodule BeatgridWeb.DashboardLive do
         pending: pending,
         imported: imported,
         folders_by_key: folders_by_key,
+        tempo_buckets: tempo_buckets(assigns.tempo_map),
+        without_bpm: without_bpm(assigns.genres, assigns.tempo_map),
         selected_folder: folders_by_key[assigns.gaps_folder]
       )
 
@@ -357,19 +375,35 @@ defmodule BeatgridWeb.DashboardLive do
               role="region"
               aria-label="Distribuição do acervo"
               tabindex="0"
-              class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 2xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)_minmax(0,1.8fr)_minmax(0,0.75fr)] desk:min-h-0 desk:flex-1 desk:grid-cols-1 desk:content-start desk:gap-3 desk:overflow-y-auto desk:px-1 desk:xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"
+              class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 2xl:grid-cols-3 desk:min-h-0 desk:flex-1 desk:grid-cols-1 desk:content-start desk:gap-3 desk:overflow-y-auto desk:px-1 desk:xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"
             >
               <.panel
                 id="dashboard-genres"
-                title="Distribuição por gênero"
-                class={@chart != "genres" && "desk:max-xl:hidden"}
+                title="Mapa do acervo"
+                class={"lg:col-span-full" <> if(@chart != "genres", do: " desk:max-xl:hidden", else: "")}
               >
+                <p :if={@tempo_map != %{}} class="mb-2 text-body-sm text-ink-muted">
+                  Um ponto por faixa, pela pasta e pelo BPM. Espaço vazio é o que falta.
+                  <span :if={@without_bpm > 0}>
+                    <span class="font-mono tabular-nums">{@without_bpm}</span> sem BPM fora do mapa.
+                  </span>
+                </p>
                 <table :if={@genres != []} class="w-full table-fixed">
-                  <caption class="sr-only">Distribuição por gênero</caption>
+                  <caption class="sr-only">Faixas por gênero e andamento</caption>
                   <thead class="text-body-sm text-ink-muted">
                     <tr>
-                      <th scope="col" class="pb-1 text-left font-medium">Faixas no acervo</th>
-                      <th scope="col" class="w-16 pb-1 text-right font-medium">Lacunas</th>
+                      <th scope="col" class="w-40 pb-1 text-left font-medium">
+                        Faixas no acervo
+                      </th>
+                      <th scope="col" class="pb-1 font-medium">
+                        <span class="sr-only">Andamento em BPM</span>
+                        <span aria-hidden="true" class="crate-lane font-mono text-caption">
+                          <span :for={bucket <- @tempo_buckets}>
+                            {if rem(bucket, 10) == 0, do: bucket}
+                          </span>
+                        </span>
+                      </th>
+                      <th scope="col" class="w-14 pb-1 text-right font-medium">Lacunas</th>
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-white/6">
@@ -382,15 +416,39 @@ defmodule BeatgridWeb.DashboardLive do
                           aria-label={library_drilldown_label(label, n)}
                           class="booth-feedback booth-press group grid min-h-8 min-w-0 content-center rounded-sm hover:bg-input/50"
                         >
-                          <.bar_row
-                            label={label}
-                            value={n}
-                            max={max_count(@genres)}
-                            color={folder_color(folder || %{key: key})}
-                            wide_label
-                            linked
-                          />
+                          <span class="flex min-w-0 items-baseline gap-2">
+                            <span
+                              title={label}
+                              class="min-w-0 flex-1 break-words text-body text-ink-secondary underline decoration-white/30 underline-offset-2 group-hover:text-ink"
+                            >
+                              {label}
+                            </span>
+                            <span class="shrink-0 pr-2 font-mono text-body-sm tabular-nums text-ink-muted">{n}<span class="sr-only">{if n ==
+                                                                                                                                          1,
+                                                                                                                                        do:
+                                                                                                                                          " faixa",
+                                                                                                                                        else:
+                                                                                                                                          " faixas"}</span></span>
+                          </span>
                         </.link>
+                      </td>
+                      <td class="py-1 align-bottom">
+                        <div class="crate-lane" style={"--c:#{folder_color(folder || %{key: key})}"}>
+                          <%= for bucket <- @tempo_buckets, count = @tempo_map[{key, bucket}] || 0 do %>
+                            <.link
+                              :if={count > 0}
+                              navigate={library_path(tempo_cell(key, bucket))}
+                              title={"#{label} · #{tempo_range_label(bucket, count)}"}
+                              aria-label={
+                                library_drilldown_label("#{label}, #{tempo_range(bucket)}", count)
+                              }
+                              class="crate-cell booth-feedback"
+                            >
+                              <i :for={_ <- 1..count//1} />
+                            </.link>
+                            <span :if={count == 0} class="crate-cell" aria-hidden="true" />
+                          <% end %>
+                        </div>
                       </td>
                       <td class="py-0.5 text-right desk:py-0">
                         <.link

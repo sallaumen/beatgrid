@@ -18,11 +18,11 @@ export default {
       this.locate(this.choice.value)
     }
     this.onClick = event => {
-      const landmark = event.target.closest("[data-landmark]")
+      const landmark = event.target.closest("[data-landmark], .set-arc-bar")
       const item = event.target.closest("[data-route-track]")
       if (landmark) {
         this.filter("")
-        this.locate(landmark.dataset.landmark)
+        this.locate(landmark.dataset.landmark || landmark.dataset.track)
       } else if (item) {
         this.locate(item.dataset.routeTrack)
       } else if (event.target.closest("#set-route-clear")) {

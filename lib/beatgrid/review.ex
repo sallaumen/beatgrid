@@ -313,7 +313,7 @@ defmodule Beatgrid.Review do
 
     results =
       Enum.map(renames, &apply_rename(&1, batch_id)) ++
-        Enum.map(classifications, &apply_classification(&1, batch_id))
+        Enum.map(classifications, &file_track(&1, batch_id))
 
     {:ok,
      %{
@@ -342,7 +342,13 @@ defmodule Beatgrid.Review do
     end
   end
 
-  defp apply_classification(suggestion, batch_id) do
+  @doc """
+  Moves one track into its suggested folder and mirrors the genre to its tag, each
+  recorded in `batch_id` so the batch can be undone. Every filed suggestion goes
+  through here, whether the DJ approved it or the AI was sure enough on its own.
+  """
+  @spec file_track(MoveSuggestion.t(), Ecto.UUID.t()) :: :ok | :failed
+  def file_track(suggestion, batch_id) do
     previous_genre = with %{tag_genre: g} <- Tracks.get(suggestion.track_id), do: g
 
     case Organization.apply_batch([suggestion]) do

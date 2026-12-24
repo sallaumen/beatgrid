@@ -429,6 +429,49 @@ defmodule Beatgrid.Mixes do
     end)
   end
 
+  @doc """
+  Whether the segments on file are still the ones a request agreed to replace, named by
+  `MixQuery.lock_segments_version/1`. Any name, link, merge, split or finished analysis
+  since then refuses it.
+  """
+  @spec verify_segments(Mix.t(), String.t() | nil) :: :ok | {:error, Error.t()}
+  def verify_segments(%Mix{id: id}, version) do
+    if MixQuery.lock_segments_version(id) == version do
+      :ok
+    else
+      {:error,
+       Error.new(
+         :segments_changed,
+         "As faixas mudaram depois do pedido e nada foi substituído. Refaça a análise na página do set."
+       )}
+    end
+  end
+
+  @doc """
+  Stores a finished analysis: the segments, the `:ready` status and the DJ pass the request
+  asked for, together or not at all. `request` holds the job's args; `note` stays in `error`.
+  """
+  @spec save_analysis(Mix.t(), [map()], map(), String.t() | nil) ::
+          {:ok, Mix.t()} | {:error, Error.t() | Ecto.Changeset.t()}
+  def save_analysis(%Mix{id: id}, segments, request, note) do
+    with_locked_mix(id, fn mix ->
+      with :ok <- verify_segments(mix, request["replaces"]),
+           {:ok, _count} <- replace_segments(mix, segments),
+           {:ok, ready} <-
+             set_status(mix, :ready, %{analyzed_at: DateTime.utc_now(:second), error: note}),
+           {:ok, _job} <- request_dj_pass(ready, request["free_djs"]) do
+        {:ok, ready}
+      end
+    end)
+  end
+
+  # Its own job, so an interruption repeats this pass and never the analysis before it.
+  defp request_dj_pass(mix, free_djs?) do
+    if free_djs? && audio_dj_analysis?(mix),
+      do: MixDjAudioWorker.enqueue(mix),
+      else: {:ok, nil}
+  end
+
   @doc "Save a paid reply on its audio window, preserving any identification the DJ has made."
   @spec record_recognition(
           Segment.t(),
@@ -530,7 +573,10 @@ defmodule Beatgrid.Mixes do
     with {:ok, {updated, _disposition}} <- release_audio(mix, expected_cache), do: {:ok, updated}
   end
 
-  @doc "Releases a confirmed cache and reports whether a second set still owns its file."
+  @doc """
+  Releases a confirmed cache and reports whether a second set still owns its file.
+  Refused while a queued or running job of this mix still has to read the audio.
+  """
   @spec release_audio(Mix.t(), String.t() | nil) ::
           {:ok, {Mix.t(), :removed | :shared}} | {:error, Error.t() | Ecto.Changeset.t()}
   def release_audio(%Mix{} = reviewed, expected_cache) do
@@ -538,6 +584,7 @@ defmodule Beatgrid.Mixes do
       {current, shared?} = MixQuery.lock_audio_owners(reviewed)
 
       with :ok <- verify_reviewed_audio(current, reviewed, expected_cache),
+           :ok <- refuse_audio_in_use(current),
            {:ok, disposition} <- release_cache(current.audio_path, shared?),
            {:ok, updated} <-
              update_mix(current, %{
@@ -557,6 +604,12 @@ defmodule Beatgrid.Mixes do
     if current.audio_path == reviewed.audio_path and audio_cache_id(current) == expected_cache,
       do: :ok,
       else: {:error, Error.new(:mix_audio_changed, "The cached audio has changed")}
+  end
+
+  defp refuse_audio_in_use(mix) do
+    if MixQuery.audio_in_use?(mix.id),
+      do: {:error, Error.new(:mix_audio_in_use, "Unfinished work still reads this audio")},
+      else: :ok
   end
 
   defp release_cache(_path, true), do: {:ok, :shared}
@@ -602,13 +655,19 @@ defmodule Beatgrid.Mixes do
     end
   end
 
-  @doc "Re-fetches a purged audio file from its source (restore-only: no re-analysis)."
+  @doc """
+  Fetches the audio from its source again. A purged file is restored without re-analysis;
+  a set whose first download never finished gets the whole import.
+  """
   @spec redownload_audio(Mix.t()) :: {:ok, Mix.t()} | {:error, term()}
-  def redownload_audio(%Mix{} = mix) do
-    with {:ok, updated} <- update_mix(mix, %{status: :downloading}),
-         {:ok, _job} <- MixDownloadWorker.enqueue(mix, restore_only: true) do
-      {:ok, updated}
-    end
+  def redownload_audio(%Mix{id: id}) do
+    with_locked_mix(id, fn mix ->
+      with {:ok, updated} <- set_status(mix, :downloading),
+           {:ok, _job} <-
+             MixDownloadWorker.enqueue(mix, restore_only: mix.audio_deleted_at != nil) do
+        {:ok, updated}
+      end
+    end)
   end
 
   @spec get_with_dj_parts(binary()) :: Mix.t() | nil
@@ -621,11 +680,6 @@ defmodule Beatgrid.Mixes do
       Enum.find(dj_parts, &(seg.start_ms >= &1.start_ms and seg.start_ms < &1.end_ms))
     end)
     |> Enum.sort_by(fn {part, _segs} -> if part, do: part.start_ms, else: :infinity end)
-  end
-
-  @spec snap_to_segment_starts([integer()], [Segment.t()]) :: [integer()]
-  def snap_to_segment_starts(boundaries, segments) do
-    boundaries |> Enum.map(&snap_start(&1, segments)) |> Enum.uniq() |> Enum.sort()
   end
 
   defp snap_start(b, []), do: b
@@ -830,9 +884,13 @@ defmodule Beatgrid.Mixes do
     parts = Enum.map(chapters, fn c -> %{start_ms: c["start_ms"], dj_name: c["title"]} end)
 
     with {:ok, n} <- replace_locked_dj_parts(mix, :chapter, parts, []),
-         {:ok, _} <- update_mix(mix, %{chapters_role: :djs}),
-         {:ok, _} <- MixAnalyzeWorker.enqueue(mix) do
-      {:ok, n}
+         {:ok, updated} <- update_mix(mix, %{chapters_role: :djs}) do
+      case request_analysis_for_mix(updated, false) do
+        {:ok, _analysis} -> {:ok, n}
+        # The division stands on its own; only the track list needs the audio.
+        {:error, :no_audio} -> {:ok, n}
+        {:error, _reason} = error -> error
+      end
     end
   end
 
@@ -851,16 +909,23 @@ defmodule Beatgrid.Mixes do
   def audio_dj_analysis?(mix),
     do: mix.chapters in [nil, []] and not MixQuery.manual_dj_parts?(mix.id)
 
-  @doc "Record freshly downloaded metadata and start its track analysis together."
+  @doc """
+  Record freshly downloaded metadata and start the first track analysis together. An old
+  download retried on a set that already has segments only brings the audio.
+  """
   @spec analyze_download(Mix.t(), map()) :: {:ok, Mix.t()} | {:error, term()}
   def analyze_download(%Mix{id: id}, meta) do
     with_locked_mix(id, fn mix ->
-      with {:ok, updated} <- update_mix(mix, meta),
-           {:ok, {_job, saved}} <- request_analysis_for_mix(updated, false) do
-        {:ok, saved}
-      end
+      with {:ok, updated} <- update_mix(mix, Map.put(meta, :audio_deleted_at, nil)),
+           do: analyze_first(updated, MixQuery.lock_segments_version(id))
     end)
   end
+
+  defp analyze_first(mix, nil) do
+    with {:ok, {_job, saved}} <- request_analysis_for_mix(mix, false), do: {:ok, saved}
+  end
+
+  defp analyze_first(mix, _segments), do: set_status(mix, :ready)
 
   defp request_analysis(id, free_djs?) do
     with_locked_mix(id, fn mix ->
@@ -875,8 +940,7 @@ defmodule Beatgrid.Mixes do
 
   defp request_analysis_for_mix(_mix, _free_djs?), do: {:error, :no_audio}
 
-  # Oban has already handed the executing job its arguments. Its status may
-  # already be ready while the worker finishes the optional DJ pass.
+  # Oban has already handed the executing job its arguments.
   defp request_locked_analysis(%Oban.Job{state: "executing"} = job, mix, free_djs?) do
     if free_djs? and job.args["free_djs"] != true and audio_dj_analysis?(mix) do
       {:error,
@@ -903,12 +967,11 @@ defmodule Beatgrid.Mixes do
     end
   end
 
-  defp queue_analysis(%{args: %{"free_djs" => true}} = job, _mix, _scope), do: {:ok, job}
-
-  defp queue_analysis(job, _mix, true),
-    do: Oban.update_job(job, %{args: Map.put(job.args, "free_djs", true)})
-
-  defp queue_analysis(job, _mix, false), do: {:ok, job}
+  # The latest click is the one that agreed to lose the segments on file now.
+  defp queue_analysis(job, mix, free_djs?) do
+    args = MixAnalyzeWorker.args(mix, free_djs: free_djs? or job.args["free_djs"] == true)
+    Oban.update_job(job, %{args: args})
+  end
 
   # ── Recortes: a slice of the mix becomes a real library track ────────────────
 
@@ -916,14 +979,25 @@ defmodule Beatgrid.Mixes do
   Validates and enqueues a recorte: the `[start_ms, end_ms]` slice of this
   mix's audio becomes a standalone tagged MP3 in the library, marked with its
   provenance (`source_playlist: "recorte"` + raw_tags pointing back at the
-  mix) — for the songs that exist nowhere outside a recorded set.
+  mix) — for the songs that exist nowhere outside a recorded set. Asking again for
+  a range still waiting corrects that cut's title, artist and folder.
   """
   @spec request_cut(Mix.t(), map()) :: {:ok, Oban.Job.t()} | {:error, term()}
-  def request_cut(%Mix{} = mix, attrs) do
-    with :ok <- audio_available(mix),
-         {:ok, cut} <- validate_cut(mix, attrs) do
-      MixCutWorker.enqueue(mix.id, cut)
-    end
+  def request_cut(%Mix{id: id}, attrs) do
+    # The lock `release_audio/2` takes: the file cannot go between this check and the job.
+    with_locked_mix(id, fn mix ->
+      with :ok <- audio_available(mix),
+           {:ok, cut} <- validate_cut(mix, attrs) do
+        queue_cut(MixQuery.lock_waiting_cut(id, cut), id, cut)
+      end
+    end)
+  end
+
+  defp queue_cut(nil, mix_id, cut), do: MixCutWorker.enqueue(mix_id, cut)
+
+  defp queue_cut(job, mix_id, cut) do
+    cut = %{cut | segment_id: cut.segment_id || job.args["segment_id"]}
+    Oban.update_job(job, %{args: MixCutWorker.args(mix_id, cut)})
   end
 
   @doc """

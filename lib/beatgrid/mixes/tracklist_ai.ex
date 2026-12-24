@@ -1,12 +1,10 @@
 defmodule Beatgrid.Mixes.TracklistAI do
   @moduledoc """
   Extracts a tracklist from a mix's description text using the AI core (Claude,
-  Max plan — no paid quota), in the "AI by use case" family. Returns `[]` when the
-  description is blank or contains no recognizable tracklist; callers treat an empty
-  result as "name the segments manually / from audio".
+  Max plan — no paid quota), in the "AI by use case" family. The list is empty when the
+  description is blank or contains no recognizable tracklist; callers treat that as
+  "name the segments manually / from audio". A description nobody could read is an error.
   """
-  require Logger
-
   alias Beatgrid.AI
   alias Beatgrid.AI.Schema
 
@@ -17,19 +15,20 @@ defmodule Beatgrid.Mixes.TracklistAI do
           title: String.t() | nil
         }
 
-  @spec parse(String.t() | nil) :: [entry()]
+  @spec parse(String.t() | nil) :: {:ok, [entry()]} | {:error, term()}
   def parse(description) when is_binary(description) do
     if String.trim(description) == "" do
-      []
+      {:ok, []}
     else
       case AI.complete(prompt(description), schema()) do
-        {:ok, %{"tracklist" => list}} when is_list(list) -> Enum.map(list, &entry/1)
-        other -> log_miss(other)
+        {:ok, %{"tracklist" => list}} when is_list(list) -> {:ok, Enum.map(list, &entry/1)}
+        {:ok, other} -> {:error, {:unexpected_reply, other}}
+        {:error, _reason} = error -> error
       end
     end
   end
 
-  def parse(_description), do: []
+  def parse(_description), do: {:ok, []}
 
   defp entry(%{} = e) do
     %{
@@ -42,11 +41,6 @@ defmodule Beatgrid.Mixes.TracklistAI do
 
   defp blank_to_nil(s) when is_binary(s), do: if(String.trim(s) == "", do: nil, else: s)
   defp blank_to_nil(_), do: nil
-
-  defp log_miss(other) do
-    Logger.warning("Mixes.TracklistAI: no tracklist parsed: #{inspect(other)}")
-    []
-  end
 
   defp prompt(description) do
     """

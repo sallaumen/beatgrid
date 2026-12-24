@@ -50,6 +50,7 @@ export const DjConsole = {
   mounted() {
     this.setId = this.el.dataset.setId || null
     this.tracks = {a: null, b: null}
+    this.played = new Set()
     this.waves = {a: null, b: null}
     this.paintCrossfader = mountCrossfader(
       byId("dj-mixer"), pos => this.engine.setCrossfader(pos)
@@ -71,20 +72,20 @@ export const DjConsole = {
       deckElB: byId("dj-audio-b"),
       callbacks: {
         deckStarted: ({deck, trackId}) => {
-          this.lastPlayedId = trackId
+          this.onAir(trackId)
           this.placar?.start()
           this.pushEvent("deck_started", {deck, track_id: trackId})
           window.dispatchEvent(new CustomEvent("beatgrid:playing", {detail: {source: "dj-console"}}))
         },
         showSettled: event => this.showHistory.gesture(event),
         transitionStarted: event => {
-          const {fromTrackId, toTrackId, setId, type, deck, mode, origin, atMs} = event
+          const {fromTrackId, toTrackId, setId, type, deck, mode, origin, atMs, postponed} = event
           this.rehearsal?.stop()
           this.hint = null
-          this.lastPlayedId = toTrackId
+          this.onAir(toTrackId)
           this.pushEvent("transition_started", {
             from_track_id: fromTrackId, to_track_id: toTrackId, type, deck,
-            origin, at_ms: atMs, set_id: setId,
+            origin, postponed, at_ms: atMs, set_id: setId,
           })
           const tag = origin === "rehearsal" ? " (ensaio)" : mode === "manual" ? " (manual)" : ""
           const name = origin === "rehearsal" ? this.rehearsal.name(type, true) : this.transitionName(type)
@@ -121,11 +122,14 @@ export const DjConsole = {
         roomScore: ({data, reference}) => this.roomScore.show(data ? scorePassage(data) :
           {score: null, metrics: [], summary: "O trecho da pista não foi medido por inteiro."}, {reference}),
         dropUnavailable: () => this.notice("O efeito não ficou pronto. A faixa entrou em corte."),
+        handAway: ({control}) => this.notice(control === "crossfader"
+          ? "Leve o crossfader da controladora até a posição da tela para assumir a mixagem."
+          : `Leve o pitch da controladora até a posição do deck ${control.toUpperCase()} para assumir.`),
         entryRefused: ({deck}) => this.notice(`O deck ${deck.toUpperCase()} não começou a tocar. Tente a passagem de novo.`),
         transitionCancelled: ({trackId, deck}) => {
           this.handoff.clear()
           this.showHistory.cancelled(trackId)
-          this.lastPlayedId = trackId
+          this.onAir(trackId)
           this.pushEvent("transition_cancelled", {track_id: trackId, deck})
           this.notice(`✕ transição cancelada — deck ${deck.toUpperCase()} de volta ao ar`)
         },
@@ -287,6 +291,7 @@ export const DjConsole = {
         this.engine.clearPassageReadings()
         this.programScore.clear()
         this.roomScore.clear()
+        this.played.clear()
       }
       this.setId = id
       if (this.pendingLoad?.autoplay && this.pendingLoad.set_id !== id) {
@@ -479,6 +484,8 @@ export const DjConsole = {
       }
     }
     window.addEventListener("beatgrid:playing", this.onForeignPlay)
+    this.onKeptBooth = () => this.notice("A cabine está tocando. Pause os decks para voltar à página anterior.")
+    window.addEventListener("beatgrid:kept-booth", this.onKeptBooth)
 
     this.sourceWorkspace = mountSourceWorkspace(this.el.closest("#dj-booth"))
     this.controller = mountController({
@@ -558,17 +565,20 @@ export const DjConsole = {
       ? {deck: armed.deck, track_id: armed.track.id, planned_track_id: armed.planned_track_id,
          source_track_id: armed.source_track_id, set_id: armed.set_id}
       : null
+    const next = armed || this.pendingHint
     this.pushEvent("console_resync", {
       room_available: !this.outputs.roomMissing,
       deck,
       decks: {a: snap.a.trackId, b: snap.b.trackId},
       paused_deck: pausedSource ? paused : null,
       manual_hint: manualHint,
-      has_hint: !!(this.hint || this.pendingHint),
+      has_hint: !!next,
+      armed: next ? {source_track_id: next.source_track_id, planned_track_id: next.planned_track_id} : null,
       playing_track_id: snap.breather?.fromTrackId ?? (deck ? snap[deck].trackId : null),
       auto: snap.auto,
       loop: this.storedLoop(),
       set_id: this.setId || null,
+      played: [...this.played],
     })
   },
 
@@ -591,6 +601,7 @@ export const DjConsole = {
     this.recordMaps.b.destroy()
     this.controller.destroy()
     window.removeEventListener("beatgrid:playing", this.onForeignPlay)
+    window.removeEventListener("beatgrid:kept-booth", this.onKeptBooth)
     this.releaseKeyboard()
     this.sourceWorkspace.destroy()
     this.queueEdit.destroy()
@@ -772,6 +783,13 @@ export const DjConsole = {
     this.loadWave(deck, track)
     this.log(`deck ${deck.toUpperCase()} ← ${track.title}`)
     return true
+  },
+
+  // A record that takes the floor answers whatever load was waiting to fill the silence.
+  onAir(trackId) {
+    this.lastPlayedId = trackId
+    this.played.add(trackId)
+    this.pendingLoad = null
   },
 
   retryPendingLoad() {

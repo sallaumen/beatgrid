@@ -656,17 +656,17 @@ defmodule BeatgridWeb.ReviewLive do
                   rationale={s.rationale}
                   apply_error={if s.status == :pending, do: s.error}
                 >
-                  <:extra>
+                  <:action :if={s.status == :pending}>
                     <button
-                      :if={s.status == :pending}
                       phx-click="reevaluate_one"
                       phx-value-id={s.id}
                       aria-label={"Reavaliar com IA: #{card_title(s.track)}"}
-                      class="rounded-md bg-input px-2.5 py-1 text-[11px] text-ink-muted hover:text-ink"
+                      title="Reavaliar com IA"
+                      class="booth-feedback booth-press rounded-md px-3 py-2 text-body text-ink-secondary hover:bg-input hover:text-ink"
                     >
-                      Reavaliar com IA
+                      Reavaliar
                     </button>
-                  </:extra>
+                  </:action>
                 </.suggestion_card>
                 <.suggestion_card
                   :if={@tab == :auditoria}
@@ -999,7 +999,10 @@ defmodule BeatgridWeb.ReviewLive do
   defp toast_message({:applied, %{applied: n, failed: f}}),
     do: "#{n} aplicadas no disco, #{f} falharam."
 
-  defp toast_message({:undone, %{undone: n}}), do: "#{n} alterações desfeitas."
+  defp toast_message({:undone, %{undone: n, failed: 0}}), do: "#{n} alterações desfeitas."
+
+  defp toast_message({:undone, %{undone: n, failed: f}}),
+    do: "#{n} alterações desfeitas, #{f} não voltaram."
 
   defp toast_message({:apply_failed, _}),
     do: "A aplicação parou antes de terminar. Confira o que mudou e aplique de novo o que ficou."

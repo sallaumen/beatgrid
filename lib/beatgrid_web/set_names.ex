@@ -32,8 +32,14 @@ defmodule BeatgridWeb.SetNames do
   end
 
   defp handle_names({:set_list_changed, _id}, socket) do
-    {:halt, socket |> assign(:sets, Sets.list()) |> assign(:set_health, Sets.set_health())}
+    {:halt, socket |> assign(:sets, Sets.list()) |> refresh_health()}
   end
 
   defp handle_names(_message, socket), do: {:cont, socket}
+
+  # The editor sorts its sets by a fuller reading than the booth's picker shows.
+  defp refresh_health(%{assigns: %{set_summaries: _}} = socket),
+    do: assign(socket, :set_summaries, Sets.summaries())
+
+  defp refresh_health(socket), do: assign(socket, :set_health, Sets.set_health())
 end

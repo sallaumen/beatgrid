@@ -434,6 +434,20 @@ defmodule BeatgridWeb.GenresLiveTest do
 
       view |> element("#move-toast button", "Desfazer") |> render_click()
       assert_enqueued(worker: UndoBatchWorker, args: %{batch_id: batch_id})
+
+      Beatgrid.Operations.broadcast_undone(%{batch_id: batch_id, undone: 1, failed: 1})
+      refute has_element?(view, "#move-toast")
+      assert render(view) =~ "Não consegui desfazer a movimentação inteira"
+    end
+
+    test "says how many picked tracks stayed behind", %{conn: conn} do
+      insert_pair(:track, genre_folder: nil)
+      {:ok, view, _html} = live(conn, ~p"/generos")
+      view |> element("#pick-all") |> render_click()
+      view |> form("#move-picked", %{folder: "mpb"}) |> render_submit()
+
+      Beatgrid.Library.broadcast_moved(%{moved: 1, failed: 1, batch_id: Uniq.UUID.uuid7()})
+      assert has_element?(view, "#move-toast", "1 faixa movida. 1 ficou onde estava.")
     end
   end
 

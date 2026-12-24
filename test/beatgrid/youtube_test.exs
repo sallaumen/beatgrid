@@ -71,6 +71,102 @@ defmodule Beatgrid.YouTubeTest do
     )
   end
 
+  describe "a download that was interrupted" do
+    # Like yt-dlp: converts onto the final name and accepts a file already there.
+    defp expect_attempt(bytes, result \\ :ok) do
+      expect(Beatgrid.YouTube.DownloaderMock, :download, fn _url, dest ->
+        path = Path.join(dest, "abc.mp3")
+        unless File.exists?(path), do: File.write!(path, bytes)
+
+        if result == :ok,
+          do: {:ok, [%{path: path, title: "Djavan - Sina", url: "https://y/abc"}]},
+          else: result
+      end)
+    end
+
+    @tag :tmp_dir
+    test "is never the audio of the next attempt", %{tmp_dir: root} do
+      stub_metadata()
+      expect_attempt("half", {:error, :timeout})
+      assert {:error, :timeout} = YouTube.download_track("https://y/abc", nil)
+      assert File.ls!(Path.join(root, "_Inbox")) == []
+
+      expect_attempt("the whole song")
+      assert {:ok, track} = YouTube.download_track("https://y/abc", nil)
+      assert File.read!(Path.join(root, track.rel_path)) == "the whole song"
+      assert File.ls!(Path.join(root, "_Inbox")) == ["abc.mp3"]
+    end
+
+    @tag :tmp_dir
+    test "leaves no folder behind when its job is cancelled", %{tmp_dir: root} do
+      parent = self()
+      set_mox_global()
+
+      expect(Beatgrid.YouTube.DownloaderMock, :download, fn _url, dest ->
+        File.write!(Path.join(dest, "abc.mp3"), "half")
+        send(parent, :converting)
+        Process.sleep(:infinity)
+      end)
+
+      pid = spawn(fn -> YouTube.download_track("https://y/abc", nil) end)
+      assert_receive :converting, 1_000
+      assert [_folder] = File.ls!(Path.join(root, "_Inbox"))
+
+      Process.exit(pid, :kill)
+      assert eventually(fn -> File.ls!(Path.join(root, "_Inbox")) == [] end)
+    end
+
+    defp eventually(check, tries \\ 100) do
+      check.() || (tries > 0 && Process.sleep(10) == :ok && eventually(check, tries - 1))
+    end
+  end
+
+  @tag :tmp_dir
+  test "asking again for a corrupt recording replaces its audio and keeps the bad file aside", %{
+    tmp_dir: root
+  } do
+    stub_metadata()
+    File.write!(Path.join(root, "_Inbox/abc.mp3"), "broken")
+
+    track =
+      insert(:track,
+        rel_path: "_Inbox/abc.mp3",
+        filename: "abc.mp3",
+        source_playlist: "youtube",
+        tag_title: "Sina (ao vivo)",
+        raw_tags: %{"youtube_url" => "https://y/abc"},
+        integrity_status: :corrupt,
+        integrity_error: "invalid data",
+        loudness_lufs: -30.0,
+        gain_applied_db: 4.0
+      )
+
+    expect_download("Djavan - Sina")
+    assert {:ok, again} = YouTube.download_track("https://y/abc", nil)
+
+    assert again.id == track.id
+    assert again.tag_title == "Sina (ao vivo)"
+    assert %{integrity_status: :unchecked, integrity_error: nil} = again
+    assert %{loudness_lufs: nil, gain_applied_db: nil} = again
+    assert File.read!(Path.join(root, "_Inbox/abc.mp3")) == "audio"
+    assert File.read!(Path.join(root, "_Quarantine/abc.mp3")) == "broken"
+  end
+
+  @tag :tmp_dir
+  test "a playable file already at the path keeps its bytes", %{tmp_dir: root} do
+    stub_metadata()
+    File.write!(Path.join(root, "_Inbox/abc.mp3"), "levelled audio")
+    track = insert(:track, rel_path: "_Inbox/abc.mp3", filename: "abc.mp3", raw_tags: %{})
+
+    expect_download("Djavan - Sina")
+    assert {:ok, again} = YouTube.download_track("https://y/abc", nil)
+
+    assert again.id == track.id
+    assert again.raw_tags["youtube_url"] == "https://y/abc"
+    assert File.read!(Path.join(root, "_Inbox/abc.mp3")) == "levelled audio"
+    refute File.exists?(Path.join(root, "_Quarantine"))
+  end
+
   @tag :tmp_dir
   test "DownloadWorker downloads, ingests and reports :ok" do
     stub_metadata()
@@ -140,11 +236,7 @@ defmodule Beatgrid.YouTubeTest do
     assert next.id != first.id
     assert Repertoire.get_recommendation(recommendation.id).status == :new
 
-    expect(Beatgrid.YouTube.DownloaderMock, :download, fn ^url, dest ->
-      path = Path.join(dest, "abc.mp3")
-      assert File.read!(path) == "audio"
-      {:ok, [%{path: path, title: "Djavan - Sina", url: url}]}
-    end)
+    expect_download("Djavan - Sina")
 
     assert %{success: 1} = Oban.drain_queue(queue: :youtube)
     assert Repertoire.get_recommendation(recommendation.id).status == :imported
@@ -324,6 +416,47 @@ defmodule Beatgrid.YouTubeTest do
     assert {:ok, fresh} = YouTube.Preview.confirm(rows, [selected.args["video_id"]], nil)
     assert [replacement] = Beatgrid.Jobs.downloads_in_batch(fresh)
     refute replacement.id == requested.id
+  end
+
+  test "confirming one song again runs its waiting download now, limited or not" do
+    rows =
+      for id <- ~w(abcdefghij1 abcdefghij2) do
+        %{
+          id: id,
+          url: "https://www.youtube.com/watch?v=#{id}",
+          title: id,
+          playlist_url: nil,
+          playlist_index: nil,
+          playlist_title: nil
+        }
+      end
+
+    ids = Enum.map(rows, & &1.id)
+    assert {:ok, bulk} = YouTube.Preview.confirm(rows, ids, nil)
+    due = DateTime.add(DateTime.utc_now(), 9, :minute)
+
+    for {job, error} <-
+          Enum.zip(Jobs.downloads_in_batch(bulk), [":timeout", "HTTP Error 429"]) do
+      job
+      |> Ecto.Changeset.change(
+        state: "retryable",
+        attempt: 9,
+        scheduled_at: due,
+        errors: [%{"attempt" => 9, "error" => error}]
+      )
+      |> Repo.update!()
+    end
+
+    # Repeating the whole list is not a request for one song: every delay stands.
+    assert {:ok, again} = YouTube.Preview.confirm(rows, ids, nil)
+    assert Enum.map(Jobs.downloads_in_batch(again), & &1.scheduled_at) == [due, due]
+
+    for id <- ids do
+      assert {:ok, single} = YouTube.Preview.confirm(rows, [id], nil)
+      assert [job] = Jobs.downloads_in_batch(single)
+      assert %{state: "available", priority: 0, attempt: 9} = job
+      assert DateTime.diff(job.scheduled_at, DateTime.utc_now()) <= 0
+    end
   end
 
   test "pending_count counts only downloaded-but-unenriched tracks" do
@@ -656,7 +789,7 @@ defmodule Beatgrid.YouTubeTest do
     # Drive the budget below the floor via the DB header ONLY — NOT a global
     # Application.put_env(:beatgrid, Soundcharts, ...). request_cap/budget_floor are
     # global config; mutating them here leaked into concurrent async tests (their
-    # check_budget read the tiny cap), making SoundchartsTest/ResolveSongWorkerTest
+    # check_budget read the tiny cap), making SoundchartsTest
     # flake intermittently. A recorded quota_remaining of 0 makes check_budget refuse
     # (0 > floor is false for any floor) and is fully isolated to this test's sandbox.
     %ApiCall{}
@@ -723,5 +856,19 @@ defmodule Beatgrid.YouTubeTest do
     assert YouTube.pending_ids() == [never.id]
     assert YouTube.rare_unfiled_count() == 1
     assert YouTube.rare_unfiled_ids() == [rare.id]
+  end
+
+  test "the AI fills missing credits and never replaces what the DJ typed" do
+    typed =
+      insert(:track, tag_artist: nil, tag_title: "Versão do baile", manual_fields: ["title"])
+
+    credits = %{artist: "IA", title: "Título da IA"}
+    assert {:ok, filled} = Tracks.fill_credits(typed.id, credits)
+    assert {filled.tag_artist, filled.tag_title} == {"IA", "Versão do baile"}
+
+    # The DJ filled the artist while the AI was answering.
+    named = insert(:track, tag_artist: "Mestre Zinho", tag_title: "Xote")
+    assert {:error, :already_credited} = Tracks.fill_credits(named.id, credits)
+    assert Tracks.get(named.id).tag_artist == "Mestre Zinho"
   end
 end

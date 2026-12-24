@@ -145,7 +145,8 @@ case "$assigned/" in "$primary/"*) echo "Inside the DJ checkout" >&2; exit 1 ;; 
   `Beatgrid.Playback.QuietMode` pauses dispatch on the following queues until
   the last player releases its claim. Loading a track can proceed while its
   measurements are pending. Keep all track preparation running, including
-  batches. Playback must neither pause nor interrupt integrity, BPM/key or
+  batches. A local import of up to 20 files runs on `imports` (1 slot), which also
+  keeps running. Playback must neither pause nor interrupt integrity, BPM/key or
   marker analysis (`analysis`, 5 slots), measurement and backed-up gain
   (`loudness`, 5), or transcription (`lyrics`, 1).
 

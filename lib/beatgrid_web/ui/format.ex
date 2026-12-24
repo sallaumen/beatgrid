@@ -163,6 +163,22 @@ defmodule BeatgridWeb.UI.Format do
   def track_count(count), do: counted(count, "faixa", "faixas")
 
   @doc """
+  The outcome of a batch move: `3 faixas movidas. 2 ficaram onde estavam.` "Failed"
+  covers a track already in the folder as well as a real disk error, so the text
+  states what happened without guessing why.
+  """
+  @spec moved_label(non_neg_integer(), non_neg_integer()) :: String.t()
+  def moved_label(moved, failed), do: moved(moved) <> left_behind(failed)
+
+  defp moved(0), do: "Nada foi movido."
+  defp moved(1), do: "1 faixa movida."
+  defp moved(n), do: "#{n} faixas movidas."
+
+  defp left_behind(0), do: ""
+  defp left_behind(1), do: " 1 ficou onde estava."
+  defp left_behind(n), do: " #{n} ficaram onde estavam."
+
+  @doc """
   A stored UTC instant on the wall clock of the machine running Beatgrid, which
   is the DJ's own. Every screen stamps time through this, never with "UTC".
   """

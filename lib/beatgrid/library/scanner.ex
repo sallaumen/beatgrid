@@ -18,7 +18,8 @@ defmodule Beatgrid.Library.Scanner do
   Options:
     * `:mark_missing` (default `false`) — mark present tracks whose files are no
       longer under `root` as `:missing`. Only meaningful for the canonical
-      library root.
+      library root. A track whose exact bytes turned up under another path, moved or
+      renamed outside the app, follows its file and keeps its markers and set seats.
 
   A file with invalid catalogue values is logged and listed in `failed`.
   A moved or deleted file is left for missing reconciliation. A replacement is
@@ -31,7 +32,9 @@ defmodule Beatgrid.Library.Scanner do
     folder_index = genre_folder_index()
 
     with {:ok, files} <- FileInfo.library_audio_files(root),
-         {:ok, %{scanned: scanned, failed: failed}} <- scan_files(files, root, folder_index),
+         on_disk = if(opts[:mark_missing], do: MapSet.new(files, &Path.relative_to(&1, root))),
+         {:ok, %{scanned: scanned, failed: failed}} <-
+           scan_files(files, root, {folder_index, on_disk}),
          :ok <- reconcile(root, scanned, failed, opts) do
       {:ok, %{scanned: length(scanned), failed: Enum.reverse(failed)}}
     end
@@ -65,9 +68,9 @@ defmodule Beatgrid.Library.Scanner do
     with {:ok, _count} <- result, do: :ok
   end
 
-  defp scan_files(files, root, folder_index) do
+  defp scan_files(files, root, context) do
     Enum.reduce_while(files, {:ok, %{scanned: [], failed: []}}, fn path, {:ok, acc} ->
-      case scan_file_safely(path, root, folder_index) do
+      case scan_file_safely(path, root, context) do
         {:ok, :gone} ->
           {:cont, {:ok, acc}}
 
@@ -87,8 +90,8 @@ defmodule Beatgrid.Library.Scanner do
 
   # One unwritable row (a value too long for its column, a constraint) must not
   # stop the rest of the library from being scanned.
-  defp scan_file_safely(path, root, folder_index) do
-    case scan_file(path, root, folder_index) do
+  defp scan_file_safely(path, root, context) do
+    case scan_file(path, root, context) do
       {:error, %Ecto.Changeset{errors: errors}} -> {:error, errors}
       result -> result
     end
@@ -103,7 +106,7 @@ defmodule Beatgrid.Library.Scanner do
       end
   end
 
-  defp scan_file(abs, root, folder_index) do
+  defp scan_file(abs, root, {folder_index, on_disk}) do
     rel_path = Path.relative_to(abs, root)
     top = rel_path |> Path.split() |> List.first()
 
@@ -114,14 +117,14 @@ defmodule Beatgrid.Library.Scanner do
       status: status_for(top)
     }
 
-    case read_and_publish(abs, organization) do
-      {:ok, :changed} -> retry_changed_file(abs, organization)
+    case read_and_publish(abs, organization, on_disk) do
+      {:ok, :changed} -> retry_changed_file(abs, organization, on_disk)
       result -> result
     end
   end
 
-  defp retry_changed_file(path, organization) do
-    case read_and_publish(path, organization) do
+  defp retry_changed_file(path, organization, on_disk) do
+    case read_and_publish(path, organization, on_disk) do
       {:ok, :changed} ->
         {:error,
          Error.new(:scan_unavailable, "Recording changed during scan", %{
@@ -134,19 +137,33 @@ defmodule Beatgrid.Library.Scanner do
     end
   end
 
-  defp read_and_publish(path, organization) do
+  defp read_and_publish(path, organization, on_disk) do
     FileInfo.with_scan_file(path, fn facts, version ->
       attrs =
         facts |> Map.merge(organization) |> Map.put(:last_scanned_at, DateTime.utc_now(:second))
 
-      Library.transact_publication(fn -> publish_current(path, version, attrs) end)
+      Library.transact_publication(fn -> publish_current(path, version, attrs, on_disk) end)
     end)
   end
 
-  defp publish_current(path, version, attrs) do
+  defp publish_current(path, version, attrs, on_disk) do
     with {:ok, :current} <- FileInfo.scan_version(path, version),
+         {:ok, _followed} <- follow_moved(attrs, on_disk),
          do: Tracks.upsert_by_path(attrs, &Track.preserve_catalogue_fields/2)
   end
+
+  defp follow_moved(%{rel_path: rel, content_sha256: sha}, %MapSet{} = on_disk)
+       when is_binary(sha) do
+    with nil <- Tracks.get_by_path(rel),
+         [track] <- Enum.reject(Tracks.movable_copies(sha), &(&1.rel_path in on_disk)) do
+      Tracks.update(track, %{rel_path: rel, filename: Path.basename(rel)})
+    else
+      # Known here, a new recording, or several lost copies and no way to tell which moved.
+      _ -> {:ok, nil}
+    end
+  end
+
+  defp follow_moved(_attrs, _on_disk), do: {:ok, nil}
 
   defp status_for("_Quarantine"), do: :quarantined
   defp status_for(_top), do: :present

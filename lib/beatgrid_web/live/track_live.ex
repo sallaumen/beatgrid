@@ -226,18 +226,18 @@ defmodule BeatgridWeb.TrackLive do
     if tag == "" do
       {:noreply, socket}
     else
-      tags = Enum.uniq((socket.assigns.track.tags || []) ++ [tag])
+      :ok = Tracks.add_tag(socket.assigns.track.id, tag)
 
       {:noreply,
-       socket |> save(%{tags: tags}) |> assign(tag_draft: "", all_tags: Tracks.all_tags())}
+       socket
+       |> reload()
+       |> assign(rename_undo: nil, tag_draft: "", all_tags: Tracks.all_tags())}
     end
   end
 
   def handle_event("remove_tag", %{"tag" => tag}, socket) do
-    {:noreply,
-     socket
-     |> save(%{tags: (socket.assigns.track.tags || []) -- [tag]})
-     |> assign(all_tags: Tracks.all_tags())}
+    :ok = Tracks.remove_tag(socket.assigns.track.id, tag)
+    {:noreply, socket |> reload() |> assign(rename_undo: nil, all_tags: Tracks.all_tags())}
   end
 
   def handle_event("save_note", %{"note" => note}, socket) do
@@ -378,7 +378,7 @@ defmodule BeatgridWeb.TrackLive do
 
   # Reversible removal: the file moves to _Quarantine and comes back from Resgate.
   def handle_event("quarantine_track", _params, socket) do
-    case Library.quarantine(socket.assigns.track) do
+    case Library.quarantine_by_hand(socket.assigns.track, Uniq.UUID.uuid7()) do
       {:ok, _} ->
         {:noreply,
          socket
@@ -915,15 +915,11 @@ defmodule BeatgridWeb.TrackLive do
     end
   end
 
-  defp needs_recovery?(track),
-    do:
-      track.status in [:missing, :quarantined] or
-        track.integrity_status in [:missing_file, :corrupt]
+  defp needs_recovery?(track), do: Health.blocking_problem(track) != nil
 
   defp file_status(%{status: :quarantined}), do: "Arquivo na quarentena"
   defp file_status(%{status: :missing}), do: health_label(:missing_file)
-  defp file_status(%{integrity_status: :missing_file}), do: health_label(:missing_file)
-  defp file_status(%{integrity_status: :corrupt}), do: health_label(:corrupt)
+  defp file_status(track), do: track |> Health.blocking_problem() |> health_label()
 
   # Parse ms (no crash on junk), re-read the track fresh (no lost update), mutate, reload.
   @impl true

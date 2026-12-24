@@ -1,5 +1,6 @@
 defmodule Beatgrid.Imports.PlaylistMatches do
   @moduledoc "Finds playable files for a playlist by video ID, then by artist and title."
+  alias Beatgrid.Imports.SpotifyMatches
   alias Beatgrid.Library
   alias Beatgrid.Library.{Normalize, Tracks}
   alias Beatgrid.YouTube.TitleParser
@@ -15,9 +16,12 @@ defmodule Beatgrid.Imports.PlaylistMatches do
 
     Enum.zip(missing, credits)
     |> Enum.reduce(exact, fn {row, credit}, acc ->
-      case Map.get(by_credit, signature(credit), []) do
-        [file | _] -> Map.put(acc, row.id, file.id)
-        [] -> acc
+      # The credit drops "Ao vivo" and other version marks the video title carries.
+      with [file | _] <- Map.get(by_credit, signature(credit), []),
+           true <- SpotifyMatches.same_version?(row.title, credit.title) do
+        Map.put(acc, row.id, file.id)
+      else
+        _another_recording -> acc
       end
     end)
   end

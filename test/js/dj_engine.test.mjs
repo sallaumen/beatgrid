@@ -1223,6 +1223,74 @@ test("a manual crossfader move wins over the second phase of a bass swap", t => 
   assert.equal(engine.snapshot().xfadePos, 0.27)
 })
 
+for (const type of ["crossfade", "fade", "filter", "lowpass", "echo", "bass_swap"]) {
+  test(`closing the incoming deck by hand during ${type} keeps the record on the floor`, async t => {
+    const cancelled = []
+    const {engine, a, b, hint, tick} = booth(t, {transitionCancelled: e => cancelled.push(e.trackId)})
+    hint({type, from_ms: 48_000})
+    a.at(48)
+    await Promise.resolve()
+    tick(700)
+    engine.setCrossfader(0)
+    tick(30_000)
+    assert.equal(engine.snapshot().xfadePos, 0)
+    assert.equal(a.paused, false)
+    assert.equal(engine.decks.a.gain.gain.value, 1)
+    assert.equal(b.paused, true)
+    assert.equal(engine.sessionDeck(), "a")
+    assert.equal(cancelled.length, 1)
+  })
+}
+
+test("a quick cut back during a blend stays part of the blend", async t => {
+  const cancelled = []
+  const {engine, a, b, hint, tick} = booth(t, {transitionCancelled: e => cancelled.push(e)})
+  hint({type: "crossfade", from_ms: 48_000})
+  a.at(48)
+  await Promise.resolve()
+  tick(700)
+  engine.setCrossfader(0)
+  tick(300)
+  engine.setCrossfader(1)
+  tick(30_000)
+  assert.deepEqual(cancelled, [])
+  assert.equal(a.paused, true)
+  assert.equal(b.paused, false)
+})
+
+test("a resting MIDI fader cannot take the floor from the record AUTO put on air", async t => {
+  const away = []
+  const {engine, a, hint, tick} = booth(t, {handAway: e => away.push(e.control)})
+  const midi = code => engine.setCrossfader(code / 127, 1 / 127)
+  engine.setCrossfader(0)
+  midi(0)
+  hint({type: "cut", from_ms: 48_000, to_ms: 0})
+  a.at(48)
+  await Promise.resolve()
+  tick(1000)
+  assert.equal(engine.snapshot().xfadePos, 1)
+  midi(1)
+  midi(0)
+  assert.equal(engine.snapshot().xfadePos, 1, "noise at rest")
+  midi(12)
+  assert.equal(engine.snapshot().xfadePos, 1, "a bump")
+  assert.deepEqual(away, ["crossfader"])
+  midi(127)
+  midi(90)
+  assert.equal(engine.snapshot().xfadePos, 90 / 127, "the hand reached the position on screen")
+})
+
+test("a resting MIDI pitch fader cannot undo SYNC on the record that is playing", t => {
+  const {engine} = booth(t)
+  const step = .4 / 126
+  engine.setRate("a", 1, step)
+  engine.setRate("a", 1.06)
+  engine.setRate("a", 1 + step, step)
+  assert.equal(engine.decks.a.baseRate, 1.06)
+  engine.setRate("a", 1.08, step)
+  assert.equal(engine.decks.a.baseRate, 1.08, "a real move that crosses the tempo takes over")
+})
+
 test("AUTO waits for the DJ to release the armed platter at the end of the other deck", async t => {
   const {engine, a, b, hint, advances} = booth(t)
   hint(null)
@@ -6755,3 +6823,94 @@ test("chorus pickup preserves the singer's anticipation and refuses a missing be
   engine.armHint(hint)
   assert.ok(cueChorus(engine, hint, "rec", 39900).error)
 })
+
+test("a parked next hint retried every frame cannot revoke a brake between two playing decks", async t => {
+  const {engine, a, hint, advances, tick} = await scratchBooth(t, "one")
+  a.at(3)
+  hint(null, "two")
+  engine.playPause("b")
+  const next = {track: {id: "three", src: "three", bpm: 120}, transition: null, source_track_id: "two"}
+  assert.equal(engine.armHint(next), false)
+  engine.setCrossfader(.15)
+  assert.equal(engine.fireManual("brake").ok, true)
+  assert.equal(engine.armHint(next), false)
+  assert.equal(engine.armHint(next), false, "the next song is still waiting, not dropped")
+  tick(1200)
+  assert.deepEqual(advances.map(e => e.type), ["brake"])
+  assert.equal(engine.armHint(next), "a")
+})
+
+test("a faded-out record frees its deck even when the muted backup reaches the end first", async t => {
+  const freed = []
+  const {engine, a, hint} = await scratchBooth(t, "one", 2, {deckFreed: e => freed.push(e.deck)})
+  const create = engine.ctx.createBufferSource.bind(engine.ctx)
+  let voice
+  t.mock.method(engine.ctx, "createBufferSource", () => (voice = create()))
+  engine.decks.a.playDecoded(getDeckAudio("one"), 7)
+  const last = voice
+  hint(null, "two")
+  engine.playPause("b")
+  engine.setCrossfader(1)
+  a.end()
+  a.dispatchEvent(new Event("pause"))
+  assert.deepEqual(freed, [], "the recording still sounds")
+  engine.ctx.currentTime += 1
+  last.onended()
+  assert.equal(engine.decks.a.audible(), false)
+  assert.deepEqual(freed, ["a"])
+})
+
+for (const dead of [false, true]) {
+  test(`grabbing a nudged recording and letting go resumes it, dead backup: ${dead}`, async t => {
+    const id = "nudged-grab-" + dead
+    const {engine} = await scratchBooth(t, id, 2)
+    engine.stopAll()
+    engine.loadDeck("a", {id, src: "music"}, {autoplay: true})
+    const deck = engine.decks.a
+    engine.setVinylMode("a", true)
+    deck.playDecoded(getDeckAudio(id), 2, engine.deckMix("a"))
+    if (dead) { deck.el.pause(); deck.el.error = {code: 3}; deck.el.dispatchEvent(new Event("error")) }
+    engine.ctx.currentTime += .5
+    engine.jogTurn("a", 8)
+    assert.ok(deck.entry)
+    engine.jogTouch("a", true)
+    engine.jogTouch("a", false)
+    assert.ok(deck.audible())
+    assert.ok(deck.entry)
+    assert.equal(deck.playbackRate, 1)
+  })
+}
+
+test("a hot cue or loop wrap right after SYNC keeps the synced tempo", t => {
+  const {engine, deck} = spinningDeck(t, "b", false)
+  assert.ok(engine.sync("b"))
+  engine.cueTo("b", 4000)
+  engine.ctx.currentTime += .1
+  assert.equal(deck.baseRate, .9375)
+  assert.equal(deck.playbackRate, .9375)
+})
+
+test("a replacement parked on a verse enters from that verse at the natural end", async t => {
+  const {a, b, engine, hint, tick} = booth(t)
+  const planned = {type: "cut", from_ms: 60_000, to_ms: 500, finish_at_end: true, ending_gap_ms: 500}
+  hint(planned)
+  engine.loadDeck("b", {id: "verse", src: "verse", duration_ms: 60_000}, {atMs: 21_000})
+  engine.armHint({track: {id: "verse", src: "verse"}, transition: {...planned, to_ms: null}})
+  assert.equal(engine.decks.b.platterTime(), 21, "a reconnect sends the same hint again")
+  a.end()
+  tick(600)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+  assert.equal(b.currentTime, 21)
+})
+
+for (const wait of [0, 4000]) {
+  test(`AUTO reports a boundary the DJ postponed by ${wait} ms`, async t => {
+    const {engine, a, hint, advances} = booth(t)
+    hint({type: "cut", from_ms: 48_000, to_ms: 0})
+    if (wait) engine.postponeFire(wait)
+    a.at(48 + wait / 1000)
+    await Promise.resolve()
+    assert.deepEqual(advances.map(e => e.postponed), [wait > 0])
+  })
+}

@@ -15,15 +15,34 @@ defmodule BeatgridWeb.AudioController do
   alias Beatgrid.Mixes
   alias Beatgrid.Operations
 
-  def show(conn, %{"id" => id}) do
+  # `size` names the file a deck started with. Gain can replace it while the record plays,
+  # and the byte the browser asks for next would be another moment of the new file.
+  def show(conn, %{"id" => id} = params) do
     with {:ok, id} <- Ecto.UUID.cast(id),
-         %{rel_path: rel} <- Tracks.get(id),
-         path = Path.join(Library.library_root(), rel),
+         %{} = track <- Tracks.get(id),
+         path = started_with(track, params["size"]),
          true <- within_root?(path) and File.exists?(path) do
       serve(conn, path)
     else
       _ -> conn |> put_status(:not_found) |> text("Not found")
     end
+  end
+
+  defp started_with(track, size) do
+    current = Path.join(Library.library_root(), track.rel_path)
+
+    with true <- is_binary(size) and size != size_of(current),
+         backup when is_binary(backup) <- Operations.latest_gain_backup(track.id),
+         original = Path.join(Library.library_root(), backup),
+         ^size <- size_of(original) do
+      original
+    else
+      _ -> current
+    end
+  end
+
+  defp size_of(path) do
+    with {:ok, %{size: size}} <- File.stat(path), do: Integer.to_string(size)
   end
 
   def original(conn, %{"id" => id}) do

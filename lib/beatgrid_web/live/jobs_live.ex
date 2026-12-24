@@ -342,7 +342,6 @@ defmodule BeatgridWeb.JobsLive do
   # (Enrich/Recommend) only reference a track when their scope says so.
   @track_id_arg %{
     "AnalyzeWorker" => "track_id",
-    "ResolveSongWorker" => "track_id",
     "GainApplyWorker" => "track_id",
     "IntegrityCheckWorker" => "track_id",
     "LoudnessWorker" => "track_id",
@@ -496,7 +495,7 @@ defmodule BeatgridWeb.JobsLive do
                 Incluem tarefas descartadas e canceladas, com ou sem erro.
               </p>
               <p id="bulk-retry-paid-note" class="mt-0.5 text-body-sm text-ink-muted">
-                Tarefas pagas (AudD, Soundcharts) ficam fora de "Tentar todas novamente". Tente cada uma em Detalhes.
+                Tarefas pagas (AudD, Soundcharts) e reanálises de set ficam fora de "Tentar todas novamente". Tente cada uma em Detalhes.
               </p>
             </div>
             <div class="flex flex-wrap gap-2">
@@ -504,7 +503,7 @@ defmodule BeatgridWeb.JobsLive do
                 :if={not Jobs.paid_worker?(@worker)}
                 phx-click="retry_all_failed"
                 phx-disable-with="Recolocando…"
-                data-confirm="Recolocar na fila as tarefas descartadas e canceladas deste filtro? As pagas (AudD, Soundcharts) ficam de fora."
+                data-confirm="Recolocar na fila as tarefas descartadas e canceladas deste filtro? As pagas (AudD, Soundcharts) e as reanálises de set ficam de fora."
                 class="booth-feedback booth-press rounded-md border border-primary/30 bg-primary/10 px-3 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/15"
               >
                 Tentar todas novamente
@@ -764,6 +763,7 @@ defmodule BeatgridWeb.JobsLive do
     "youtube" => "YouTube",
     "mixes" => "Sets gravados",
     "scan" => "Disco",
+    "imports" => "Importação local",
     "soundcharts" => "Catálogo",
     "ai" => "IA",
     "default" => "Arquivos e backup"
@@ -1294,7 +1294,6 @@ defmodule BeatgridWeb.JobsLive do
     "ExpandWorker" => "Expandir playlist",
     "ImportWorker" => "Importar arquivos",
     "EnrichWorker" => "Enriquecer metadados",
-    "ResolveSongWorker" => "Resolver no Soundcharts",
     "ReResolveWorker" => "Re-resolver match",
     "ReevaluateWorker" => "Re-avaliar com IA",
     "ClassifyWorker" => "Classificar gênero com IA",

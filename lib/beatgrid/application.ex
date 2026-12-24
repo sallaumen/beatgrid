@@ -24,6 +24,8 @@ defmodule Beatgrid.Application do
   end
 
   defp boot(_type, _args) do
+    booted_at = DateTime.utc_now()
+
     # Structured logs for every Oban job (start/stop/exception, with worker, queue,
     # duration and the full error + stacktrace on failure). Without this, failed or
     # crashed background jobs are invisible. Idempotent — safe across hot restarts.
@@ -33,6 +35,7 @@ defmodule Beatgrid.Application do
     )
 
     Beatgrid.Analysis.attach_job_results()
+    Beatgrid.Jobs.attach_settled()
 
     children = [
       BeatgridWeb.Telemetry,
@@ -46,6 +49,14 @@ defmodule Beatgrid.Application do
       # Start to serve requests, typically the last entry
       BeatgridWeb.Endpoint
     ]
+
+    # After the endpoint: only the BEAM that owns the web port may judge whose jobs are dead.
+    children =
+      if Phoenix.Endpoint.server?(:beatgrid, BeatgridWeb.Endpoint) do
+        children ++ [{Beatgrid.Jobs.Orphans, booted_at: booted_at, name: Beatgrid.Jobs.Orphans}]
+      else
+        children
+      end
 
     # Upkeep that assumes an always-on server never fires on a machine that
     # naps: catch up on boot — a day-less backup gets one now. (Off in test.)

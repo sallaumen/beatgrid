@@ -13,6 +13,7 @@ defmodule Beatgrid.Events do
   | `analysis`        | `Beatgrid.Analysis`               | `{:analysis_tick}`                                  | Manutenção, Repertório         |
   | `loudness`        | `Beatgrid.Loudness`               | `{:loudness_tick}`                                  | Manutenção                     |
   | `markers_progress` | `Beatgrid.Markers`               | `{:markers_tick}`                                   | Manutenção                     |
+  | `jobs:settled`    | `Beatgrid.Jobs`                   | `job_settled()`                                     | Manutenção                     |
   | `backup`          | `Beatgrid.Backup`                 | `{:backup_tick}`                                    | Manutenção                     |
   | `youtube`         | `Beatgrid.YouTube`                | `{:youtube_tick}`                                   | Manutenção, Importações                         |
   | `enrich`          | `Beatgrid.YouTube` (`_enrich`)    | `{:enrich_progress, enrich_progress()}`             | Manutenção, Detalhe da faixa, Repertório |
@@ -34,6 +35,9 @@ defmodule Beatgrid.Events do
   | `sets:names`      | `Beatgrid.Sets` (`subscribe_names`) | `{:set_renamed, set_id}`, `{:set_list_changed, set_id}` | Set editor and booth pickers |
   | `sets:<id>`       | `Beatgrid.Sets` (`subscribe_set`) | `{:set_changed, set_id}`, `{:set_style_changed, set_id}` | Set editor (order and suggestions), booth (queue edits, deletion and namesake labels) |
   """
+
+  @typedoc "A job of this worker, by module name, finished, failed for good or was cancelled."
+  @type job_settled :: {:job_settled, String.t()}
 
   @typedoc "A local analysis job reached a terminal state for this track."
   @type analysis_finished ::
@@ -170,7 +174,10 @@ defmodule Beatgrid.Events do
   Stage ticks of an online-set pipeline (download/analyze/recognize/DJ
   detection). A `"dj_vision"` tick marks an OCR grid in progress.
   `"dj_vision_done"` means the image-derived DJ parts have been stored and
-  can be read. `"cut_done"` carries the new library track's id and title.
+  can be read. `"dj_none"` means a detection ended without finding a DJ and
+  kept the division. `"analysis_kept"` means an analysis changed nothing
+  because the segments were edited after its request.
+  `"cut_done"` carries the new library track's id and title.
   """
   @type mix_progress :: %{
           :mix_id => Ecto.UUID.t(),

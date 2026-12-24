@@ -7,6 +7,7 @@ defmodule BeatgridWeb.MaintenanceLive do
   alias Beatgrid.{Backup, Dashboard, Integrations}
   alias Beatgrid.Dashboard.Preview
   alias Beatgrid.Jobs.Failure
+  alias Beatgrid.Library.Normalize
   alias BeatgridWeb.{MaintenanceNavigation, TrackNavigation}
 
   # A longer list is narrowed by the search field instead of being rendered whole.
@@ -94,6 +95,10 @@ defmodule BeatgridWeb.MaintenanceLive do
   # An undo asked from another screen still changes the batches listed here.
   def handle_info({event, _other}, socket) when event in [:batch_undone, :batch_undo_failed],
     do: {:noreply, apply_result(socket, Dashboard.refresh(:loudness_tick))}
+
+  def handle_info({:job_settled, _worker} = event, socket) do
+    {:noreply, apply_result(socket, Dashboard.refresh(event))}
+  end
 
   def handle_info({:lyrics_changed, _track_id} = event, socket) do
     {:noreply, apply_result(socket, Dashboard.refresh(event))}
@@ -241,8 +246,8 @@ defmodule BeatgridWeb.MaintenanceLive do
                 <.action preview="map_markers" open={@preview} disabled={@markers_unmapped == 0}>
                   Mapear faltantes ({@markers_unmapped})
                 </.action>
-                <.action preview="remap_markers" open={@preview} disabled={@markers_queue > 0}>
-                  {if @markers_queue > 0, do: "Mapeamento em andamento…", else: "Remapear tudo"}
+                <.action preview="remap_markers" open={@preview} disabled={running?(@run_markers)}>
+                  {if running?(@run_markers), do: "Mapeamento em andamento…", else: "Remapear tudo"}
                 </.action>
               </:actions>
               <:detail>
@@ -744,11 +749,13 @@ defmodule BeatgridWeb.MaintenanceLive do
     """
   end
 
+  defp running?(run), do: run != nil and run.active > 0
+
   attr :run, :map, default: nil
   attr :key, :string, required: true
   attr :section, :string, required: true
 
-  # Read from the job table on every tick, so a reload shows the same line.
+  # Read from the job table on every tick and whenever a job ends, so a reload shows the same line.
   defp run_status(%{run: nil} = assigns), do: ~H""
 
   defp run_status(%{run: %{active: active}} = assigns) when active > 0 do
@@ -926,11 +933,11 @@ defmodule BeatgridWeb.MaintenanceLive do
   defp filter_rows(rows, ""), do: rows
 
   defp filter_rows(rows, query) do
-    needle = String.downcase(query)
+    needle = Normalize.normalize(query)
 
     Enum.filter(rows, fn row ->
       [row.title, row.artist, row.folder]
-      |> Enum.any?(&(is_binary(&1) and String.contains?(String.downcase(&1), needle)))
+      |> Enum.any?(&String.contains?(Normalize.normalize(&1), needle))
     end)
   end
 

@@ -31,6 +31,18 @@ defmodule Beatgrid.SoundchartsTest do
     )
   end
 
+  defp suspect_track do
+    insert(:track,
+      tag_title: "Sina",
+      tag_artist: "Djavan",
+      norm_artist: "djavan",
+      norm_title: "sina",
+      soundcharts_song: insert(:soundcharts_song),
+      sc_match_confidence: :low,
+      quality_issues: [:truncated]
+    )
+  end
+
   describe "resolve_track/1" do
     test "matches by artist, fetches metadata, caches the song, links the track, logs calls" do
       track =
@@ -147,6 +159,92 @@ defmodule Beatgrid.SoundchartsTest do
       assert reloaded.soundcharts_song_id == song.id
       assert reloaded.sc_match_confidence == :high
       refute :truncated in reloaded.quality_issues
+    end
+
+    test "re_resolve/1 keeps the current match when Soundcharts does not answer" do
+      %{soundcharts_song_id: song_id} = track = suspect_track()
+
+      expect(Mock, :search_song, fn "Djavan Sina" -> {:error, :timeout} end)
+
+      assert {:error, :timeout} = Soundcharts.re_resolve(track)
+
+      assert %{
+               soundcharts_song_id: ^song_id,
+               sc_match_confidence: :low,
+               quality_issues: [:truncated],
+               sc_attempted_at: nil
+             } = Tracks.get(track.id)
+    end
+
+    test "re_resolve/1 keeps the current match when the quota is at the floor" do
+      %{soundcharts_song_id: song_id} = track = suspect_track()
+
+      %ApiCall{}
+      |> ApiCall.changeset(%{
+        provider: "soundcharts",
+        endpoint: "song/get",
+        success: true,
+        quota_remaining: Accounts.floor(),
+        occurred_at: DateTime.truncate(DateTime.utc_now(), :second)
+      })
+      |> Repo.insert!()
+
+      assert {:error, :budget_exhausted} = Soundcharts.re_resolve(track)
+      assert %{soundcharts_song_id: ^song_id, sc_match_confidence: :low} = Tracks.get(track.id)
+    end
+
+    test "re_resolve/1 unlinks on a definitive no-match and records the paid attempt" do
+      track = suspect_track()
+
+      expect(Mock, :search_song, fn "Djavan Sina" -> search_response([]) end)
+
+      assert {:error, :no_match} = Soundcharts.re_resolve(track)
+
+      assert %{soundcharts_song_id: nil, sc_match_confidence: nil, quality_issues: []} =
+               unlinked = Tracks.get(track.id)
+
+      # The batch flow only searches tracks that were never attempted.
+      assert unlinked.sc_attempted_at
+    end
+
+    test "a very long title is paid once and kept whole" do
+      title = "Pot-pourri: " <> String.duplicate("Asa Branca / ", 25)
+      tracks = insert_pair(:track, tag_title: "Pot-pourri", norm_title: "pot pourri")
+      item = %{uuid: "uuid-1", name: "Pot-pourri", credit_name: "Trio", release_date: nil}
+
+      expect(Mock, :search_song, 2, fn _term -> search_response([item]) end)
+
+      expect(Mock, :get_song, fn "uuid-1" ->
+        attrs = song_attrs(%{name: title, raw: %{"name" => title}})
+        {:ok, %Response{data: attrs, quota_remaining: 998, status: 200}}
+      end)
+
+      for track <- tracks do
+        assert {:ok, song} = Soundcharts.resolve_track(track)
+        assert Tracks.get(track.id).soundcharts_song_id == song.id
+        assert %{tempo_bpm: 141.57, camelot: "10A", raw: %{"name" => ^title}} = Repo.reload!(song)
+        assert song.name == title
+      end
+    end
+
+    test "a value of an unexpected type costs its column, not the paid answer" do
+      track = insert(:track, tag_title: "Disritmia")
+
+      expect(Mock, :search_song, fn _term ->
+        search_response([%{uuid: "uuid-1", name: "Disritmia", credit_name: "Casuarina"}])
+      end)
+
+      expect(Mock, :get_song, fn "uuid-1" ->
+        attrs = song_attrs(%{duration_seconds: 215.4, raw: %{"duration" => 215.4}})
+        {:ok, %Response{data: attrs, quota_remaining: 998, status: 200}}
+      end)
+
+      assert {:ok, song} = Soundcharts.resolve_track(track)
+
+      assert %{duration_seconds: nil, tempo_bpm: 141.57, raw: %{"duration" => 215.4}} =
+               Repo.reload!(song)
+
+      assert Tracks.get(track.id).soundcharts_song_id == song.id
     end
 
     test "returns :no_match when the search yields nothing" do
@@ -370,6 +468,16 @@ defmodule Beatgrid.SoundchartsTest do
   end
 
   describe "backfill/0" do
+    test "a very long cached title does not stop the run" do
+      title = String.duplicate("Asa Branca / ", 25)
+      raw = %{"uuid" => "long", "name" => title, "duration" => 200}
+      long = insert(:soundcharts_song, sc_uuid: "long", raw: raw)
+      insert(:track, soundcharts_song: long)
+
+      assert %{songs: 1, tracks: 1} = Soundcharts.backfill()
+      assert %{duration_seconds: 200, raw: ^raw} = Repo.reload!(long)
+    end
+
     test "re-derives Lean+ columns, confidence and truncated from cached raw (no API)" do
       raw = %{
         "uuid" => "u9",

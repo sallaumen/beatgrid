@@ -24,7 +24,7 @@ defmodule Beatgrid.Jobs do
   @max_job_id 9_223_372_036_854_775_807
   # Workers whose every run may spend AudD or Soundcharts calls. A bulk retry
   # skips them; the DJ retries those one job at a time.
-  @paid_workers ~w(MixRecognizeWorker ResolveSongWorker ReResolveWorker EnrichWorker)
+  @paid_workers ~w(MixRecognizeWorker ReResolveWorker EnrichWorker)
 
   @doc "All job state names supported by Oban."
   @spec states() :: [String.t()]
@@ -158,6 +158,31 @@ defmodule Beatgrid.Jobs do
 
   def follow_download(job, _batch), do: {:ok, job}
 
+  @doc """
+  Makes the waiting batch downloads wait at least `seconds` more, so a single song asks YouTube
+  whether its limit is over. Songs requested one by one keep their own delay.
+  """
+  @spec hold_batch_downloads(pos_integer()) :: non_neg_integer()
+  def hold_batch_downloads(seconds) do
+    until = DateTime.add(DateTime.utc_now(), seconds)
+
+    waiting =
+      Oban.Job
+      |> maybe_filter_worker("DownloadWorker")
+      |> where([j], j.priority == 1 and j.state in ["available", "retryable"])
+      |> where([j], j.scheduled_at < ^until)
+      |> select([j], %{id: j.id})
+      # Skipping rows held by a confirmation or a starting slot rules out a deadlock.
+      |> lock("FOR UPDATE SKIP LOCKED")
+
+    {count, _} =
+      Oban.Job
+      |> join(:inner, [j], w in subquery(waiting), on: w.id == j.id)
+      |> Repo.update_all(set: [state: "retryable", scheduled_at: until])
+
+    count
+  end
+
   @doc "Whether a folder already has a recommendation search in flight."
   @spec folder_recommendation_pending?(String.t() | nil) :: boolean()
   def folder_recommendation_pending?(nil), do: false
@@ -182,11 +207,13 @@ defmodule Beatgrid.Jobs do
 
   @doc """
   Re-queues every failed (discarded/cancelled) job, optionally of one `worker`,
-  except jobs that may spend provider quota directly or through import enrichment.
+  except jobs that may spend provider quota directly or through import enrichment, and
+  reanalyses that would replace the segments of a recorded set.
   Those jobs can be retried individually. Returns the count.
   """
   @spec retry_failed(String.t() | nil) :: non_neg_integer()
-  def retry_failed(worker \\ nil), do: worker |> failed_query() |> retry_unpaid()
+  def retry_failed(worker \\ nil),
+    do: worker |> failed_query() |> where([j], is_nil(j.args["replaces"])) |> retry_unpaid()
 
   @doc "Re-queues the failed jobs among `ids` (one failure group), under the same paid-work rule."
   @spec retry_group([pos_integer()]) :: non_neg_integer()
@@ -374,6 +401,36 @@ defmodule Beatgrid.Jobs do
       _unset -> 1
     end
   end
+
+  @settled_topic "jobs:settled"
+
+  @doc "Hear every job that ended, whatever the outcome (contract: `Beatgrid.Events.job_settled/0`)."
+  @spec subscribe_settled() :: :ok | {:error, term()}
+  def subscribe_settled, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, @settled_topic)
+
+  @doc false
+  def attach_settled do
+    :telemetry.attach_many(
+      {__MODULE__, :settled},
+      [[:oban, :job, :stop], [:oban, :job, :exception]],
+      &__MODULE__.handle_settled/4,
+      nil
+    )
+  end
+
+  # Oban emits this after it stored the outcome, so whoever reads the job table on
+  # hearing it finds the job finished. A worker announcing from `perform` cannot
+  # promise that, and says nothing when it fails.
+  @doc false
+  def handle_settled(_event, _measurements, %{worker: worker, state: state}, _config)
+      when state in [:success, :cancelled, :discard] do
+    Phoenix.PubSub.broadcast(Beatgrid.PubSub, @settled_topic, {:job_settled, worker})
+  rescue
+    # PubSub may be down on shutdown; telemetry detaches a handler that raises.
+    ArgumentError -> :ok
+  end
+
+  def handle_settled(_event, _measurements, _metadata, _config), do: :ok
 
   @doc "Cancels the jobs of `worker` that have not started; the ones executing finish."
   @spec cancel_waiting(module()) :: non_neg_integer()

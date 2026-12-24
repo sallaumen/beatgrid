@@ -36,9 +36,6 @@ defmodule Beatgrid.Playback do
   @doc "Release the calling player’s now-playing pointer."
   defdelegate release_now_playing(), to: NowPlaying, as: :release
 
-  @doc "Reset the pointer to empty without broadcasting (player teardown)."
-  defdelegate reset_now_playing(), to: NowPlaying, as: :reset
-
   @doc "Subscribe the caller to now-playing updates (`{:now_playing, %{track_id, set_id}}`)."
   defdelegate subscribe(), to: NowPlaying
 

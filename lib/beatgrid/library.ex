@@ -59,27 +59,6 @@ defmodule Beatgrid.Library do
   end
 
   @doc """
-  Copies audio files from `source_dir` into `_Inbox`, recording provenance
-  (`source_playlist`). Skips files whose content already exists in the library
-  (exact-hash dedup). Originals are left untouched.
-  """
-  @spec import_from(String.t()) ::
-          {:ok, %{imported: non_neg_integer(), skipped: non_neg_integer()}}
-  def import_from(source_dir) do
-    source_dir = Path.expand(source_dir)
-    File.mkdir_p!(abs_path("_Inbox"))
-
-    {summary, _seen} =
-      source_dir
-      |> FileInfo.audio_files()
-      |> Enum.reduce({%{imported: 0, skipped: 0}, library_hashes()}, fn file, {acc, seen} ->
-        import_one(file, source_dir, acc, seen)
-      end)
-
-    {:ok, summary}
-  end
-
-  @doc """
   Commits a reviewed import: for each `{source_path, overrides}` item, copies the
   file into `_Inbox` (skipping content-hash duplicates) and creates a track with
   the reviewed artist/title overlaid onto the file's own tags. Broadcasts
@@ -100,7 +79,7 @@ defmodule Beatgrid.Library do
       items
       |> Enum.with_index(1)
       |> Enum.reduce(initial, fn {item, done}, acc ->
-        acc = record_import(import_reviewed(item), item, acc)
+        acc = item |> import_isolated() |> record_import(item, acc)
         broadcast_import(%{progress | done: done, imported: acc.imported})
         acc
       end)
@@ -114,6 +93,13 @@ defmodule Beatgrid.Library do
   defp record_import({:error, reason}, item, acc) do
     failure = %{file: Path.basename(item["source_path"]), reason: inspect(reason)}
     %{acc | failed: acc.failed + 1, failures: [failure | acc.failures]}
+  end
+
+  # One file the catalogue refuses must not cost the DJ the files after it.
+  defp import_isolated(item) do
+    import_reviewed(item)
+  rescue
+    error in [Postgrex.Error, Ecto.ConstraintError] -> {:error, Exception.message(error)}
   end
 
   defp import_reviewed(%{"source_path" => src} = item) do
@@ -409,6 +395,7 @@ defmodule Beatgrid.Library do
 
   defp publish_manual_move(track, folder_key, dir, batch_id) do
     with {:ok, current} <- lock_source(track),
+         :ok <- ensure_in_library(current),
          :ok <- ensure_not_already_there(current, folder_key),
          :ok <- check_source(abs_path(current.rel_path)),
          {:ok, move} <-
@@ -438,6 +425,10 @@ defmodule Beatgrid.Library do
       })
     end
   end
+
+  # A quarantined track leaves through Resgate, which also gives it its status back.
+  defp ensure_in_library(%Track{status: :quarantined}), do: {:error, :quarantined}
+  defp ensure_in_library(_track), do: :ok
 
   defp ensure_not_already_there(%Track{genre_folder: key}, key), do: {:error, :already_there}
   defp ensure_not_already_there(_track, _folder_key), do: :ok
@@ -472,7 +463,9 @@ defmodule Beatgrid.Library do
           {:ok, Track.t()} | {:error, term()}
   def rename_reviewed(track, target) do
     with_source(track, fn current ->
-      with {:ok, rel} <- reviewed_path(current, target), do: move_to_path(current, rel, %{})
+      with :ok <- ensure_in_library(current),
+           {:ok, rel} <- reviewed_path(current, target),
+           do: move_to_path(current, rel, %{})
     end)
   end
 
@@ -490,7 +483,7 @@ defmodule Beatgrid.Library do
   defp reviewed_path(track, name) do
     with {:ok, safe} <- safe_filename(name) do
       requested = replace_filename(track.rel_path, safe)
-      rel = if requested == track.rel_path, do: requested, else: ensure_unique(requested)
+      rel = free_path(requested, track.rel_path)
       with :ok <- Filename.check_path(rel), do: {:ok, rel}
     end
   end
@@ -512,6 +505,28 @@ defmodule Beatgrid.Library do
   def quarantine(%Track{status: :quarantined}), do: {:error, :already_quarantined}
 
   def quarantine(track), do: with_source(track, &quarantine_locked(&1, nil))
+
+  @doc "Quarantines a track the DJ chose and records its folder, so Resgate can send it back."
+  @spec quarantine_by_hand(Track.t(), Ecto.UUID.t()) :: {:ok, Track.t()} | {:error, term()}
+  def quarantine_by_hand(%Track{status: :quarantined}, _batch), do: {:error, :already_quarantined}
+
+  def quarantine_by_hand(track, batch_id) do
+    with_source(track, fn %{rel_path: from} = current ->
+      # Moving the file comes last: nothing after it may roll the catalogue back.
+      to = ensure_unique(Path.join("_Quarantine", current.filename))
+
+      operation = %{
+        track_id: current.id,
+        kind: :quarantine,
+        from: from,
+        to: to,
+        batch_id: batch_id,
+        suggestion_id: nil
+      }
+
+      with {:ok, _} <- Operations.record(operation), do: quarantine_locked(current, nil)
+    end)
+  end
 
   @doc "Keep a confirmed video's replacement on the quarantined row, never in either audio file."
   @spec quarantine_duplicate(Track.t(), Ecto.UUID.t(), Track.t()) ::
@@ -572,7 +587,9 @@ defmodule Beatgrid.Library do
   end
 
   defp do_move(track, dest_rel, extra_attrs) do
-    with_source(track, &move_file(&1, dest_rel, extra_attrs))
+    with_source(track, fn current ->
+      with :ok <- ensure_in_library(current), do: move_file(current, dest_rel, extra_attrs)
+    end)
   end
 
   defp with_source(track, action) do
@@ -587,7 +604,7 @@ defmodule Beatgrid.Library do
     do: Tracks.update(track, extra_attrs)
 
   defp move_file(track, dest_rel, extra_attrs),
-    do: move_to_path(track, ensure_unique(dest_rel), extra_attrs)
+    do: move_to_path(track, free_path(dest_rel, track.rel_path), extra_attrs)
 
   defp move_to_path(%Track{rel_path: rel} = track, rel, extra_attrs),
     do: Tracks.update(track, extra_attrs)
@@ -618,6 +635,27 @@ defmodule Beatgrid.Library do
     end)
   end
 
+  @doc """
+  Moves a finished file onto `rel`. Whatever was there goes to `_Quarantine`
+  first, because the library never deletes audio on its own. Call it last, inside
+  `transact_publication/1`.
+  """
+  @spec replace_file(Path.t(), String.t()) :: :ok | {:error, File.posix()}
+  def replace_file(source, rel) do
+    with :ok <- set_aside(rel), do: File.rename(source, abs_path(rel))
+  end
+
+  defp set_aside(rel) do
+    if File.exists?(abs_path(rel)) do
+      aside = ensure_unique(Path.join("_Quarantine", Path.basename(rel)))
+
+      with :ok <- File.mkdir_p(abs_path("_Quarantine")),
+           do: File.rename(abs_path(rel), abs_path(aside))
+    else
+      :ok
+    end
+  end
+
   defp lock_source(track) do
     case Tracks.lock_at_path(track.id, track.rel_path) do
       nil -> {:error, :source_missing}
@@ -645,6 +683,23 @@ defmodule Beatgrid.Library do
   @spec unique_rel_path(String.t()) :: String.t()
   def unique_rel_path(rel), do: ensure_unique(rel)
 
+  defp free_path(rel, owned), do: if(own_path?(rel, owned), do: rel, else: ensure_unique(rel))
+
+  # macOS sees "xote.mp3" and "Xote.mp3" as one file, so a track's new spelling is not a
+  # collision with itself.
+  defp own_path?(rel, rel), do: true
+  defp own_path?(_rel, nil), do: false
+
+  defp own_path?(rel, owned) do
+    fold(rel) == fold(owned) and file_id(rel) == file_id(owned) and not reserved_path?(rel, nil)
+  end
+
+  defp fold(rel), do: rel |> String.normalize(:nfc) |> String.downcase()
+
+  defp file_id(rel) do
+    with {:ok, stat} <- File.stat(abs_path(rel)), do: {stat.major_device, stat.inode}
+  end
+
   defp ensure_unique(rel, restore_sha \\ nil) do
     if File.exists?(abs_path(rel)) or reserved_path?(rel, restore_sha),
       do: ensure_unique(bump(rel), restore_sha),
@@ -665,7 +720,7 @@ defmodule Beatgrid.Library do
     with {:ok, name} <- Filename.canonical(artist, title, ext, dir, version) do
       rel = if dir == ".", do: name, else: Path.join(dir, name)
 
-      if rel != owned and (File.exists?(abs_path(rel)) or reserved_path?(rel, nil)),
+      if not own_path?(rel, owned) and (File.exists?(abs_path(rel)) or reserved_path?(rel, nil)),
         do: available_credit_path(artist, title, ext, dir, owned, version + 1),
         else: {:ok, rel}
     end
@@ -699,41 +754,10 @@ defmodule Beatgrid.Library do
     end
   end
 
-  defp import_one(file, source_dir, acc, seen) do
-    info = FileInfo.read(file)
-    sha = info.content_sha256
-
-    if is_binary(sha) and MapSet.member?(seen, sha) do
-      {Map.update!(acc, :skipped, &(&1 + 1)), seen}
-    else
-      dest_rel = ensure_unique(Path.join("_Inbox", info.filename), sha)
-      File.cp!(file, abs_path(dest_rel))
-
-      attrs =
-        Map.merge(info, %{
-          filename: Path.basename(dest_rel),
-          rel_path: dest_rel,
-          source_playlist: source_playlist(file, source_dir),
-          status: :present,
-          last_scanned_at: DateTime.truncate(DateTime.utc_now(), :second)
-        })
-
-      {:ok, _track} = Tracks.upsert_by_path(attrs)
-      {Map.update!(acc, :imported, &(&1 + 1)), MapSet.put(seen, sha)}
-    end
-  end
-
   defp library_hashes do
     Tracks.list_by(status: :present)
     |> Enum.map(& &1.content_sha256)
     |> Enum.reject(&is_nil/1)
     |> MapSet.new()
-  end
-
-  defp source_playlist(file, source_dir) do
-    case file |> Path.relative_to(source_dir) |> Path.split() do
-      [_filename] -> Path.basename(source_dir)
-      [top | _rest] -> top
-    end
   end
 end

@@ -44,4 +44,24 @@ defmodule Beatgrid.YouTube.PlaylistMatchesTest do
     assert {:ok, _} = Preview.confirm(rows, Enum.map(rows, & &1.id), nil)
     assert [%{args: %{"video_id" => "ccccccccccc"}}] = all_enqueued(worker: DownloadWorker)
   end
+
+  @tag :tmp_dir
+  test "a live recording is not replaced by the studio file", %{tmp_dir: root} do
+    studio = insert(:track, rel_path: "studio.mp3", norm_artist: "trio", norm_title: "baile")
+    File.write!(Path.join(root, studio.rel_path), "audio")
+    id = "aaaaaaaaaaa"
+
+    row = %{
+      id: id,
+      title: "Trio - Baile | Ao Vivo em Caruaru",
+      url: "https://www.youtube.com/watch?v=" <> id,
+      playlist_url: "https://www.youtube.com/playlist?list=PL1",
+      playlist_index: 1,
+      playlist_title: "Festa"
+    }
+
+    assert {:ok, batch} = Preview.confirm([row], [id], nil)
+    refute batch == :already_present
+    assert [%{args: %{"video_id" => ^id}}] = all_enqueued(worker: DownloadWorker)
+  end
 end
