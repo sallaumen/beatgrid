@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {tripVersionPath, tripTransportLabel, tripTransitionLabel} from "../../assets/js/dj/trip_identity.js"
+import {splitCountdown} from "../../assets/js/dj/trip_screen.js"
 
 const studio = {id: "studio", identity_key: ["sina", "djavan"], rel_path: "MPB/Sina - estúdio.mp3"}
 const live = {id: "live", identity_key: ["sina", "djavan"], rel_path: "_Inbox/Sina - ao vivo.mp3"}
@@ -41,4 +42,11 @@ test("trip transition text uses the server label without exposing engine keys", 
   assert.equal(tripTransitionLabel({track: live, transition: {type: "echo", breather: true}, transition_label: "ECO"}), "Respiro · ECO")
   assert.equal(tripTransitionLabel({track: live, transition: null, transition_label: "SEQ"}), "SEQ")
   assert.equal(tripTransitionLabel(null), "")
+})
+
+test("the trip clock separates the number read from afar from its words", () => {
+  assert.deepEqual(splitCountdown("em 1:47"), ["em ", "1:47"])
+  assert.deepEqual(splitCountdown("Respiro · próxima em 8s"), ["Respiro · próxima em ", "8s"])
+  assert.deepEqual(splitCountdown("Carregando a próxima faixa…"), ["Carregando a próxima faixa…", ""])
+  assert.deepEqual(splitCountdown("—"), ["—", ""])
 })

@@ -513,7 +513,7 @@ export const DjConsole = {
     this.releaseKeyboard = mountBoothKeyboard(this, byId("dj-rehearse-dialog"))
 
     this.trip = mountTrip({
-      doc: document, engine: this.engine, clearToast: id => this.clearToast(id),
+      doc: document, engine: this.engine, accents: ACCENTS, clearToast: id => this.clearToast(id),
       actions: {
         fire: () => this.actFire(), postpone: () => this.actPostpone(15_000),
         cancel: () => this.actCancel(), auto: () => this.actAuto(),
@@ -547,7 +547,7 @@ export const DjConsole = {
       const handoff = this.handoff.active ? this.engine.snapshot() : null
       if (handoff && !handoff.transitioning) this.handoff.clear()
       this.paintCountdown(handoff)
-      this.trip.paint({tracks: this.tracks, hint: this.hint})
+      this.trip.paint({tracks: this.tracks, hint: this.hint, waves: this.waves})
       this.paintTransitions()
       this.scratch.paint()
       if (this.pendingHint) this.armHint(this.pendingHint)
@@ -914,13 +914,12 @@ export const DjConsole = {
       if (clock.firstElementChild.textContent !== label) clock.firstElementChild.textContent = label
       if (clock.lastElementChild.textContent !== time) clock.lastElementChild.textContent = time
     }
-    for (const id of ["dj-countdown", "trip-countdown"]) {
-      const el = byId(id)
-      if (el) {
-        if (el.textContent !== text) el.textContent = text
-        el.style.color = color
-      }
+    const card = byId("dj-countdown")
+    if (card) {
+      if (card.textContent !== text) card.textContent = text
+      card.style.color = color
     }
+    this.trip.countdown(text, color)
   },
 
   updated() {
