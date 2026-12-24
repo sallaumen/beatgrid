@@ -37,6 +37,7 @@ import {recallSplice} from "./record_source.js"
 import {startDecodedEntry} from "./decoded_entry.js"
 import {createPassage} from "./passage.js"
 import {BREATHER_TAIL_S, autoTransition, endingRestHeardMs, fitScale, introWindowS, openingRestMs, passageExit, remainingRestMs, silentLeadMs} from "./passage_timing.js"
+import {createRestClock} from "./rest_clock.js"
 import {createProgramMeter, observeRoomPassage} from "./passage_meter.js"
 import {scheduleBlend} from "./blend_curve.js"
 import {createRehearsal, CUT_OVERLAP_S, rehearsalOverlap, scheduleRehearsalBass} from "./rehearsal.js"
@@ -840,7 +841,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // "Ainda não!": offset added to the AUTO fire point for the CURRENT
     // boundary only — cleared whenever the boundary advances or changes hands.
     postponeMs: 0,
-    // Breather in progress. A null deadline means its outgoing phrase is still playing.
+    // Breather in progress. Until its rest begins, the outgoing phrase is still playing.
     breatherGap: null,
     stopScratchDrop: null,
     // User "comprimento" knob: scales every transition's timings around the
@@ -1337,8 +1338,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function retryReadyHint(deck) {
     if (state.hint?.deck !== deck.id || !hintFireable(state.hint)) return
-    const gap = activeBreatherGap()
-    if (gap && gap.deadline <= performance.now()) gap.start()
+    const rest = state.breatherGap?.rest
+    if (rest?.overdue) rest.end()
     else if (state.waitingForNext) handleEnded(decks[state.activeDeck])
   }
 
@@ -2172,21 +2173,43 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     // qualquer outro estilo: a música simplesmente acaba, seca — também é lindo
 
+    const restMs = naturalGap
+      ? remainingRestMs(getDeckAudio(from.trackId), timingOf(from), transition.ending_gap_ms)
+      : Math.max(transition.gap_ms ?? 3000, 0)
     // Keep the outgoing track as the set pointer through its tail and the gap.
     // A set edit may replace the receiving track while the room is silent.
     const gap = {
       naturalEnding: Boolean(naturalGap),
       fromTrackId: event.fromTrackId,
       fromMs: event.atMs,
-      durationMs: naturalGap ? remainingRestMs(getDeckAudio(from.trackId), timingOf(from), transition.ending_gap_ms) : Math.max(transition.gap_ms ?? 3000, 0),
-      deadline: null,
-      timer: null,
-      openingCredit: 0,
       mutedSide: null,
       attemptedLoad: null,
+      rest: createRestClock(restMs, {
+        isOpen: () => roomAvailable && token === state.transitionToken && state.breatherGap === gap && !state.cancelEntry,
+        openingMs: () => openingRestMs(state.hint?.transition, receiving()) ?? 0,
+        enter({byHand, credited}) {
+          if (!hintFireable(state.hint) || (!byHand && gap.attemptedLoad === to.loadToken)) return
+          // canplay can repeat after a refusal. Only another load or an explicit
+          // retry may release the same silence, even if the old record ended.
+          gap.attemptedLoad = to.loadToken
+          const planned = hintPosition(state.hint)
+          const direct = naturalGap && credited && !byHand && event.toTrackId === to.trackId
+          const entryMs = direct ? silentLeadMs(state.hint.transition, receiving(), getDeckAudio(to.trackId)) || planned : planned
+          state.pendingEntry = to.id
+          receiveEntry(from, to, entryMs, cue => {
+            state.breatherGap = null
+            if (naturalGap) return cut(from, to, cue, event)
+            if (ownsOutgoing(from, token)) resetChain(from)
+            playCachedCue(to, cue)
+            riseIncoming(to, 0.4, cue === null)
+            setXfadeTo(sideOf(to.id), 0.3)
+            handoff(from, to, event)
+            emit("deckFreed", {deck: from.id})
+          })
+        },
+      }),
       beginGap() {
-        if (token !== state.transitionToken || gap.deadline !== null) return
-        clearTimeout(gap.timer)
+        if (token !== state.transitionToken || gap.rest.begun) return
         const ringing = echoPhrase || from.echoSend.gain.value >= 0.0001 || from.echoTailUntil > ctx.currentTime
         const release = ringing && ownsOutgoing(from, token)
         if (release) {
@@ -2198,48 +2221,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
             out.linearRampToValueAtTime(0, ctx.currentTime + RAMP.echoReleaseMs / 1000)
           }
         }
-        const credit = !naturalGap && !paddedEnd && !ringing ? trioRestCredit(from, event, armedAt) : 0
-        const wait = Math.max(0, gap.durationMs - credit) + (release && gap.durationMs > 0 ? RAMP.echoReleaseMs : 0)
-        if (naturalGap && !ringing) {
-          gap.openingCredit = Math.min(gap.durationMs, openingRestMs(transition, receiving()) ?? 0)
-        }
-        gap.deadline = performance.now() + wait - gap.openingCredit
-        gap.timer = setTimeout(gap.start, wait - gap.openingCredit)
-      },
-      start(retry = false) {
-        if (!roomAvailable || token !== state.transitionToken || state.breatherGap !== gap || state.cancelEntry) return
-        // A replacement, a hand cue or a rate change may withdraw the
-        // original credit. Recheck before launch, except for an explicit T.
-        if (!retry && gap.openingCredit > 0) {
-          const credit = Math.min(gap.openingCredit, openingRestMs(state.hint?.transition, receiving()) ?? 0)
-          gap.deadline += gap.openingCredit - credit
-          gap.openingCredit = credit
-          const left = gap.deadline - performance.now()
-          if (left > 0) {
-            clearTimeout(gap.timer)
-            gap.timer = setTimeout(gap.start, left)
-            return
-          }
-        }
-        gap.deadline = performance.now()
-        clearTimeout(gap.timer)
-        if (!hintFireable(state.hint) || (!retry && gap.attemptedLoad === to.loadToken)) return
-        // canplay can repeat after a refusal. Only another load or an explicit
-        // retry may release the same silence, even if the old record ended.
-        gap.attemptedLoad = to.loadToken
-        const planned = hintPosition(state.hint)
-        const direct = naturalGap && gap.openingCredit > 0 && !retry && event.toTrackId === to.trackId
-        const entryMs = direct ? silentLeadMs(state.hint.transition, receiving(), getDeckAudio(to.trackId)) || planned : planned
-        state.pendingEntry = to.id
-        receiveEntry(from, to, entryMs, cue => {
-          state.breatherGap = null
-          if (naturalGap) return cut(from, to, cue, event)
-          if (ownsOutgoing(from, token)) resetChain(from)
-          playCachedCue(to, cue)
-          riseIncoming(to, 0.4, cue === null)
-          setXfadeTo(sideOf(to.id), 0.3)
-          handoff(from, to, event)
-          emit("deckFreed", {deck: from.id})
+        gap.rest.begin({
+          heardMs: !naturalGap && !paddedEnd && !ringing ? trioRestCredit(from, event, armedAt) : 0,
+          releaseMs: release ? RAMP.echoReleaseMs : 0,
+          creditMs: naturalGap && !ringing ? openingRestMs(transition, receiving()) ?? 0 : 0,
         })
       },
     }
@@ -2251,19 +2236,19 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     } else if (event.mode === "manual" && from.duration - from.positionMs() / 1000 > BREATHER_TAIL_S + 1) {
       // An explicit early fire shortens the current phrase. AUTO always waits
       // for the playing source to end, even if its tempo changes.
-      gap.timer = setTimeout(() => {
+      gap.rest.later(BREATHER_TAIL_S * 1000, () => {
         from.dry.gain.setTargetAtTime(0, ctx.currentTime, 0.08)
-        gap.timer = setTimeout(() => {
+        gap.rest.later(350, () => {
           from.pause()
           gap.beginGap()
-        }, 350)
-      }, BREATHER_TAIL_S * 1000)
+        })
+      })
     }
   }
 
   function activeBreatherGap() {
     const gap = state.breatherGap
-    return gap && gap.deadline !== null ? gap : null
+    return gap?.rest.begun ? gap : null
   }
 
   function interruptTransition({keepPassage = false, resumeOutgoing = true, startingPassage = false} = {}) {
@@ -2281,7 +2266,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     const gap = state.breatherGap
     if (gap) {
-      clearTimeout(gap.timer)
+      gap.rest.stop()
       if (gap.mutedSide && state.faderVersion === faderVersion) {
         takeOver(xfade[gap.mutedSide].gain, xfadeGains(xfade.pos)[gap.mutedSide], RAMP.manualFaderTau)
       }
@@ -3082,8 +3067,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (!deckBusy(deck.id)) emit("deckFreed", {deck: deck.id})
     retryReadyHint(deck)
     // The pause ran out under this hand: the next record was waiting for it to let go.
-    const gap = activeBreatherGap()
-    if (deck.id === state.activeDeck && gap && gap.deadline <= performance.now()) gap.start(true)
+    const rest = state.breatherGap?.rest
+    if (deck.id === state.activeDeck && rest?.overdue) rest.end(true)
   }
 
   function deckBusy(id) {
@@ -3174,7 +3159,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // the song goes on: undo the phrase, and let the breather wait for its point again.
   function leaveBreatherTail(deck, ms) {
     const gap = state.breatherGap
-    if (!gap || gap.deadline !== null || ms >= gap.fromMs || !deck.audible() ||
+    if (!gap || gap.rest.begun || ms >= gap.fromMs || !deck.audible() ||
         !ownsOutgoing(deck, state.transitionToken)) return
     restoreOutgoing(deck, decks[otherId(deck.id)], xfade.pos, true)
   }
@@ -3386,10 +3371,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
       const ended = roomEnd
       roomEnd = null
-      const gap = activeBreatherGap(), from = decks[state.activeDeck]
+      const rest = state.breatherGap?.rest, from = decks[state.activeDeck]
       if (ended) handleEnded(ended.deck, ended.trackId, ended.saved)
       else if (state.waitingForNext && from?.ended()) handleEnded(from)
-      else if (gap && gap.deadline <= performance.now()) gap.start()
+      else if (rest?.overdue) rest.end()
       else if (from && state.hint?.transition && from.positionMs() >= firePoint(autoHint(from).transition, from)) {
         // The ordinary AUTO window passed unheard. Keep this record until its next boundary.
         from._seekGuard = true
@@ -3456,16 +3441,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (passage.current()) return null
       const gap = state.breatherGap
       if (gap) {
-        if (gap.deadline === null) {
-          gap.durationMs += ms
-          return gap.durationMs
+        if (gap.rest.begun) {
+          state.cancelEntry?.()
+          gap.attemptedLoad = null
         }
-        clearTimeout(gap.timer)
-        state.cancelEntry?.()
-        gap.attemptedLoad = null
-        gap.deadline = Math.max(gap.deadline, performance.now()) + ms
-        gap.timer = setTimeout(gap.start, Math.max(gap.deadline - performance.now(), 0))
-        return Math.max(gap.deadline - performance.now(), 0)
+        return gap.rest.extend(ms)
       }
       if (this.firePointMs() == null) return null
       state.postponeMs += ms
@@ -3480,8 +3460,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (passage.current()) return {ok: false, reason: "passage_reserved"}
       const gap = activeBreatherGap()
       if (gap) {
-        clearTimeout(gap.timer)
-        gap.start(true)
+        gap.rest.end(true)
         return {ok: true, type: "respiro"}
       }
       const hint = state.hint
@@ -3831,10 +3810,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         // A transition is steering the decks: Auto arms nothing until it is over.
         transitioning: transitioning(),
         waitingForNext: state.waitingForNext,
-        breatherTail: Boolean(state.breatherGap && state.breatherGap.deadline === null),
+        breatherTail: Boolean(state.breatherGap && !state.breatherGap.rest.begun),
         breather: (() => {
           const gap = activeBreatherGap()
-          return gap ? {fromTrackId: gap.fromTrackId, remainingMs: Math.max(gap.deadline - performance.now(), 0)} : null
+          return gap ? {fromTrackId: gap.fromTrackId, remainingMs: gap.rest.remainingMs()} : null
         })(),
         a: deckSnap(decks.a),
         b: deckSnap(decks.b),
