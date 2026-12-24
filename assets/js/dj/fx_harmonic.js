@@ -105,7 +105,7 @@ export function harmonicLayer({channels, sampleRate, mode="foco"}) {
   const gain=Math.min((octave?.78:.47)*Math.sqrt(sourcePower/layerPower),(.95-sourcePeak)/layerPeak,3)
   if(gain<.12)return null
   for(const output of outputs)for(let i=0;i<output.length;i++) output[i]*=gain
-  return {channels:outputs,sampleRate,gain,tonalRatio:tonalPower/bandPower}
+  return {channels:outputs,sampleRate,gain}
 }
 
 // One worker at a time for both decks. The original AudioBuffer is never

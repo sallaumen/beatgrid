@@ -4,6 +4,7 @@
 // the voice returns and ducks it, how long the room rings, when the radio
 // opens — never a decoration on top of the sound.
 
+import {PLANNED_FX, THROWS} from "./fx_traits.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {ROOM_MIN_GAP_MS, sizeSpot} from "./one_click_fx.js"
 
@@ -150,8 +151,6 @@ export function effectedTrace(fx, entry) {
   if (to <= from) return null
   const dry = i => peaks[i] || 0
   const values = []
-  // The filter beds change colour, not level: the wave is the record's own.
-  if (fx.kind === "varredura" || fx.kind === "jato" || fx.kind === "phaser" || fx.kind === "horizonte" || fx.kind === "acento" || fx.kind === "calor" || fx.kind === "suspensao" || fx.kind === "foco" || fx.kind === "oitava") return null
   if (fx.kind === "tremolo") {
     // The level breathes: whole on each eighth, plan.depth down half way to the next.
     const {fromMs, stepMs, depth} = fx.plan
@@ -199,6 +198,8 @@ export function effectedTrace(fx, entry) {
         values.push(dry(i) + (Math.min(b, dry(i)) - dry(i)) * climbed)
       }
     }
+  } else if (!THROWS.includes(fx.kind)) {
+    return null // the other beds change colour, not level: the wave is the record's own
   } else {
     const sent = i => sendAt(fx, i / bps * 1000) * dry(i)
     const ret = fx.plan.returnLevel ?? 1
@@ -259,7 +260,7 @@ export function throwShapes(live, accent, positionMs = null, entry = null) {
       shapes.push({role: "open", atMs: fx.endMs, colour: AMBER})
     } else if (fx.kind === "acento") {
       for (const pulse of fx.plan.accents) shapes.push({role: "open", atMs: pulse.attackMs, colour: AMBER})
-    } else if (["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "reverso", "horizonte", "calor", "suspensao", "foco", "oitava"].includes(fx.kind)) {
+    } else if (PLANNED_FX.includes(fx.kind)) {
       // A band block lands on a downbeat: the line where the record comes back whole. The
       // reverse echo lands on its word.
       shapes.push({role: "open", atMs: fx.endMs, colour: AMBER})

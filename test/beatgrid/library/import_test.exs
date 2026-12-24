@@ -56,35 +56,6 @@ defmodule Beatgrid.Library.ImportTest do
   end
 
   @tag :tmp_dir
-  test "copies source audio into _Inbox, records provenance, skips exact duplicates", %{
-    tmp_dir: root
-  } do
-    source = Path.join(root, "src")
-    File.mkdir_p!(Path.join(source, "MPBzera"))
-    File.mkdir_p!(Path.join(source, "Escrito"))
-    # same bytes in two playlists → a duplicate
-    File.write!(Path.join(source, "MPBzera/Disritmia.mp3"), "same-bytes")
-    File.write!(Path.join(source, "Escrito/Disritmia.mp3"), "same-bytes")
-    File.write!(Path.join(source, "MPBzera/Ben.mp3"), "ben-bytes")
-
-    stub_healthy()
-
-    assert {:ok, %{imported: 2, skipped: 1}} = Library.import_from(source)
-
-    # originals untouched
-    assert File.exists?(Path.join(source, "MPBzera/Disritmia.mp3"))
-    assert [_, _] = File.ls!(Path.join(root, "_Inbox"))
-
-    tracks = Tracks.list_by(status: :present)
-    assert [_, _] = tracks
-
-    disritmia = Enum.find(tracks, &(&1.filename == "Disritmia.mp3"))
-    assert disritmia.source_playlist in ["MPBzera", "Escrito"]
-    assert disritmia.genre_folder == nil
-    assert String.starts_with?(disritmia.rel_path, "_Inbox/")
-  end
-
-  @tag :tmp_dir
   test "an imported track's filename matches its copy when the inbox name is taken", %{
     tmp_dir: root
   } do
@@ -94,23 +65,12 @@ defmodule Beatgrid.Library.ImportTest do
     File.write!(Path.join(root, "_Inbox/song.mp3"), "existing")
     stub_healthy()
 
-    assert {:ok, %{imported: 1}} = Library.import_from(source)
+    item = %{"source_path" => Path.join(source, "song.mp3")}
+    assert %{imported: 1} = Library.import_files([item], "taken-name")
     imported = Tracks.get_by_path("_Inbox/song (2).mp3")
     assert imported.filename == "song (2).mp3"
     assert File.read!(Path.join(root, imported.rel_path)) == "new"
     assert File.read!(Path.join(root, "_Inbox/song.mp3")) == "existing"
-  end
-
-  @tag :tmp_dir
-  test "does not re-import a file already in the library", %{tmp_dir: root} do
-    source = Path.join(root, "src")
-    File.mkdir_p!(Path.join(source, "MPBzera"))
-    File.write!(Path.join(source, "MPBzera/Ben.mp3"), "ben")
-    stub_healthy()
-
-    assert {:ok, %{imported: 1, skipped: 0}} = Library.import_from(source)
-    assert {:ok, %{imported: 0, skipped: 1}} = Library.import_from(source)
-    assert Tracks.count() == 1
   end
 
   describe "import_files/3" do

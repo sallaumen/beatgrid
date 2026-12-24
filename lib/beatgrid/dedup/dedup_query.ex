@@ -37,9 +37,6 @@ defmodule Beatgrid.Dedup.DedupQuery do
     |> Repo.get(id)
   end
 
-  @spec count_groups() :: non_neg_integer()
-  def count_groups, do: Repo.aggregate(DuplicateGroup, :count, :id)
-
   @doc "When the newest group was written: the last search that found anything."
   @spec latest_group_at() :: DateTime.t() | nil
   def latest_group_at, do: Repo.aggregate(DuplicateGroup, :max, :inserted_at)

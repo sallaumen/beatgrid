@@ -209,25 +209,6 @@ defmodule Beatgrid.Sets do
     end)
   end
 
-  @doc "The set's opening track (position order), or nil if empty — for \"Tocar set\"."
-  @spec first_track(RecSet.t() | Ecto.UUID.t()) :: Library.Track.t() | nil
-  def first_track(%RecSet{id: id}), do: first_track(id)
-
-  def first_track(set_id) when is_binary(set_id),
-    do: RecSetQuery.first_track(set_id)
-
-  @doc """
-  The track right after `current_track_id` in the set's current order, or nil if it
-  is the last track or not a member. Queries the order fresh each call, so the player
-  only needs to hold the pointer `(set_id, current_track_id)` — a reorder is honored
-  automatically with no re-sync.
-  """
-  @spec next_after(RecSet.t() | Ecto.UUID.t(), Ecto.UUID.t()) :: Library.Track.t() | nil
-  def next_after(%RecSet{id: id}, current_track_id), do: next_after(id, current_track_id)
-
-  def next_after(set_id, current_track_id) when is_binary(set_id),
-    do: RecSetQuery.next_track(set_id, current_track_id)
-
   @doc "The next present track after the current member in the set's current order."
   @spec next_present_after(Ecto.UUID.t(), Ecto.UUID.t()) :: Library.Track.t() | nil
   defdelegate next_present_after(set_id, current_track_id),
@@ -973,15 +954,7 @@ defmodule Beatgrid.Sets do
     |> Repo.insert(on_conflict: :nothing, conflict_target: [:rec_set_id, :track_id])
   end
 
-  @doc "Removes every track from the set. Returns the set."
-  @spec clear(RecSet.t()) :: RecSet.t()
-  def clear(%RecSet{id: id} = set) do
-    cleared = clear_quiet(set)
-    broadcast_set_changed(id)
-    cleared
-  end
-
-  @doc "`clear/1` without the broadcast — a `:replace` plan clears inside its transaction."
+  @doc "Removes every track, unannounced: a `:replace` plan clears inside its transaction."
   @spec clear_quiet(RecSet.t()) :: RecSet.t()
   def clear_quiet(%RecSet{id: id} = set) do
     {_n, _} = SetTrack |> where([st], st.rec_set_id == ^id) |> Repo.delete_all()
@@ -1014,17 +987,18 @@ defmodule Beatgrid.Sets do
 
   @doc """
   Hands the seat of `old` to `new`, another recording, at the same position.
-  The seat keeps its section role, the transition type and the DJ's pause and
-  trio choices. The reason and the timings measured on the old recording are
-  dropped, so the booth derives them again from the new one. Both recordings
-  stay in the library. The booth can require the displayed one-based position,
-  counting surviving rows even when stored positions have gaps.
+  The seat keeps its section role, the pause and trio choices, and a transition
+  type the DJ picked. A suggested pair is suggested again for the new recording;
+  timings measured on the old one are dropped, so the booth derives them from the
+  new one. Both recordings stay in the library. The booth can require the
+  displayed one-based position, counting surviving rows even when stored
+  positions have gaps.
   """
   @spec replace(RecSet.t(), Library.Track.t(), Library.Track.t(), pos_integer() | nil) ::
           {:ok, SetTrack.t()} | {:error, Error.t() | Ecto.Changeset.t()}
   def replace(%RecSet{id: id}, old, new, expected_position \\ nil) do
     result =
-      with_locked_set(id, fn _set ->
+      with_locked_set(id, fn set ->
         rows = RecSetQuery.lock_rows(id)
         {before, seats} = Enum.split_while(rows, &(&1.track_id != old.id))
 
@@ -1039,7 +1013,7 @@ defmodule Beatgrid.Sets do
             {:error, Error.new(:already_in_set, "The replacement already has a seat in this set")}
 
           true ->
-            replace_seat(seats, new.id)
+            replace_seat(set, seats, new.id)
         end
       end)
 
@@ -1047,15 +1021,28 @@ defmodule Beatgrid.Sets do
     result
   end
 
-  defp replace_seat([seat | rest], new_id) do
+  defp replace_seat(set, [seat | rest], new_id) do
     decision = seat.transition && Map.take(seat.transition, @seat_choices)
 
-    with :ok <- bind_successor_learning(List.first(rest), seat.track_id) do
-      seat
-      |> SetTrack.changeset(%{track_id: new_id, transition: decision})
-      |> Repo.update()
+    with :ok <- bind_successor_learning(List.first(rest), seat.track_id),
+         swapped = SetTrack.changeset(seat, %{track_id: new_id, transition: decision}),
+         {:ok, swapped} <- Repo.update(swapped),
+         do: suggest_again(set, swapped, seat.transition)
+  end
+
+  # Without its reason a suggestion would read as the DJ's own pick, which no
+  # longer waits for the record's real ending.
+  defp suggest_again(set, seat, %{"reason" => reason} = saved) when is_binary(reason) do
+    pairs = set |> entries() |> Enum.chunk_every(2, 1, :discard)
+    pair = Enum.find(pairs, fn [_prev, next] -> next.track.id == seat.track_id end)
+
+    case {keep_decision?(saved), pair} do
+      {false, [prev, next]} -> suggest_pair(set, prev, next)
+      _kept_or_opener -> {:ok, seat}
     end
   end
+
+  defp suggest_again(_set, seat, _hand_picked), do: {:ok, seat}
 
   # A legacy exit time lives on the next seat, even when only the outgoing
   # recording changes. Preserve it for a later return to the original pair.
@@ -1507,18 +1494,6 @@ defmodule Beatgrid.Sets do
     }
   end
 
-  @doc "Suggested transitions for every consecutive pair: `[{receiving_track_id, transition}]`."
-  @spec suggest_all(RecSet.t()) :: [{Ecto.UUID.t(), map()}]
-  def suggest_all(%RecSet{} = set) do
-    set
-    |> tracks()
-    |> Enum.chunk_every(2, 1, :discard)
-    |> Enum.with_index(2)
-    |> Enum.map(fn {[prev, this], position} ->
-      {this.id, suggest_transition(prev, this, position)}
-    end)
-  end
-
   @doc """
   Sets the incoming transition on the entry that receives it (the later track).
   A track no longer in the set (edited elsewhere) is an error, not a crash.
@@ -1722,18 +1697,17 @@ defmodule Beatgrid.Sets do
     pairs = set |> entries() |> Enum.chunk_every(2, 1, :discard)
 
     Enum.each(pairs, fn [prev, next] ->
-      saved = next.transition || %{}
-
-      unless keep_decision?(saved) do
-        suggestion =
-          suggest_transition(prev.track, next.track, next.position)
-          |> Map.merge(Map.take(saved, ["breather", "trio"]))
-
-        {:ok, _} = connect_quiet(set, next.track, suggestion)
-      end
+      unless keep_decision?(next.transition || %{}),
+        do: {:ok, _} = suggest_pair(set, prev, next)
     end)
 
     length(pairs)
+  end
+
+  defp suggest_pair(set, prev, next) do
+    choices = Map.take(next.transition || %{}, ["breather", "trio"])
+    suggestion = suggest_transition(prev.track, next.track, next.position)
+    connect_quiet(set, next.track, Map.merge(suggestion, choices))
   end
 
   # Existing rows distinguish hand-picked effects from suggestions by their absent reason.
@@ -1934,13 +1908,6 @@ defmodule Beatgrid.Sets do
 
   defp prepare_plan_membership(set, :replace), do: clear_quiet(set)
   defp prepare_plan_membership(set, :append), do: set
-
-  @doc """
-  Estimates how many tracks fill `minutes`, from the average duration of present
-  library tracks that fit the preset (its excluded styles are left out of the mean).
-  """
-  @spec estimate_count_for_duration(pos_integer(), keyword()) :: pos_integer()
-  defdelegate estimate_count_for_duration(minutes, opts \\ []), to: Planner
 
   @doc """
   Rephrases the same recordings using the planner's tempo continuity, energy arc

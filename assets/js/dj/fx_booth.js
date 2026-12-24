@@ -4,24 +4,23 @@
 // what it reports, and paints from the same plan. Nothing here schedules audio.
 
 import {AUTO_LEVELS, audibleStart, finaleSpot, located, ringReading, suggestions, throwArmWindow, throwShapes} from "./fx_visuals.js"
-import {profileId, readFxSettings, setOn, setProfile, trackCaps, tunedRules, tuningCount, tuningKey, saveFxSettings} from "./fx_settings.js"
+import {FX_CAPS, profileId, readFxSettings, setOn, setProfile, trackCaps, tunedRules, tuningCount, tuningKey, saveFxSettings} from "./fx_settings.js"
 import {findProfile} from "./fx_profiles.js"
 import {beatGrid} from "./beat_grid.js"
 import {nextProfileBoundary} from "./fx_profile_switch.js"
 import {scoreMeasurements, scoreSummary} from "./fx_score.js"
 import {mountFxSheet} from "./fx_sheet.js"
-import {LAYER, displayedMoves, heardMove, moveStart, pautaItems, planRoteiro, repeatLength} from "./fx_roteiro.js"
+import {displayedMoves, heardMove, moveStart, pautaItems, planRoteiro, repeatLength} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {getDeckAudio} from "./waveform.js"
-import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, accentsIn, balancedRepeat, canAnswer, calorProfile, clock, findSpot, horizonGain, isSupportFx, minGapMs, sizeSpot} from "./one_click_fx.js"
+import {FIT_WINDOW_BEATS, FX_BLOCKS, accentsIn, balancedRepeat, canAnswer, calorProfile, clock, findSpot, horizonGain, minGapMs, sizeSpot} from "./one_click_fx.js"
 
 const DECKS = ["a", "b"]
-// Band blocks of the roteiro: armed as they start, said as running "até a virada".
 import {harmonicRevision, harmonicRateSafe, preparedHarmonic, prepareHarmonic} from "./fx_harmonic.js"
 import {bandPhrase} from "./fx_band.js"
 import {suspensionProfile} from "./fx_tonal.js"
+import {BEDS, FX_GROUP, FX_NAMES as NAMES, LAYER, SOLO_FX, isSupportFx} from "./fx_traits.js"
 
-const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"])
 const REFUSED_MS = 600
 const COPILOT_MS = 400 // a timer, not rAF: Auto keeps its rules with the tab in the background
 const MEASURE_MS = 6 // the signal measuring a plan may do in one go on the page's thread
@@ -262,7 +261,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   const checksBand = r => (r.psyRemix && r.repeteMax) || r.fillMax && (r.beds.some(k => k === "phaser" || k === "jato") ||
     (r.psychedelicHigh && (r.reversoMax || r.horizonteMax)))
   const needsAudio = (r, loaded) => (loaded?.transcribed && tracked(loaded).beatTimes && checksBand(r)) ||
-    r.horizonteMax || r.acentoMax || r.calorMax || r.suspensaoMax || r.focoMax || r.oitavaMax
+    ["acento", ...SOLO_FX].some(kind => r[FX_CAPS[kind].rule])
 
   // Compare whole arrangements, including the opening on a record already
   // playing. Never ask currentPilot to adopt a load, nor spend/undo a live slot.
@@ -836,7 +835,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function armWindow(move, beat) {
     // A sung Rádio motif may last less than three beats. Arm the full pickup
     // like a band block. Only the eight-beat intro allows a late entrance.
-    if (move.verse || move.radioMotif || BAND_BLOCKS.includes(move.kind)) return {from: move.fromMs - 4 * beat, to: move.fromMs - beat}
+    if (move.verse || move.radioMotif || BEDS.includes(move.kind)) return {from: move.fromMs - 4 * beat, to: move.fromMs - beat}
     if (move.kind === "radio") return {from: move.fromMs - 2 * beat, to: move.landMs - 5 * beat}
     return throwArmWindow(move.fromMs, beat)
   }

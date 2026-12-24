@@ -505,11 +505,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
   def handle_event("rail_tab", %{"tab" => tab}, socket) when tab in ["fila", "biblioteca"],
     do: {:noreply, assign(socket, rail_tab: tab)}
 
-  def handle_event("toggle_rail_tab", _params, socket) do
-    tab = if browse_target(socket.assigns) == "fila", do: "biblioteca", else: "fila"
-    {:noreply, assign(socket, rail_tab: tab)}
-  end
-
   def handle_event("search_library", params, socket),
     do: show_library(socket, BoothLibrary.search(socket.assigns.crate, params))
 

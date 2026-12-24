@@ -13,6 +13,7 @@ defmodule Beatgrid.Organization.ClassificationAI do
   alias Beatgrid.Library.{GenreFolders, Track, Tracks}
   alias Beatgrid.Organization
   alias Beatgrid.Repo
+  alias Beatgrid.Review
   alias Beatgrid.Settings
 
   defmodule Verdict do
@@ -145,15 +146,15 @@ defmodule Beatgrid.Organization.ClassificationAI do
   # True only when the suggestion was auto-applied (moved on disk) successfully.
   defp maybe_auto_file(suggestion, confidence, track, folder) do
     if is_number(confidence) and confidence >= auto_file_confidence() do
-      case Organization.apply_batch([suggestion]) do
-        {:ok, %{failed: f}} when f > 0 ->
+      case Review.file_track(suggestion, suggestion.batch_id) do
+        :failed ->
           Logger.warning("auto-arquivar falhou para track #{track.id} (#{folder})",
             track_id: track.id
           )
 
           false
 
-        _ ->
+        :ok ->
           true
       end
     else

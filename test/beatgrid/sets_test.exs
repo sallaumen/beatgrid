@@ -267,52 +267,20 @@ defmodule Beatgrid.SetsTest do
     assert avg > n * 0.3 and avg < n * 0.7
   end
 
-  test "next_after returns the next ordered track and is reorder-safe (the set pointer)" do
-    {:ok, set} = Sets.create("Chain")
-    a = track_with("8A", 120.0)
-    b = track_with("8A", 121.0)
-    c = track_with("9A", 122.0)
-    {:ok, _} = Sets.append(set, a)
-    {:ok, _} = Sets.append(set, b)
-    {:ok, _} = Sets.append(set, c)
-
-    assert Sets.next_after(set, a.id).id == b.id
-    assert Sets.next_after(set, b.id).id == c.id
-    assert Sets.next_after(set, c.id) == nil
-    assert Sets.next_after(set, "not-a-member") == nil
-
-    # Reorder (c up → a, c, b): next_after reflects the new order with no re-sync.
-    :ok = Sets.move(set, c, :up)
-    assert Sets.next_after(set, a.id).id == c.id
-    assert Sets.next_after(set, c.id).id == b.id
-
-    # Accepts a raw set id too (what the player holds).
-    assert Sets.next_after(set.id, a.id).id == c.id
-  end
-
-  test "the immediate member and next present member serve different playback needs" do
+  test "the next present member skips what cannot play and follows a reorder" do
     {:ok, set} = Sets.create("Chain")
     current = insert(:track, status: :quarantined)
     missing = insert(:track, status: :missing)
     playable = insert(:track, status: :present)
     for track <- [current, missing, playable], do: {:ok, _} = Sets.append(set, track)
 
-    assert Sets.next_after(set, current.id).id == missing.id
     assert Sets.next_present_after(set.id, current.id).id == playable.id
     assert Sets.next_present_after(set.id, playable.id) == nil
     assert Sets.next_present_after(set.id, Ecto.UUID.generate()) == nil
-  end
+    assert Sets.next_present_after(set.id, "not-a-member") == nil
 
-  test "first_track returns the opening track or nil when empty" do
-    {:ok, set} = Sets.create("First")
-    assert Sets.first_track(set) == nil
-
-    a = track_with("8A", 120.0)
-    b = track_with("8A", 121.0)
-    {:ok, _} = Sets.append(set, a)
-    {:ok, _} = Sets.append(set, b)
-
-    assert Sets.first_track(set).id == a.id
+    for _step <- 1..2, do: :ok = Sets.move(set, playable, :up)
+    assert Sets.next_present_after(set.id, current.id) == nil
   end
 
   test "next_candidates suggests compatible tracks not already in the set" do
@@ -717,8 +685,7 @@ defmodule Beatgrid.SetsTest do
       {:ok, _} = Sets.append(set, old, "pico")
       {:ok, _} = Sets.append(set, c)
 
-      {:ok, _} =
-        Sets.connect(set, old, %{"type" => "echo", "reason" => "medido na gravação antiga"})
+      {:ok, _} = Sets.connect(set, old, %{"type" => "echo"})
 
       Sets.subscribe_set(set.id)
       assert {:ok, _seat} = Sets.replace(set, old, new)
@@ -730,6 +697,22 @@ defmodule Beatgrid.SetsTest do
       assert seat.position == 2
       assert seat.role == "pico"
       assert seat.transition == %{"enabled" => true, "type" => "echo"}
+    end
+
+    test "a suggested pair stays a suggestion for the new recording and keeps its ending" do
+      {:ok, set} = Sets.create("Baile")
+      [a, old, new] = for _ <- 1..3, do: insert(:track, duration_ms: 200_000)
+      {:ok, _} = Sets.append(set, a)
+      {:ok, _} = Sets.append(set, old)
+      {:ok, _} = Sets.connect_all(set)
+      assert %{"finish_at_end" => true} = Sets.entry_after(set.id, a.id).transition
+
+      assert {:ok, _seat} = Sets.replace(set, old, new)
+
+      assert %{"finish_at_end" => true, "from_ms" => 200_000, "reason" => reason} =
+               Sets.entry_after(set.id, a.id).transition
+
+      assert is_binary(reason)
     end
 
     test "a recording already in the set, or a seat that is gone, changes nothing" do

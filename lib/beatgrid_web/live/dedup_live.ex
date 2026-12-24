@@ -708,7 +708,7 @@ defmodule BeatgridWeb.DedupLive do
                 maxlength="180"
                 aria-label="Buscar artista, título, arquivo ou tag"
                 placeholder="Artista, título, arquivo ou tag"
-                class="min-w-0 rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink placeholder:text-ink-muted focus-visible:outline-primary"
+                class="w-64 min-w-0 max-w-full rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink placeholder:text-ink-muted focus-visible:outline-primary"
               />
               <button
                 :if={@query != ""}
@@ -906,13 +906,14 @@ defmodule BeatgridWeb.DedupLive do
   defp filter_options(groups, obvious) do
     counts = Enum.frequencies_by(groups, & &1.match_type)
 
-    [{"all", nil, "todas", length(groups)}] ++
+    [{"all", nil, "Todas", length(groups)}] ++
       for type <- [:exact_hash, :fuzzy_meta, :near_meta, :title_duration, :import_meta] do
-        {Atom.to_string(type), type, match_label(type), Map.get(counts, type, 0)}
+        {Atom.to_string(type), type, String.capitalize(match_label(type)),
+         Map.get(counts, type, 0)}
       end ++
       [
         {"tagged", :tagged, "Com tags", Enum.count(groups, &tagged?/1)},
-        {"obvious", :obvious, "óbvias", MapSet.size(obvious)}
+        {"obvious", :obvious, "Óbvias", MapSet.size(obvious)}
       ]
   end
 

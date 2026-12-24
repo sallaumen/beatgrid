@@ -48,6 +48,7 @@ defmodule Beatgrid.Dashboard.ReadModel do
   @doc "Subscribes the caller to library maintenance progress."
   @spec subscribe_maintenance() :: :ok
   def subscribe_maintenance do
+    Jobs.subscribe_settled()
     Analysis.subscribe()
     Backup.subscribe()
     Loudness.subscribe()
@@ -195,7 +196,6 @@ defmodule Beatgrid.Dashboard.ReadModel do
     |> Map.merge(%{
       markers: progress,
       marker_coverage: Tracks.marker_coverage(),
-      markers_queue: Markers.queued_count(),
       markers_unmapped: total - mapped
     })
   end
@@ -204,6 +204,13 @@ defmodule Beatgrid.Dashboard.ReadModel do
   @spec refresh(term()) :: {:ok, map()} | :ignore
   def refresh(:analysis_tick),
     do: {:ok, Map.new([run_patch(:run_analysis), {:analysis, Analysis.progress()}])}
+
+  def refresh({:job_settled, worker}) do
+    case Enum.find(@run_workers, fn {_key, module} -> Oban.Worker.to_string(module) == worker end) do
+      {key, _module} -> {:ok, Map.new([run_patch(key)])}
+      nil -> :ignore
+    end
+  end
 
   def refresh(:backup_tick) do
     backups = Backup.list()

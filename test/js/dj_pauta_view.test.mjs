@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {LAYER, planRoteiro} from "../../assets/js/dj/fx_roteiro.js"
-import {FX_GROUP} from "../../assets/js/dj/one_click_fx.js"
+import {planRoteiro} from "../../assets/js/dj/fx_roteiro.js"
 import {mountFxBooth} from "../../assets/js/dj/fx_booth.js"
 import {chipLeft, chipWidth, emptyText, mountPauta, pickRow, placeChip, placeDecision, startsIn} from "../../assets/js/dj/pauta_view.js"
 import {FX_SETTINGS_KEY} from "../../assets/js/dj/fx_settings.js"
 import {fakeDocument} from "./fixtures/fake_dom.mjs"
+import {FX_GROUP, LAYER} from "../../assets/js/dj/fx_traits.js"
 
 const LANE = 282 // the lane's width on a 1280 notebook
 const CHIP = chipWidth(LANE)

@@ -27,6 +27,7 @@ defmodule BeatgridWeb.UI do
   defdelegate format_ms(ms), to: Format
   defdelegate counted(count, one, many), to: Format
   defdelegate track_count(count), to: Format
+  defdelegate moved_label(moved, failed), to: Format
   defdelegate local_time(at), to: Format
   defdelegate local_time(at, format), to: Format
   defdelegate effective_bpm(track), to: Format
@@ -1033,29 +1034,6 @@ defmodule BeatgridWeb.UI do
       {@value}
     </span>
     <span :if={!is_integer(@value)} class="text-ink-faint text-[12px]">–</span>
-    """
-  end
-
-  @doc "Dashboard KPI card (label + big mono value + optional sub)."
-  attr :label, :string, required: true
-  attr :value, :any, required: true
-  attr :sub, :string, default: nil
-  attr :color, :string, default: "#eef0f5"
-  attr :alert, :boolean, default: false
-
-  def kpi_card(assigns) do
-    ~H"""
-    <div class={[
-      "rounded-xl bg-surface px-[15px] py-[13px]",
-      @alert && "border border-coral/25",
-      !@alert && "border border-white/8"
-    ]}>
-      <p class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">{@label}</p>
-      <p class="mt-1 font-mono text-[25px] font-semibold leading-none" style={"color:#{@color}"}>
-        {@value}
-      </p>
-      <p :if={@sub} class="mt-1 text-[10.5px] text-ink-faint">{@sub}</p>
-    </div>
     """
   end
 

@@ -140,7 +140,7 @@ defmodule BeatgridWeb.PlayerLive do
   end
 
   # End of a track. If a set is playing, advance to the next ordered track — the
-  # pointer is `(set_id, current track)` and `next_after` reads the live order, so a
+  # pointer is `(set_id, current track)` and `next_present_after` reads the live order, so a
   # reorder is honored with no re-sync. At the end of the set, drop the set context
   # (no more auto-advance) but keep the last track shown. No set ⇒ nothing to do.
   defp advance(

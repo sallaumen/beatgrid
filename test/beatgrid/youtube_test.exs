@@ -789,7 +789,7 @@ defmodule Beatgrid.YouTubeTest do
     # Drive the budget below the floor via the DB header ONLY — NOT a global
     # Application.put_env(:beatgrid, Soundcharts, ...). request_cap/budget_floor are
     # global config; mutating them here leaked into concurrent async tests (their
-    # check_budget read the tiny cap), making SoundchartsTest/ResolveSongWorkerTest
+    # check_budget read the tiny cap), making SoundchartsTest
     # flake intermittently. A recorded quota_remaining of 0 makes check_budget refuse
     # (0 > floor is false for any floor) and is fully isolated to this test's sandbox.
     %ApiCall{}

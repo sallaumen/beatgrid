@@ -30,7 +30,6 @@ defmodule Beatgrid.Dedup do
         }
 
   defdelegate list_groups, to: DedupQuery
-  defdelegate count_groups, to: DedupQuery
 
   @doc """
   Pending (unresolved) duplicate groups, members + tracks + songs preloaded. Groups
