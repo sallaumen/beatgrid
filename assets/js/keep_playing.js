@@ -6,7 +6,7 @@ export function boothSounding() {
   return ["dj-audio-a", "dj-audio-b"].some(id => sounding(document.getElementById(id)))
 }
 
-function pageSounding() {
+export function pageSounding() {
   return boothSounding() || sounding(document.getElementById("player-audio"))
 }
 

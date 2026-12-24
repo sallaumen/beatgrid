@@ -85,6 +85,7 @@ Navigation labels are in Brazilian Portuguese.
 | Sets e palco | Retrato da noite | Use **Retrato** in a set or a group to see the whole night drawn from each recording's waveform, play from any point and save a poster or copy the track list. |
 | Sets e palco | [Grupos de sets](docs/performance.md#grupos-de-sets) | Use **Escolher grupo** in a set to link originals and arrange blocks. In the booth, **Grupos** lets you start an independent **Nova fila** or use **Retomar** to reopen the last saved queue. Both allow repeated recordings. |
 | Sets e palco | Sets gravados | Study long recordings, identify segments and open extracted tracks. Paid AudD recognition requires confirmation. |
+| Sets e palco | Vistoria | Before a party, check in about a minute whether the night is safe: every file of the set decoded to its end, track preparation, disk, the tools that download requests, the backup and a sound test only your ear can confirm. The internet is not tested. |
 | Sets e palco | Discotecagem | Mix live with two decks, vinyl, scratch, effects, transitions, headphones and MIDI. Use **Faixas** to browse with the transport in reach. Press `/` to focus search. |
 | Sistema | Fila de tarefas | Filter downloads, imports and analyses by type and state. Inspect errors and retry jobs. |
 | Sistema | Manutenção | Run library-wide analysis, measure loudness, apply or undo gain batches, prepare markers, enrich metadata and back up curation data. |

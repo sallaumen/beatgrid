@@ -191,6 +191,13 @@ defmodule BeatgridWeb.Navigation do
             href: ~p"/sets-online"
           },
           %{
+            key: :vistoria,
+            label: "Vistoria",
+            short: "Vistoria",
+            icon: "hero-shield-check",
+            href: ~p"/vistoria"
+          },
+          %{
             key: :discotecagem,
             label: "Discotecagem",
             short: "Decks",

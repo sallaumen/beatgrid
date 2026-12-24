@@ -82,6 +82,7 @@ Na Discotecagem, abra o nome ao lado de **FX Auto** para [comparar perfis de DJ]
 | Sets e palco | Retrato da noite | Em **Retrato**, no set ou no grupo, ver a noite inteira desenhada com a onda de cada gravação, tocar de qualquer ponto e salvar o pôster ou copiar a lista das músicas. |
 | Sets e palco | [Grupos de sets](docs/performance.md#grupos-de-sets) | Use **Escolher grupo** no set para vincular os originais e organizar blocos. Na cabine, **Grupos** abre uma **Nova fila** independente ou permite **Retomar** a última fila salva. Ambas aceitam repetições. |
 | Sets e palco | Sets gravados | Estudar uma gravação longa, identificar trechos e abrir a faixa criada por um recorte. O reconhecimento pago com AudD pede confirmação. |
+| Sets e palco | Vistoria | Antes da festa, conferir em cerca de um minuto se a noite está segura: os arquivos do set abertos até o fim, o preparo das faixas, o disco, os programas que baixam pedidos, o backup e um teste de som que só o seu ouvido confirma. A internet não é testada. |
 | Sets e palco | Discotecagem | Mixar nos dois decks com vinil, scratch, efeitos, transições, fones e MIDI. Na vista **Faixas**, escolha a próxima gravação com o transporte à mão. A tecla `/` abre a busca. |
 | Sistema | Fila de tarefas | Filtrar downloads, importações e análises por tipo e estado, inspecionar erros e repetir uma tentativa. |
 | Sistema | Manutenção | Analisar a biblioteca, medir volume, aplicar ou desfazer ganho em lote, preparar marcadores, enriquecer metadados e gerar backups da curadoria. |
