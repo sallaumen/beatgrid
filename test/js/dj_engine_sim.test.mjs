@@ -135,6 +135,31 @@ for (const [kind, param, rest, held] of [["tremolo", deck => deck.dry.gain, 1, a
   })
 }
 
+for (const type of ["fade", "echo"]) {
+  test(`jumping back out of a breather's last phrase (${type}) brings the record back whole`, async t => {
+    const fired = []
+    const {engine, run, a, track} = await onAir(t, 40, {transitionStarted: e => fired.push(e.type)})
+    const deck = engine.decks.a, rest = deck.feedback.gain.value
+    engine.setAuto(true)
+    engine.armHint({track: track("two"), transition: {type, enabled: true, breather: true, from_ms: 50_000, to_ms: 0, gap_ms: 3_000}})
+    a.currentTime = 55.5
+    for (let i = 0; i < 25; i++) run(100)
+    assert.equal(engine.snapshot().breatherTail, true)
+    engine.cueTo("a", 20_000)
+    for (let i = 0; i < 20; i++) run(100)
+    assert.equal(engine.snapshot().breatherTail, false)
+    for (const [name, value, want] of [["level", deck.gain.gain.value, 1], ["dry", deck.dry.gain.value, 1],
+      ["echo send", deck.echoSend.gain.value, 0], ["feedback", deck.feedback.gain.value, rest]]) {
+      assert.ok(Math.abs(value - want) < 0.01, `${name} is ${value.toFixed(2)} two seconds after the jump`)
+    }
+    // The breather still comes when the record reaches its last phrase again.
+    a.currentTime = 55.5
+    for (let i = 0; i < 20; i++) run(100)
+    assert.equal(engine.snapshot().breatherTail, true)
+    assert.deepEqual(fired, [])
+  })
+}
+
 test("SYNC re-times a sounding effect like the pitch fader does", async t => {
   const {engine, track, reports, run, a} = await engineRig(t)
   engine.loadDeck("a", track("one"), {autoplay: true})
@@ -177,28 +202,3 @@ test("PLAY after an interrupted echo-out starts the DJ's echo from rest", async 
   run(1_000)
   assert.ok(Math.abs(deck.feedback.gain.value - rest) < 0.005, `feedback is ${deck.feedback.gain.value}`)
 })
-
-for (const type of ["fade", "echo"]) {
-  test(`jumping back out of a breather's last phrase (${type}) brings the record back whole`, async t => {
-    const fired = []
-    const {engine, run, a, track} = await onAir(t, 40, {transitionStarted: e => fired.push(e.type)})
-    const deck = engine.decks.a, rest = deck.feedback.gain.value
-    engine.setAuto(true)
-    engine.armHint({track: track("two"), transition: {type, enabled: true, breather: true, from_ms: 50_000, to_ms: 0, gap_ms: 3_000}})
-    a.currentTime = 55.5
-    for (let i = 0; i < 25; i++) run(100)
-    assert.equal(engine.snapshot().breatherTail, true)
-    engine.cueTo("a", 20_000)
-    for (let i = 0; i < 20; i++) run(100)
-    assert.equal(engine.snapshot().breatherTail, false)
-    for (const [name, value, want] of [["level", deck.gain.gain.value, 1], ["dry", deck.dry.gain.value, 1],
-      ["echo send", deck.echoSend.gain.value, 0], ["feedback", deck.feedback.gain.value, rest]]) {
-      assert.ok(Math.abs(value - want) < 0.01, `${name} is ${value.toFixed(2)} two seconds after the jump`)
-    }
-    // The breather still comes when the record reaches its last phrase again.
-    a.currentTime = 55.5
-    for (let i = 0; i < 20; i++) run(100)
-    assert.equal(engine.snapshot().breatherTail, true)
-    assert.deepEqual(fired, [])
-  })
-}
