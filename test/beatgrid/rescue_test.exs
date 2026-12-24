@@ -13,10 +13,12 @@ defmodule Beatgrid.RescueTest do
 
   alias Beatgrid.Audio.IntegrityCheckerMock
   alias Beatgrid.Audio.LoudnessMock
+  alias Beatgrid.GroupSessions
   alias Beatgrid.Library
   alias Beatgrid.Operations
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Rescue
+  alias Beatgrid.SetGroups
   alias Beatgrid.Sets.RecSetQuery
   alias Beatgrid.Workers.{IntegrityCheckWorker, LoudnessWorker, RestoreBackupsWorker}
 
@@ -561,6 +563,19 @@ defmodule Beatgrid.RescueTest do
       assert seat == ctx.ghost.id
       # the sync-conflict copy that was not chosen stays exactly where it was
       assert File.read!(ctx.conflict) == "conflict-audio"
+    end
+
+    test "a prepared group queue keeps the song when its copy is adopted", ctx do
+      expect(IntegrityCheckerMock, :check, fn _path -> :ok end)
+      {:ok, group} = SetGroups.create("Sexta", :planner)
+      {:ok, _} = SetGroups.link(group.id, ctx.set.id, nil, :planner)
+      {:ok, session} = GroupSessions.start(group.id, :planner)
+      [opener] = GroupSessions.entries(session)
+      {:ok, _} = GroupSessions.replace(session, opener.track, ctx.twin, 1, :booth)
+
+      assert {:ok, _} = Rescue.adopt(ctx.ghost, :quarantine, ctx.twin.id)
+
+      assert Enum.map(GroupSessions.entries(session), & &1.track.id) == [ctx.ghost.id]
     end
 
     test "restoring the quarantined twin to its origin repairs the ghost too", ctx do

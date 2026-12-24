@@ -138,6 +138,33 @@ defmodule Beatgrid.Workers.EnrichWorkerTest do
     assert Tracks.get(t_2.id).soundcharts_song_id == song_id
   end
 
+  @tag :capture_log
+  test "a song the app cannot take does not hold back the tracks after it" do
+    bad = matching_track(filename: "a.mp3", rel_path: "_Inbox/a.mp3", tag_title: "Vazia")
+    good = matching_track(filename: "b.mp3", rel_path: "_Inbox/b.mp3")
+    stub_ai()
+
+    expect(Beatgrid.Soundcharts.Mock, :search_song, 2, fn term ->
+      uuid = if term =~ "Vazia", do: "empty", else: "u1"
+      item = %{uuid: uuid, name: "Disritmia", credit_name: "Casuarina", release_date: nil}
+      {:ok, %Response{data: [item], quota_remaining: 999, status: 200}}
+    end)
+
+    # The adapter returns no attributes for a 200 without a song in it.
+    expect(Beatgrid.Soundcharts.Mock, :get_song, 2, fn uuid ->
+      data = if uuid == "empty", do: %{}, else: song_attrs()
+      {:ok, %Response{data: data, quota_remaining: 998, status: 200}}
+    end)
+
+    YouTube.subscribe_enrich()
+
+    assert :ok = perform_job(EnrichWorker, %{"scope" => "pending", "batch_id" => "b4"})
+    assert_receive {:enrich_progress, %{status: :done, total: 2, done: 2, resolved: 1}}
+
+    refute Tracks.get(bad.id).soundcharts_song_id
+    assert Tracks.get(good.id).soundcharts_song_id
+  end
+
   test "budget exhausted returns :ok, halts further calls, and flags the final broadcast" do
     # Drive the budget below the floor via the DB header ONLY — NOT a global
     # Application.put_env(:beatgrid, Soundcharts, ...). request_cap/budget_floor are
@@ -210,6 +237,33 @@ defmodule Beatgrid.Workers.EnrichWorkerTest do
       assert job_2.conflict?
       assert [_] = all_enqueued(worker: EnrichWorker)
     end
+
+    test "a request made during a pending run queues one more run, and only one" do
+      {:ok, running} = EnrichWorker.enqueue("pending")
+      set_job(running, state: "executing")
+
+      assert {:ok, %{conflict?: false} = next} = EnrichWorker.enqueue("pending")
+      assert {:ok, %{conflict?: true, id: id}} = EnrichWorker.enqueue("pending")
+      assert id == next.id
+    end
+
+    test "a waiting or running job still answers for its scope after a minute" do
+      long_ago = DateTime.add(DateTime.utc_now(), -2, :hour)
+
+      for {scope, state} <- [
+            {"pending", "available"},
+            {"track", "available"},
+            {"track", "executing"},
+            {"rare", "executing"}
+          ] do
+        {:ok, first} = EnrichWorker.enqueue(scope, id: scope <> state)
+        set_job(first, state: state, inserted_at: long_ago)
+
+        assert {:ok, %{conflict?: true}} = EnrichWorker.enqueue(scope, id: scope <> state)
+      end
+    end
+
+    defp set_job(job, changes), do: job |> Ecto.Changeset.change(changes) |> Repo.update!()
 
     test "jobs 'track' de faixas diferentes coexistem" do
       assert {:ok, _} =

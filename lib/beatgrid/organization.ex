@@ -102,24 +102,31 @@ defmodule Beatgrid.Organization do
     |> Repo.update()
   end
 
-  @doc "Reverses an applied move, returning the track to its original location."
+  @doc """
+  Reverses an applied move, returning the track to the folder it came from under the
+  name it has now. A track moved again since then stays where the DJ put it.
+  """
   @spec undo(MoveSuggestion.t()) :: {:ok, MoveSuggestion.t()} | {:error, term()}
   def undo(%MoveSuggestion{status: :applied} = suggestion) do
     with %Track{} = track <- Tracks.get(suggestion.track_id),
-         genre_folder = Library.genre_folder_for_rel(suggestion.from_rel_path),
-         {:ok, _moved} <- Library.relocate(track, suggestion.from_rel_path, genre_folder) do
+         :ok <- ensure_still_there(track, suggestion),
+         from = Path.join(Path.dirname(suggestion.from_rel_path), track.filename),
+         {:ok, _moved} <- Library.relocate(track, from, Library.genre_folder_for_rel(from)) do
       update_status(suggestion, :undone)
     end
   end
 
   def undo(%MoveSuggestion{}), do: {:error, :not_applied}
 
+  defp ensure_still_there(%{genre_folder: folder}, %{to_genre_folder: folder}), do: :ok
+  defp ensure_still_there(_track, _suggestion), do: {:error, :moved_since}
+
   defp apply_one(suggestion) do
     with %Track{} = track <- Tracks.get(suggestion.track_id),
          {:ok, dir} <- dir_name_for(suggestion.to_genre_folder),
          dest_rel = Path.join(dir, track.filename),
          {:ok, _moved} <- Library.relocate(track, dest_rel, suggestion.to_genre_folder) do
-      mark_applied(suggestion)
+      mark_applied(suggestion, track.rel_path)
       :applied
     else
       error ->
@@ -135,8 +142,10 @@ defmodule Beatgrid.Organization do
     end
   end
 
-  defp mark_applied(suggestion) do
+  # The path the track leaves now, not the one it had when the move was suggested.
+  defp mark_applied(suggestion, from) do
     update_status(suggestion, :applied,
+      from_rel_path: from,
       applied_at: DateTime.truncate(DateTime.utc_now(), :second)
     )
   end

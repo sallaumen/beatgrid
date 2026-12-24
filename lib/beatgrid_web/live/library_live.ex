@@ -571,7 +571,8 @@ defmodule BeatgridWeb.LibraryLive do
         %{assigns: %{quarantine_confirm: [_ | _]}} = socket
       ) do
     socket = retain_matching_selection(socket, base_filters(socket))
-    results = Enum.map(selected_tracks(socket), &Library.quarantine/1)
+    batch_id = Uniq.UUID.uuid7()
+    results = Enum.map(selected_tracks(socket), &Library.quarantine_by_hand(&1, batch_id))
     moved = Enum.count(results, &match?({:ok, _}, &1))
 
     {:noreply,

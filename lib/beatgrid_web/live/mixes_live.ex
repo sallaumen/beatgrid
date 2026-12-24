@@ -410,7 +410,7 @@ defmodule BeatgridWeb.MixesLive do
 
   defp youtube_search_url(segment) do
     query = [segment.artist, segment.title] |> Enum.reject(&is_nil/1) |> Enum.join(" ")
-    "https://www.youtube.com/results?search_query=" <> URI.encode(query)
+    "https://www.youtube.com/results?search_query=" <> URI.encode_www_form(query)
   end
 
   attr :mix, :map, required: true

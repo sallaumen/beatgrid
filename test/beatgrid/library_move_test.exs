@@ -314,4 +314,38 @@ defmodule Beatgrid.LibraryMoveTest do
       tag_genre: "custom"
     )
   end
+
+  describe "quarantine" do
+    setup %{tmp_dir: root} do
+      insert(:genre_folder, key: "forro", display_name: "Forró", dir_name: "Forró")
+      File.mkdir_p!(Path.join(root, "Forró"))
+      File.write!(Path.join(root, "Forró/x.mp3"), "bytes")
+
+      %{
+        track: insert(:track, rel_path: "Forró/x.mp3", filename: "x.mp3", genre_folder: "forro")
+      }
+    end
+
+    @tag :tmp_dir
+    test "by hand remembers the folder, so Resgate sends the track back", ctx do
+      assert {:ok, moved} = Library.quarantine_by_hand(ctx.track, Ecto.UUID.generate())
+      assert moved.rel_path == "_Quarantine/x.mp3"
+
+      assert {:ok, back} = Beatgrid.Rescue.restore_from_quarantine(Tracks.get(ctx.track.id))
+      assert {back.rel_path, back.status, back.genre_folder} == {"Forró/x.mp3", :present, "forro"}
+      assert File.read!(Path.join(ctx.tmp_dir, "Forró/x.mp3")) == "bytes"
+    end
+
+    @tag :tmp_dir
+    test "holds a track until Resgate: no move or rename takes it out half restored", ctx do
+      {:ok, _} = Library.quarantine_by_hand(ctx.track, Ecto.UUID.generate())
+      held = Tracks.get(ctx.track.id)
+
+      assert {:error, :quarantined} = Library.move_to_folder(held, "forro")
+      assert {:error, :quarantined} = Library.rename(held, "y.mp3")
+      assert {:error, :quarantined} = Library.rename_reviewed(held, "y.mp3")
+      assert {:error, :quarantined} = Library.relocate(held, "Forró/x.mp3", "forro")
+      assert Tracks.get(held.id).rel_path == "_Quarantine/x.mp3"
+    end
+  end
 end

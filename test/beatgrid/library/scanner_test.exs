@@ -34,15 +34,27 @@ defmodule Beatgrid.Library.ScannerTest do
   @tag :tmp_dir
   test "a file whose row cannot be written is skipped, the rest scanned, and never marked missing",
        %{tmp_dir: root} do
+    File.write!(Path.join(root, "fora.mp3"), "audio")
+    File.write!(Path.join(root, "boa.mp3"), "audio")
+
+    # PostgreSQL refuses a zero byte inside a tag.
+    stub(Beatgrid.Audio.Mock, :read_metadata, fn path ->
+      healthy(if(Path.basename(path) == "fora.mp3", do: "Tí\0tulo", else: "Título"), "Trio")
+    end)
+
+    assert {:ok, %{scanned: 1, failed: ["fora.mp3"]}} = Scanner.scan(root, mark_missing: true)
+    assert Tracks.get_by_path("boa.mp3").status == :present
+  end
+
+  @tag :tmp_dir
+  test "a path longer than 255 characters is catalogued", %{tmp_dir: root} do
     long_dir = Path.join(String.duplicate("pasta-longa-", 12), String.duplicate("sub-longa-", 12))
     File.mkdir_p!(Path.join(root, long_dir))
-    File.write!(Path.join([root, long_dir, "fora.mp3"]), "audio")
-    File.write!(Path.join(root, "boa.mp3"), "audio")
+    File.write!(Path.join([root, long_dir, "longe.mp3"]), "audio")
     stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> healthy("Título", "Trio") end)
 
-    assert {:ok, %{scanned: 1, failed: [failed]}} = Scanner.scan(root, mark_missing: true)
-    assert failed == Path.join(long_dir, "fora.mp3")
-    assert Tracks.get_by_path("boa.mp3").status == :present
+    assert {:ok, %{scanned: 1, failed: []}} = Scanner.scan(root)
+    assert Tracks.get_by_path(Path.join(long_dir, "longe.mp3"))
   end
 
   @tag :tmp_dir

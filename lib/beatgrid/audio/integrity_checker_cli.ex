@@ -21,7 +21,8 @@ defmodule Beatgrid.Audio.IntegrityCheckerCli do
   end
 
   defp decode(path) do
-    args = ["-v", "error", "-nostdin", "-xerror", "-i", path, "-f", "null", "-"]
+    # A broken cover picture is not a broken song.
+    args = ~w(-v error -nostdin -xerror -i) ++ [path] ++ ~w(-map 0:a:0 -f null -)
 
     case Cli.command(config()[:ffmpeg] || "ffmpeg", args, timeout(), stderr_to_stdout: true) do
       {:ok, {_output, 0}} -> :ok

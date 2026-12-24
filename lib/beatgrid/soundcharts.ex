@@ -64,9 +64,7 @@ defmodule Beatgrid.Soundcharts do
     end)
   end
 
-  defp backfill_song(song) do
-    song |> Song.changeset(Http.attrs_from_object(song.raw)) |> Repo.update()
-  end
+  defp backfill_song(song), do: store_song(song, Http.attrs_from_object(song.raw))
 
   defp song_as_item(song),
     do: %{uuid: song.sc_uuid, name: song.name, credit_name: song.credit_name}
@@ -80,7 +78,9 @@ defmodule Beatgrid.Soundcharts do
   def resolve_track(%Track{soundcharts_song_id: id}) when not is_nil(id),
     do: {:ok, :already_linked}
 
-  def resolve_track(%Track{} = track) do
+  def resolve_track(%Track{} = track), do: match_and_link(track)
+
+  defp match_and_link(track) do
     with :ok <- check_budget(),
          {:ok, items} <- search(track),
          {:ok, {match, confidence}} <- pick_match(items, track),
@@ -96,19 +96,23 @@ defmodule Beatgrid.Soundcharts do
   end
 
   @doc """
-  Unlinks a track from its current (e.g. wrong) match and resolves it again —
-  used after a search-precision fix. Clears the match-derived `:truncated` flag
-  so it is recomputed against the new match.
+  Searches again for a track whose current match is suspect and links it to the new one.
+
+  Only an answer changes the track: a definitive no-match unlinks the suspect song and
+  counts as an attempt, so the batch flow does not pay for the same search again. Without
+  quota or without a reply, the current match stays.
   """
-  @spec re_resolve(Track.t()) :: {:ok, Song.t()} | {:ok, :already_linked} | {:error, atom()}
+  @spec re_resolve(Track.t()) :: {:ok, Song.t()} | {:error, term()}
   def re_resolve(%Track{} = track) do
-    with {:ok, unlinked} <-
+    with {:error, :no_match} <- match_and_link(track),
+         {:ok, _unlinked} <-
            Tracks.update(track, %{
              soundcharts_song_id: nil,
              sc_match_confidence: nil,
-             quality_issues: (track.quality_issues || []) -- [:truncated]
+             quality_issues: (track.quality_issues || []) -- [:truncated],
+             sc_attempted_at: DateTime.truncate(DateTime.utc_now(), :second)
            }) do
-      resolve_track(unlinked)
+      {:error, :no_match}
     end
   end
 
@@ -261,9 +265,10 @@ defmodule Beatgrid.Soundcharts do
 
   defp guard_confidence(confidence, _name), do: confidence
 
+  # `:truncated` only ever comes from a match, so each new match decides it again.
   defp quality_issues(track, song) do
-    issues = track.quality_issues || []
-    if truncated?(track, song), do: Enum.uniq([:truncated | issues]), else: issues
+    issues = (track.quality_issues || []) -- [:truncated]
+    if truncated?(track, song), do: [:truncated | issues], else: issues
   end
 
   defp truncated?(%{duration_ms: ms}, %{duration_seconds: secs})
@@ -275,10 +280,24 @@ defmodule Beatgrid.Soundcharts do
   defp cache_song(attrs) do
     attrs = Map.put(attrs, :fetched_at, DateTime.truncate(DateTime.utc_now(), :second))
 
-    (SongQuery.get_by_sc_uuid(attrs.sc_uuid) || %Song{})
-    |> Song.changeset(attrs)
-    |> Repo.insert_or_update()
+    store_song(SongQuery.get_by_sc_uuid(attrs.sc_uuid) || %Song{}, attrs)
   end
+
+  # `raw` is the paid answer and the columns only mirror it. When PostgreSQL refuses a
+  # text longer than its column, the mirror is cut and the answer is still kept.
+  defp store_song(song, attrs) do
+    song |> Song.changeset(attrs) |> Repo.insert_or_update()
+  rescue
+    Postgrex.Error ->
+      clipped = Map.new(attrs, fn {key, value} -> {key, clip(value)} end)
+      song |> Song.changeset(clipped) |> Repo.insert_or_update()
+  end
+
+  # PostgreSQL counts codepoints in varchar columns.
+  defp clip(text) when is_binary(text),
+    do: text |> String.codepoints() |> Enum.take(255) |> Enum.join()
+
+  defp clip(other), do: other
 
   # Search by "artist title" when an artist tag is present — title-only search
   # mismatches on common/short titles and on artist-name collisions.
