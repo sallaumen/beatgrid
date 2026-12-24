@@ -30,7 +30,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
   end
 
   defp new_set(view),
-    do: view |> element("button[phx-click=new_set]", "Novo set") |> render_click()
+    do: view |> element("#set-create", "Novo set") |> render_click()
 
   # The right-rail panels start collapsed; open one before interacting with it.
   defp open_panel(view, id),
@@ -407,7 +407,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
            )
 
     assert length(Regex.scan(~r/phx-click="new_set"/, html)) == 1
-    assert has_element?(view, "aside button[phx-click=new_set]", "Novo set")
+    assert has_element?(view, "aside #set-create", "Novo set")
     assert has_element?(view, "#compact-set-id option[selected]", "Escolha um set")
     refute has_element?(view, "#set-add-proposed-track")
     refute has_element?(view, "#set-name")
@@ -588,9 +588,9 @@ defmodule BeatgridWeb.RecSetLiveTest do
     track = track_with("8A", 112.0, tag_title: "Proposta")
     {:ok, view, _html} = live(conn, ~p"/set?track_id=#{track.id}")
     view |> element("button[aria-label='Recolher lista de sets']") |> render_click()
-    assert has_element?(view, "button[phx-click=new_set][hidden]")
+    assert has_element?(view, "#set-create[hidden]")
     view |> element("button[aria-label='Mostrar lista de sets']") |> render_click()
-    assert has_element?(view, "aside button[phx-click=new_set]", "Novo set")
+    assert has_element?(view, "aside #set-create", "Novo set")
     assert has_element?(view, "#set-proposed-track", "Proposta")
   end
 
@@ -1358,7 +1358,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     copy = Enum.find(Sets.list(), &(&1.name == "Segundo (cópia)"))
     assert_patch(view, ~p"/set/#{copy.id}")
 
-    view |> element("button[phx-click=new_set]") |> render_click()
+    view |> element("#set-create") |> render_click()
     created = Enum.find(Sets.list(), &(&1.name == "Novo set"))
     assert_patch(view, ~p"/set/#{created.id}")
     {:ok, reopened, _} = live(conn, ~p"/set/#{created.id}")

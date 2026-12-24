@@ -184,7 +184,7 @@ defmodule BeatgridWeb.RecSetNavigationTest do
     {:ok, existing} = Sets.create("Baile")
     {:ok, view, _html} = live(conn, ~p"/set/#{existing.id}")
 
-    view |> element("button[phx-click=new_set]") |> render_click()
+    view |> element("#set-create") |> render_click()
     assert new_path = assert_patch(view)
     assert "/set/" <> new_id = new_path
     assert %{name: "Novo set"} = Sets.get(new_id)
