@@ -9,7 +9,7 @@ defmodule BeatgridWeb.PlayerLive do
   optionally carrying a `set_id`) for zero-latency start; the hook pushes `now_playing`
   so this LiveView renders the cover/title/artist and records the now-playing pointer
   (`Beatgrid.Playback.set_now_playing/1`). When a track ends inside a set, the hook
-  pushes `track_ended` and this LiveView asks `Sets.next_present_after/2` for the next track
+  pushes `track_ended` and this LiveView asks `Beatgrid.BoothQueue.Place` for the next track
   (the pointer is `(set_id, current track)` — no track list is held) and pushes
   `play_track` back to the hook. Seek/time/volume stay client-owned inside a
   `phx-update="ignore"` region.
@@ -19,6 +19,7 @@ defmodule BeatgridWeb.PlayerLive do
   import BeatgridWeb.MarkerEvents, only: [is_edit: 1]
   import BeatgridWeb.UI
 
+  alias Beatgrid.BoothQueue.Place
   alias Beatgrid.Library.{Marker, MusicalOpening, Tracks}
   alias Beatgrid.Playback
   alias Beatgrid.Sets
@@ -29,7 +30,10 @@ defmodule BeatgridWeb.PlayerLive do
     # Subscribe for {:markers_changed, id} so cue points added/renamed/removed from
     # another page (e.g. the track page) refresh the player's lane + popover live.
     if connected?(socket), do: Playback.subscribe_markers()
-    {:ok, assign(socket, now_playing: nil, playing_set: nil, show_markers: false), layout: false}
+
+    {:ok,
+     assign(socket, now_playing: nil, playing_set: nil, place: %Place{}, show_markers: false),
+     layout: false}
   end
 
   @impl true
@@ -50,7 +54,7 @@ defmodule BeatgridWeb.PlayerLive do
 
         {:noreply,
          socket
-         |> assign(now_playing: track, playing_set: set)
+         |> assign(now_playing: track, playing_set: set, place: seat(set, track))
          |> push_markers()}
     end
   end
@@ -137,15 +141,25 @@ defmodule BeatgridWeb.PlayerLive do
   @impl true
   def terminate(_reason, _socket), do: Playback.release_now_playing()
 
-  # End of a track. If a set is playing, advance to the next ordered track — the
-  # pointer is `(set_id, current track)` and `next_present_after` reads the live order, so a
+  # Where the track stands in the set, kept so that a track removed or swapped while it
+  # plays still leads to the one that followed it.
+  defp seat(nil, _track), do: %Place{}
+
+  defp seat(set, track),
+    do: Place.choose(%Place{loop: false, on_air: track.id}, Sets.entries(set))
+
+  # End of a track. If a set is playing, advance to the next one in its live order, so a
   # reorder is honored with no re-sync. At the end of the set, drop the set context
   # (no more auto-advance) but keep the last track shown. No set ⇒ nothing to do.
   defp advance(
-         %{assigns: %{playing_set: %{id: set_id}, now_playing: %{id: current_id}}} = socket,
+         %{assigns: %{playing_set: %{id: set_id} = set, now_playing: %{id: current_id} = current}} =
+           socket,
          token
        ) do
-    case Sets.next_present_after(set_id, current_id) do
+    entries = Sets.entries(set)
+    place = Place.edited(socket.assigns.place, entries)
+
+    case Place.next(place, entries, current) do
       nil ->
         Playback.detach_now_playing_set(set_id, current_id)
         Playback.deactivate_quiet_mode()
@@ -155,13 +169,13 @@ defmodule BeatgridWeb.PlayerLive do
          |> assign(playing_set: nil)
          |> push_event("player_set_finished", %{after_token: token})}
 
-      next ->
+      %{track: next} ->
         Playback.advance_now_playing_set(set_id, current_id, next.id)
         Playback.activate_quiet_mode()
 
         {:noreply,
          socket
-         |> assign(now_playing: next)
+         |> assign(now_playing: next, place: %{place | on_air: next.id, predecessors: nil})
          |> push_event("play_track", %{
            src: ~p"/audio/#{next.id}",
            id: next.id,
@@ -210,10 +224,9 @@ defmodule BeatgridWeb.PlayerLive do
   defp load_playing_set(nil), do: nil
 
   defp load_playing_set(set_id) do
-    with {:ok, uuid} <- Ecto.UUID.cast(set_id), %{} = set <- Sets.get(uuid) do
-      Map.take(set, [:id, :name])
-    else
-      _ -> nil
+    case Ecto.UUID.cast(set_id) do
+      {:ok, uuid} -> Sets.get(uuid)
+      :error -> nil
     end
   end
 

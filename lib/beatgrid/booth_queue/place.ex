@@ -47,10 +47,17 @@ defmodule Beatgrid.BoothQueue.Place do
     %{place | order: order(entries), predecessors: predecessors, unseated: unseated}
   end
 
-  @doc "The queue starts from its first record."
+  @doc "The seat a queue starts from: the first record still in the library."
+  @spec opener([Sets.entry()]) :: Sets.entry()
+  def opener([first | _] = entries),
+    do: Enum.find(entries, first, &(&1.track.status == :present))
+
+  @doc "The queue starts from its `opener/1`."
   @spec open(t(), [Sets.entry()]) :: t()
-  def open(place, [first | _] = entries),
-    do: %{place | order: order(entries), on_air: playback_id(first.track), predecessors: nil}
+  def open(place, entries) do
+    on_air = playback_id(opener(entries).track)
+    %{place | order: order(entries), on_air: on_air, predecessors: nil}
+  end
 
   @doc "The same queue in a new order."
   @spec edited(t(), [Sets.entry()], key() | nil) :: t()
@@ -59,16 +66,30 @@ defmodule Beatgrid.BoothQueue.Place do
 
     left =
       for {key, index} <- Enum.with_index(place.order), key not in order, into: %{} do
-        {key, place.order |> Enum.take(index) |> Enum.reverse()}
+        before = place.order |> Enum.take(index) |> Enum.reverse()
+
+        {key,
+         if(key == place.on_air, do: heir(place.order, order, index) ++ before, else: before)}
       end
 
     %{
       place
       | order: order,
         predecessors:
-          if(place.on_air, do: predecessors(place, requested), else: place.predecessors),
+          cond do
+            before = left[place.on_air] -> List.delete(before, requested)
+            place.on_air -> predecessors(place, requested)
+            true -> place.predecessors
+          end,
         unseated: place.unseated |> Map.merge(left) |> Map.drop(order)
     }
+  end
+
+  # The seat of the record on air went to another recording of the same song: a swap in the
+  # set editor, or its copy in Duplicatas. That seat has played.
+  defp heir(before, order, index) do
+    heir = Enum.at(order, index)
+    if length(order) == length(before) and heir not in before, do: [heir], else: []
   end
 
   @doc """
@@ -154,7 +175,15 @@ defmodule Beatgrid.BoothQueue.Place do
   def next(_place, _entries, nil), do: nil
 
   def next(place, entries, outgoing),
-    do: Sets.live_hint(entries, outgoing, place.predecessors, loop: place.loop)
+    do: Sets.live_hint(playable(entries, place), outgoing, place.predecessors, loop: place.loop)
+
+  # A record out of the library keeps its seat and never reaches the floor by itself: the DJ
+  # took it out. The one on air still marks where the queue stands.
+  defp playable(entries, place) do
+    Enum.filter(entries, fn %{track: track} ->
+      track.status == :present or playback_id(track) == place.on_air
+    end)
+  end
 
   @doc """
   The passages that follow the record on air if nobody touches the booth, at most
@@ -177,8 +206,8 @@ defmodule Beatgrid.BoothQueue.Place do
 
   @doc """
   What plays instead of `key`, which could not be played. Neither a record that
-  already failed nor the one on air: the loop would arm it over itself, or bounce
-  between broken files forever.
+  already failed or left the library, nor the one on air: the loop would arm it over
+  itself, or bounce between broken files forever.
   """
   @spec instead_of(t(), key(), [Sets.entry()], Track.t() | nil) :: map() | nil
   def instead_of(place, key, entries, outgoing) do
@@ -188,13 +217,13 @@ defmodule Beatgrid.BoothQueue.Place do
   end
 
   defp skip(place, key, entries, outgoing) do
-    playable =
+    left =
       Enum.reject(entries, fn %{track: track} ->
         id = playback_id(track)
-        id != key and id in place.failed
+        id != key and (id in place.failed or track.status != :present)
       end)
 
-    hint = Sets.hint_after(playable, key, outgoing, loop: place.loop)
+    hint = Sets.hint_after(left, key, outgoing, loop: place.loop)
     if hint && playback_id(hint.track) != place.on_air, do: hint
   end
 

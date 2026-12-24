@@ -202,7 +202,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
            if(match?(%Session{}, set), do: "Fila vazia.", else: "Este set está vazio.")
          )}
 
-      [first | _] = entries ->
+      entries ->
+        first = Place.opener(entries)
         Playback.set_now_playing(%{track_id: first.track.id, set_id: set.id})
         Playback.activate_quiet_mode()
 

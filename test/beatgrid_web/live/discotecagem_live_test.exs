@@ -3065,6 +3065,25 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       assert has_element?(view, "#dj-queue-track-#{track.id} button[phx-value-deck=b][disabled]")
     end
 
+    test "Auto passes over records the DJ took out of the library, before and during the set", %{
+      conn: conn
+    } do
+      [gone, a, bad, c] = Enum.map(~w(Saiu Um Dois Três), &titled/1)
+      set = health_set([gone, a, bad, c])
+      Repo.update!(Ecto.Changeset.change(gone, status: :quarantined))
+      view = open_console(conn, set)
+      {a_id, bad_id, c_id} = {a.id, bad.id, c.id}
+
+      render_click(view, "play_set", %{})
+      assert_push_event(view, "dj_load", %{track: %{id: ^a_id}, autoplay: true})
+      assert_push_event(view, "dj_hint", %{planned_track_id: ^bad_id})
+
+      Repo.update!(Ecto.Changeset.change(bad, status: :quarantined))
+      Sets.broadcast_set_changed(set.id)
+      assert_push_event(view, "dj_hint", %{planned_track_id: ^c_id})
+      assert has_element?(view, "#dj-queue-track-#{bad.id}")
+    end
+
     test "a problem shows as a chip on the row and counts in the Fila header", %{conn: conn} do
       [a, bad, late] = [titled("Um"), titled("Dois", tags: ["com defeito"]), titled("Três")]
       Repo.update!(Ecto.Changeset.change(late, status: :quarantined))
