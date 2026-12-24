@@ -118,6 +118,24 @@ test("a breather fired during a Repete opens the outgoing dry at once", async t 
   assert.ok(deck.dry.gain.value > 0.8, `outgoing dry is ${deck.dry.gain.value.toFixed(2)} 50 ms into the breather`)
 })
 
+for (const first of ["fade", "echo"]) {
+  test(`a drop that falls back to a cut opens a record the ${first} was still bringing in`, async t => {
+    const cuts = []
+    const {engine, run} = await onAir(t, 9, {dropUnavailable: () => cuts.push(1)})
+    assert.equal(engine.fireManual(first).ok, true)
+    await Promise.resolve()
+    run(700)
+    assert.ok(engine.decks.b.gain.gain.value < 0.5, "the record is still coming in")
+    assert.equal(engine.fireManual("spinback").ok, true)
+    await Promise.resolve()
+    run(2_000)
+    const live = engine.decks[engine.snapshot().activeDeck]
+    assert.deepEqual(cuts, [1])
+    assert.equal(live.audible(), true)
+    assert.ok(Math.abs(live.gain.gain.value - 1) < 0.01, `deck ${live.id} is on air at level ${live.gain.gain.value.toFixed(2)}`)
+  })
+}
+
 const midway = armed => (armed.startMs + armed.endMs) / 2
 for (const [kind, param, rest, held] of [["tremolo", deck => deck.dry.gain, 1, armed => armed.plan.fromMs + armed.plan.stepMs * 2.5],
   ["radio", deck => deck.lpf.frequency, 20_000, midway]]) {
