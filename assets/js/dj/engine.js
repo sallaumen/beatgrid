@@ -2421,8 +2421,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const next = mode === "sharp" ? "sharp" : "smooth"
     if (xfade.curve !== next) passage.mixChanged()
     xfade.curve = next
-    // Mid-glide the hand has not moved the fader, and both curves meet where the glide ends.
-    if (xfade.pos === xfade.goal) setCrossfader(xfade.pos)
+    // The hand has not moved the fader: a transition keeps steering it, and one that has not
+    // glided yet still may. Both curves meet at the ends, where every glide lands.
+    if (xfade.pos !== xfade.goal || state.cancelEntry || passage.current()?.phase === "starting") return
+    const gains = xfadeGains(xfade.pos)
+    for (const side of ["a", "b"]) takeOver(xfade[side].gain, gains[side], RAMP.manualFaderTau)
+    balanceJogMix(gains)
   }
 
   function setLiveDeckControl(deckId, key, value, apply) {
