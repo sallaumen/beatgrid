@@ -1649,6 +1649,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
     end
   end
 
+  defp empty_hint_label(%{deck_a: nil, deck_b: nil, set: %Session{}}), do: "T começa o grupo"
+  defp empty_hint_label(%{deck_a: nil, deck_b: nil}), do: "T começa o set"
   defp empty_hint_label(_), do: "Sem próxima armada"
 
   defp hint_position(%{place: %{armed: nil}}), do: nil
