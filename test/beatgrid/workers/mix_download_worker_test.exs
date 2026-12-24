@@ -11,18 +11,26 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Workers.{MixAnalyzeWorker, MixDownloadWorker}
 
+  setup :isolate_library_root
+
+  # Like yt-dlp: converts onto the final name and accepts a file already there.
+  defp fetched(dir, meta, bytes \\ "the whole set") do
+    path = Path.join(dir, "abc.mp3")
+    unless File.exists?(path), do: File.write!(path, bytes)
+    {:ok, Map.put(meta, :audio_path, path)}
+  end
+
+  @tag :tmp_dir
   test "downloads, fills metadata, sets :analyzing, and enqueues MixAnalyzeWorker" do
     mix = insert(:mix, status: :downloading, title: nil, audio_path: nil)
 
-    expect(Beatgrid.Mixes.SourceMock, :fetch, fn _url, _dest ->
-      {:ok,
-       %{
-         audio_path: "/tmp/_Mixes/abc.mp3",
-         title: "Live Set",
-         dj: "DJ X",
-         duration_ms: 3_600_000,
-         description: "00:00 A - B"
-       }}
+    expect(Beatgrid.Mixes.SourceMock, :fetch, fn _url, dir ->
+      fetched(dir, %{
+        title: "Live Set",
+        dj: "DJ X",
+        duration_ms: 3_600_000,
+        description: "00:00 A - B"
+      })
     end)
 
     assert :ok = perform_job(MixDownloadWorker, %{mix_id: mix.id})
@@ -30,7 +38,8 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
     reloaded = Mixes.get_mix(mix.id)
     assert reloaded.status == :analyzing
     assert reloaded.title == "Live Set"
-    assert reloaded.audio_path == "/tmp/_Mixes/abc.mp3"
+    assert Path.basename(reloaded.audio_path) == "abc.mp3"
+    assert File.read!(reloaded.audio_path) == "the whole set"
     assert reloaded.duration_ms == 3_600_000
     assert_enqueued(worker: MixAnalyzeWorker, args: %{mix_id: mix.id})
   end
@@ -82,19 +91,18 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
     refute_enqueued(worker: MixAnalyzeWorker)
   end
 
+  @tag :tmp_dir
   test "persists chapters from source meta onto the mix" do
     mix = insert(:mix, status: :downloading, title: nil, audio_path: nil)
 
-    expect(Beatgrid.Mixes.SourceMock, :fetch, fn _url, _dest ->
-      {:ok,
-       %{
-         audio_path: "/tmp/_Mixes/abc.mp3",
-         title: "Live Set",
-         dj: "DJ X",
-         duration_ms: 3_600_000,
-         description: "00:00 A - B",
-         chapters: [%{start_ms: 0, title: "DJ A"}]
-       }}
+    expect(Beatgrid.Mixes.SourceMock, :fetch, fn _url, dir ->
+      fetched(dir, %{
+        title: "Live Set",
+        dj: "DJ X",
+        duration_ms: 3_600_000,
+        description: "00:00 A - B",
+        chapters: [%{start_ms: 0, title: "DJ A"}]
+      })
     end)
 
     assert :ok = perform_job(MixDownloadWorker, %{mix_id: mix.id})
@@ -116,6 +124,39 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
     assert %Oban.Job{state: "retryable", scheduled_at: due} = Repo.get!(Oban.Job, job.id)
     assert DateTime.diff(due, before_run) >= 29
     assert DateTime.diff(due, DateTime.utc_now()) <= 30
+  end
+
+  test "the nine waits of a rate-limited set outlive YouTube's one-hour limit" do
+    limited = [%{"attempt" => 1, "error" => "HTTP Error 429: Too Many Requests"}]
+
+    waits =
+      for attempt <- 1..9 do
+        MixDownloadWorker.backoff(%Oban.Job{queue: "mixes", attempt: attempt, errors: limited})
+      end
+
+    assert Enum.sum(waits) > 3600
+    assert Enum.max(waits) <= 900
+  end
+
+  @tag :tmp_dir
+  test "a conversion cut by the deadline is never the audio of the next attempt" do
+    mix = insert(:mix, status: :downloading, audio_path: nil)
+    {:ok, job} = MixDownloadWorker.enqueue(mix)
+    job = Repo.reload!(job)
+
+    expect(Beatgrid.Mixes.SourceMock, :fetch, fn _url, dir ->
+      fetched(dir, %{}, "half")
+      {:error, :timeout}
+    end)
+
+    assert {:error, :timeout} = MixDownloadWorker.perform(job)
+    refute File.exists?(Mixes.audio_cache_dir(job.id))
+
+    expect(Beatgrid.Mixes.SourceMock, :fetch, fn _url, dir -> fetched(dir, %{}) end)
+    assert :ok = MixDownloadWorker.perform(job)
+    assert %{audio_path: path} = Mixes.get_mix(mix.id)
+    assert File.read!(path) == "the whole set"
+    assert File.ls!(Path.dirname(path)) == ["abc.mp3"]
   end
 
   test "a permanent failure cancels and marks the mix failed" do
@@ -178,6 +219,7 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
     assert Mixes.get_mix(mix.id).status == :failed
   end
 
+  @tag :tmp_dir
   test "restore_only re-fetches audio, clears audio_deleted_at, readies, and does NOT analyze" do
     mix =
       insert(:mix,
@@ -187,16 +229,16 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
         audio_deleted_at: ~U[2026-06-30 00:00:00Z]
       )
 
-    expect(Beatgrid.Mixes.SourceMock, :fetch, fn _url, _dest ->
-      {:ok,
-       %{audio_path: "/tmp/_Mixes/abc.mp3", title: "Live Set", dj: "DJ X", duration_ms: 3_600_000}}
+    expect(Beatgrid.Mixes.SourceMock, :fetch, fn _url, dir ->
+      fetched(dir, %{title: "Live Set", dj: "DJ X", duration_ms: 3_600_000})
     end)
 
     assert :ok = perform_job(MixDownloadWorker, %{mix_id: mix.id, restore_only: true})
 
     reloaded = Mixes.get_mix(mix.id)
     assert reloaded.status == :ready
-    assert reloaded.audio_path == "/tmp/_Mixes/abc.mp3"
+    assert Path.basename(reloaded.audio_path) == "abc.mp3"
+    assert File.read!(reloaded.audio_path) == "the whole set"
     assert reloaded.audio_deleted_at == nil
     refute_enqueued(worker: MixAnalyzeWorker)
   end

@@ -47,4 +47,14 @@ defmodule Beatgrid.Audio.IntegrityCheckerCliTest do
     Application.put_env(:beatgrid, IntegrityCheckerCli, ffmpeg: Path.join(ctx.dir, "no-ffmpeg"))
     assert {:error, {:unchecked, :tool_missing}} = IntegrityCheckerCli.check(ctx.audio)
   end
+
+  test "only the audio stream is judged, a broken cover is not a broken song", ctx do
+    ffmpeg(ctx.dir, """
+    case "$*" in *"-map 0:a:0"*) exit 0 ;; esac
+    echo "png error"
+    exit 187
+    """)
+
+    assert :ok = IntegrityCheckerCli.check(ctx.audio)
+  end
 end

@@ -9,7 +9,18 @@ defmodule Beatgrid.Workers.MixAnalyzeWorkerTest do
 
   alias Beatgrid.Library.Normalize
   alias Beatgrid.Mixes
-  alias Beatgrid.Workers.MixAnalyzeWorker
+  alias Beatgrid.Workers.{MixAnalyzeWorker, MixDjAudioWorker}
+
+  defp found(boundaries) do
+    for [start_ms, end_ms] <- Enum.chunk_every(boundaries, 2, 1, :discard),
+        do: %{start_ms: start_ms, end_ms: end_ms, bpm: 120.0, key: 7, mode: 1}
+  end
+
+  # Runs a queued job as the queue would, with the arguments it was stored with.
+  defp run(job, opts \\ []),
+    do: perform_job(MixAnalyzeWorker, Repo.get!(Oban.Job, job.id).args, opts)
+
+  defp segments(mix), do: Mixes.get_with_segments(mix.id).segments
 
   test "uses description timestamps as boundaries, analyzes, names, matches, and readies" do
     track =
@@ -70,7 +81,8 @@ defmodule Beatgrid.Workers.MixAnalyzeWorkerTest do
       {:ok, [%{start_ms: nil, end_ms: 120_000, bpm: 120.0, key: 7, mode: 1}]}
     end)
 
-    assert {:error, %Ecto.Changeset{}} = perform_job(MixAnalyzeWorker, %{mix_id: mix.id})
+    {:ok, job} = Mixes.reanalyze_tracks(mix)
+    assert {:error, %Ecto.Changeset{}} = run(job)
 
     refreshed = Mixes.get_with_segments(mix.id)
     assert refreshed.status == :failed
@@ -214,6 +226,8 @@ defmodule Beatgrid.Workers.MixAnalyzeWorkerTest do
     end)
 
     assert :ok = perform_job(MixAnalyzeWorker, %{mix_id: mix.id, free_djs: true})
+    assert [division] = all_enqueued(worker: MixDjAudioWorker)
+    assert :ok = perform_job(MixDjAudioWorker, division.args)
     parts = Mixes.get_with_dj_parts(mix.id).dj_parts
     assert parts != [] and Enum.all?(parts, &(&1.source == :audio))
   end
@@ -240,6 +254,7 @@ defmodule Beatgrid.Workers.MixAnalyzeWorkerTest do
     end)
 
     assert :ok = perform_job(MixAnalyzeWorker, %{mix_id: mix.id, free_djs: true})
+    assert {:error, _reason} = perform_job(MixDjAudioWorker, %{mix_id: mix.id})
     reloaded = Mixes.get_with_dj_parts(mix.id)
     assert reloaded.status == :ready and length(reloaded.segments) == 1
     assert [retained] = reloaded.dj_parts
@@ -289,7 +304,144 @@ defmodule Beatgrid.Workers.MixAnalyzeWorkerTest do
 
     # No dj_candidates expectation: Mox fails the test if the segmenter runs that pass.
     assert :ok = perform_job(MixAnalyzeWorker, %{mix_id: mix.id, free_djs: true})
+    refute_enqueued(worker: MixDjAudioWorker)
     assert [%{id: id}] = Mixes.get_with_dj_parts(mix.id).dj_parts
     assert id == manual.id
+  end
+
+  describe "an analysis replaces only the segments its request agreed to lose" do
+    setup do
+      stub(Beatgrid.Audio.SetSegmenterMock, :dj_candidates, fn _ -> {:ok, []} end)
+
+      {:ok,
+       mix: insert(:mix, status: :ready, audio_path: "/tmp/_Mixes/edits.mp3", description: "")}
+    end
+
+    test "a run repeated after an interruption keeps the names typed on its own result", %{
+      mix: mix
+    } do
+      expect(Beatgrid.Audio.SetSegmenterMock, :analyze, fn _, _, _ ->
+        {:ok, found([0, 60_000, 120_000])}
+      end)
+
+      {:ok, job} = Mixes.analyze_all(mix)
+      assert :ok = run(job)
+      [first, second] = segments(mix)
+      {:ok, _} = Mixes.identify_segment_manually(first, "Marinês", "Bate Coração")
+      {:ok, _} = Mixes.merge_segments(mix, second.id)
+
+      assert {:cancel, %Beatgrid.Error{code: :segments_changed}} = run(job, attempt: 2)
+
+      assert [%{title: "Bate Coração", name_source: :manual, end_ms: 120_000}] = segments(mix)
+      assert Mixes.get_mix(mix.id).status == :ready
+    end
+
+    test "any edit made while the analysis waits wins, and the page is told", %{mix: mix} do
+      [track, other] = insert_pair(:track, status: :present)
+      Mixes.subscribe()
+
+      edits = [
+        fn first, _second -> Mixes.identify_segment_manually(first, "Marinês", "Xote") end,
+        fn first, _second -> Mixes.link_segment_to_track(first, track.id) end,
+        fn first, _second -> Mixes.unlink_segment(first) end,
+        fn first, _second -> Mixes.split_segment(mix, first.id, 30_000) end,
+        fn _first, second -> Mixes.merge_segments(mix, second.id) end
+      ]
+
+      for edit <- edits do
+        Mixes.replace_segments(mix, [])
+        first = insert(:mix_segment, mix: mix, end_ms: 60_000, matched_track: other)
+        second = insert(:mix_segment, mix: mix, position: 1, start_ms: 60_000, end_ms: 120_000)
+        {:ok, job} = Mixes.reanalyze_tracks(mix)
+        assert {:ok, _} = edit.(first, second)
+        edited = segments(mix)
+
+        # No analyze expectation: the refusal comes before the long audio pass.
+        assert {:cancel, %Beatgrid.Error{code: :segments_changed}} = run(job)
+
+        assert segments(mix) == edited
+        assert Mixes.get_mix(mix.id).status == :ready
+        assert_receive {:mix_progress, %{status: :ready, stage: "analysis_kept"}}
+      end
+    end
+
+    test "an edit made during the audio pass wins too", %{mix: mix} do
+      segment = insert(:mix_segment, mix: mix, start_ms: 0, end_ms: 60_000)
+      {:ok, job} = Mixes.reanalyze_tracks(mix)
+
+      expect(Beatgrid.Audio.SetSegmenterMock, :analyze, fn _, _, _ ->
+        {:ok, _} = Mixes.identify_segment_manually(segment, "Marinês", "Bate Coração")
+        {:ok, found([0, 120_000])}
+      end)
+
+      assert {:cancel, %Beatgrid.Error{code: :segments_changed}} = run(job)
+      assert [%{title: "Bate Coração"}] = segments(mix)
+    end
+
+    test "a new click after the edit agrees to lose it", %{mix: mix} do
+      segment = insert(:mix_segment, mix: mix, start_ms: 0, end_ms: 60_000)
+      {:ok, waiting} = Mixes.reanalyze_tracks(mix)
+      {:ok, _} = Mixes.identify_segment_manually(segment, "Marinês", "Bate Coração")
+      assert {:ok, %{id: id}} = Mixes.reanalyze_tracks(mix)
+      assert id == waiting.id
+
+      expect(Beatgrid.Audio.SetSegmenterMock, :analyze, fn _, _, _ ->
+        {:ok, found([0, 120_000])}
+      end)
+
+      assert :ok = run(waiting)
+      assert [%{title: nil, end_ms: 120_000}] = segments(mix)
+    end
+
+    test "a repeated run leaves a finished set whose audio was deleted alone" do
+      mix = insert(:mix, status: :ready, audio_path: nil, audio_deleted_at: DateTime.utc_now())
+      insert(:mix_segment, mix: mix, title: "Xote")
+
+      assert {:cancel, :no_audio} = perform_job(MixAnalyzeWorker, %{mix_id: mix.id})
+      assert Mixes.get_mix(mix.id).status == :ready
+    end
+  end
+
+  describe "when Claude cannot read the description" do
+    setup do
+      stub(Beatgrid.AI.Mock, :complete, fn _, _, _ -> {:error, :timeout} end)
+
+      {:ok,
+       mix:
+         insert(:mix,
+           status: :analyzing,
+           audio_path: "/tmp/_Mixes/ai.mp3",
+           description: "00:00 A - One\n04:30 B - Two"
+         )}
+    end
+
+    test "a reanalysis fails and keeps the named segments, even on its last attempt", %{mix: mix} do
+      insert(:mix_segment, mix: mix, start_ms: 0, end_ms: 270_000, artist: "A", title: "One")
+      {:ok, job} = Mixes.reanalyze_tracks(mix)
+
+      # The boundaries came from the description too, so detecting them by audio is no substitute.
+      stub(Beatgrid.Audio.SetSegmenterMock, :analyze, fn _, _, _ -> {:ok, found([0, 600_000])} end)
+
+      for attempt <- 1..3, do: assert({:error, :timeout} = run(job, attempt: attempt))
+      assert [%{title: "One", end_ms: 270_000}] = segments(mix)
+      assert Mixes.get_mix(mix.id).status == :failed
+    end
+
+    test "a new set retries, then is split by its audio and says the names are missing", %{
+      mix: mix
+    } do
+      {:ok, job} = Mixes.reanalyze_tracks(mix)
+
+      stub(Beatgrid.Audio.SetSegmenterMock, :analyze, fn _, [], _ ->
+        {:ok, found([0, 600_000])}
+      end)
+
+      assert {:error, :timeout} = run(job, attempt: 1)
+      assert segments(mix) == []
+
+      assert :ok = run(job, attempt: 3)
+      assert [%{title: nil}] = segments(mix)
+      assert %{status: :ready, error: "tracklist_unread"} = Mixes.get_mix(mix.id)
+    end
   end
 end

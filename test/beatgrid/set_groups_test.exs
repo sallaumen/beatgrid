@@ -40,4 +40,19 @@ defmodule Beatgrid.SetGroupsTest do
     assert length(SetGroups.plan(group.id).blocks) == 2
     assert length(Sets.tracks(first)) == 2
   end
+
+  test "a kept copy with its own style keeps it when the duplicate leaves" do
+    [loser, keeper, untouched] = insert_list(3, :track)
+    {:ok, set} = Sets.create_filled("Pista", [loser, keeper])
+    {:ok, group} = SetGroups.create("Quinta", :planner)
+    {:ok, _} = SetGroups.link(group.id, set.id, nil, :planner)
+    {:ok, _} = SetGroups.style(group.id, loser.id, "Roots", :planner)
+    {:ok, _} = SetGroups.style(group.id, keeper.id, "MPB", :planner)
+
+    {:ok, _} = Sets.adopt_memberships(untouched.id, keeper.id)
+    assert SetGroups.plan(group.id).group.styles == %{loser.id => "Roots", keeper.id => "MPB"}
+
+    {:ok, _} = Sets.adopt_memberships(loser.id, keeper.id)
+    assert SetGroups.plan(group.id).group.styles == %{keeper.id => "MPB"}
+  end
 end

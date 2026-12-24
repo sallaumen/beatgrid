@@ -467,3 +467,37 @@ test("the set player applies each absolute opening once, including zero", t => {
     assert.equal(media.paused, false)
   }
 })
+
+test("a reconnect tells the new server process what is still playing", t => {
+  const {hook, select, media, pushes} = fixture(t)
+  select("one", {set_id: "baile"})
+  media.metadata()
+  if (media.paused) media.play()
+  pushes.length = 0
+  hook.reconnected()
+  assert.deepEqual(pushes, [
+    ["now_playing", {id: "one", set_id: "baile"}],
+    ["playback_playing", {track_id: "one", set_id: "baile"}],
+  ])
+  assert.equal(media.paused, false)
+})
+
+test("a record that ended while the server was away still asks for the next one", t => {
+  const {hook, select, media, pushes} = fixture(t)
+  select("one", {set_id: "baile"})
+  media.metadata()
+  if (media.paused) media.play()
+  media.ended = true
+  media.pause()
+  media.dispatchEvent(new Event("ended"))
+  pushes.length = 0
+  hook.reconnected()
+  assert.equal(pushes.at(-1)[0], "track_ended")
+  assert.equal(pushes.at(-1)[1].track_id, "one")
+})
+
+test("a reconnect with nothing selected stays quiet", t => {
+  const {hook, pushes} = fixture(t)
+  hook.reconnected()
+  assert.deepEqual(pushes, [])
+})

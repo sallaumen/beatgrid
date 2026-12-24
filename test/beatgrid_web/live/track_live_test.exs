@@ -79,6 +79,20 @@ defmodule BeatgridWeb.TrackLiveTest do
     assert Tracks.get(track.id).personal_note == "abertura"
   end
 
+  test "a tag edit keeps what another screen tagged meanwhile", %{conn: conn} do
+    track = insert(:track, status: :quarantined, tags: ["festa"])
+    {:ok, view, _} = live(conn, ~p"/track/#{track.id}")
+
+    {:ok, _} = Tracks.toggle_defect(Tracks.get(track.id))
+    [defect] = Tracks.get(track.id).tags -- ["festa"]
+
+    view |> form("form[phx-submit=add_tag]", %{tag: "roots"}) |> render_submit()
+    assert Enum.sort(Tracks.get(track.id).tags) == Enum.sort(["festa", defect, "roots"])
+
+    view |> element(~s|button[phx-value-tag="festa"]|) |> render_click()
+    assert Enum.sort(Tracks.get(track.id).tags) == Enum.sort([defect, "roots"])
+  end
+
   test "opens on the preparation bench; five panels hold the blocks older links still name", %{
     conn: conn
   } do

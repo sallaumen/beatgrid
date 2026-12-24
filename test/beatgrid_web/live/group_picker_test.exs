@@ -102,6 +102,84 @@ defmodule BeatgridWeb.GroupPickerTest do
     refute_push_event(view, "dj_load", _)
   end
 
+  test "a request made Próxima while the handed-over opener plays is really next",
+       %{conn: conn, group: group, set: set} do
+    [opener] = Sets.tracks(set)
+    {:ok, _} = Sets.append(set, insert(:track, tag_title: "Segunda"))
+    request = insert(:track, tag_title: "Pedido")
+    {:ok, view, _} = live(conn, ~p"/discotecagem?set=#{set.id}")
+    render_click(view, "deck_started", %{"track_id" => opener.id, "deck" => "a"})
+    view |> element("#dj-groups") |> render_click()
+    view |> element("#group-open-#{group.id}") |> render_click()
+    [%{id: id}] = GroupSessions.list(group.id)
+
+    render_hook(view, "queue_add", %{"set_id" => id, "track_id" => request.id, "at" => "next"})
+
+    assert [first, second | _] = id |> GroupSessions.get() |> GroupSessions.entries()
+    assert {first.track.id, second.track.id} == {opener.id, request.id}
+    assert_push_event(view, "dj_hint", %{track: %{title: "Pedido"}})
+    assert has_element?(view, "#dj-queue-announce", "Pedido é a Próxima, nº 2")
+  end
+
+  describe "while the record from before the group still plays" do
+    setup %{conn: conn, group: group, set: set} do
+      [opener] = Sets.tracks(set)
+      {:ok, _} = Sets.append(set, insert(:track, tag_title: "Segunda"))
+      {:ok, view, _} = live(conn, ~p"/discotecagem?set=#{set.id}")
+      render_click(view, "deck_started", %{"track_id" => opener.id, "deck" => "a"})
+      view |> element("#dj-groups") |> render_click()
+      view |> element("#group-open-#{group.id}") |> render_click()
+      [session] = GroupSessions.list(group.id)
+      [_, second | _] = GroupSessions.entries(GroupSessions.get(session.id))
+      key = Track.playback_id(second.track)
+      assert_push_event(view, "dj_hint", %{track: %{id: ^key}})
+      %{view: view, opener: opener, session: session, key: key}
+    end
+
+    test "cancelling the first transition arms the same next track again", ctx do
+      %{view: view, opener: opener, key: key} = ctx
+
+      render_hook(view, "transition_started", %{
+        "from_track_id" => opener.id,
+        "to_track_id" => key,
+        "type" => "cut",
+        "deck" => "b"
+      })
+
+      render_hook(view, "transition_cancelled", %{"track_id" => opener.id, "deck" => "a"})
+      assert_push_event(view, "dj_hint", %{track: %{id: ^key}})
+    end
+
+    test "a reconnect keeps the next track armed", ctx do
+      %{conn: conn, opener: opener, session: session, key: key} = ctx
+      {:ok, again, _} = live(conn, ~p"/discotecagem?set=#{session.id}")
+
+      render_hook(again, "console_resync", %{
+        "set_id" => session.id,
+        "deck" => "a",
+        "playing_track_id" => opener.id,
+        "decks" => %{"a" => opener.id, "b" => key},
+        "has_hint" => true,
+        "armed" => %{"source_track_id" => opener.id, "planned_track_id" => key},
+        "auto" => true
+      })
+
+      assert_push_event(again, "dj_hint", %{track: %{id: ^key}})
+    end
+
+    test "a media error skips to the group's next track", ctx do
+      %{view: view, opener: opener, key: key} = ctx
+
+      render_hook(view, "deck_error", %{
+        "deck" => "a",
+        "track_id" => opener.id,
+        "was_playing" => true
+      })
+
+      assert_push_event(view, "dj_load", %{track: %{id: ^key}, autoplay: true})
+    end
+  end
+
   test "switching from another song queues the beginning of the group", %{
     conn: conn,
     group: group

@@ -355,8 +355,35 @@ defmodule Beatgrid.LoudnessTest do
 
       assert {:ok, updated} = Loudness.apply_gain(track)
       assert updated.gain_applied_db == 0.0
+      assert updated.loudness_lufs == -14.0
+      assert updated.true_peak_dbtp == -2.0
       assert File.read!(Path.join(root, rel_path)) == "gained-by-attempt-1"
       assert Operations.list_by(track_id: track.id, kind: :gain) == []
+    end
+
+    @tag :tmp_dir
+    test "asking again for a levelled track keeps the gain it received", %{tmp_dir: root} do
+      track = insert(:track, loudness_lufs: -20.0, true_peak_dbtp: -8.0)
+      write_library_file(root, track.rel_path, "original")
+
+      stub(LoudnessMock, :measure, fn path ->
+        case File.read!(path) do
+          "original" -> {:ok, %{lufs: -20.0, true_peak: -8.0}}
+          "gained" -> {:ok, %{lufs: -14.0, true_peak: -2.0}}
+        end
+      end)
+
+      expect(GainApplierMock, :apply, fn path, 6.0 -> File.write(path, "gained") end)
+      assert {:ok, levelled} = Loudness.apply_gain(track)
+
+      job = %Oban.Job{args: %{"track_id" => track.id, "batch_id" => Uniq.UUID.uuid7()}}
+      assert :ok = GainApplyWorker.perform(job)
+
+      repeated = Repo.get!(Track, track.id)
+      assert repeated.gain_applied_db == 6.0
+      assert repeated.gain_applied_at == levelled.gain_applied_at
+      assert repeated.loudness_lufs == -14.0
+      assert [_one] = Operations.list_by(track_id: track.id, kind: :gain)
     end
 
     @tag :tmp_dir
@@ -571,6 +598,8 @@ defmodule Beatgrid.LoudnessTest do
       assert undone.original_loudness_lufs == -20.0
       assert undone.original_true_peak_dbtp == -8.0
       assert File.read!(Path.join(root, rel_path)) == "original-audio"
+      # the levelled copy can be made again, so an undo does not fill the quarantine
+      refute File.exists?(Path.join(root, "_Quarantine"))
       assert Operations.count(batch_id: op.batch_id, status: :undone) == 1
     end
   end
@@ -842,6 +871,7 @@ defmodule Beatgrid.LoudnessTest do
       assert {:ok, %{undone: 1}} = Operations.undo_batch(middle)
       assert File.read!(Path.join(root, track.rel_path)) == "first gain"
 
+      {:ok, _} = track.id |> Tracks.get() |> Tracks.update(%{integrity_status: :corrupt})
       assert [%{backup_rel: nil}] = Beatgrid.Rescue.damaged()
       assert Loudness.latest_gain_batch() == nil
       assert Operations.latest_gain_backup(track.id) == nil
