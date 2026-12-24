@@ -3,10 +3,12 @@ defmodule BeatgridWeb.AudioControllerTest do
   use BeatgridWeb.ConnCase, async: false
 
   import Beatgrid.Factory
+  import Mox
 
   alias Beatgrid.Operations
 
   setup :isolate_library_root
+  setup :verify_on_exit!
 
   @tag :tmp_dir
   test "serves the track's audio file, full and by range", %{conn: conn, tmp_dir: root} do
@@ -24,6 +26,31 @@ defmodule BeatgridWeb.AudioControllerTest do
     assert ranged.status == 206
     assert get_resp_header(ranged, "content-range") == ["bytes 2-5/10"]
     assert ranged.resp_body == "2345"
+  end
+
+  @tag :tmp_dir
+  test "serves a track's waveform and 404s without a readable file", %{conn: conn, tmp_dir: root} do
+    File.write!(Path.join(root, "song.mp3"), "0123456789")
+    track = insert(:track, rel_path: "song.mp3", filename: "song.mp3")
+    gone = insert(:track, rel_path: "gone.mp3", filename: "gone.mp3")
+
+    expect(Beatgrid.Audio.WaveformMock, :read, fn path, 600 ->
+      assert path == Path.join(root, "song.mp3")
+      {:ok, <<1, 2, 3>>}
+    end)
+
+    wave = get(conn, ~p"/audio/#{track.id}/waveform")
+    assert wave.status == 200
+    assert wave.resp_body == <<1, 2, 3>>
+    assert get_resp_header(wave, "content-type") == ["application/octet-stream"]
+
+    assert get(conn, ~p"/audio/#{gone.id}/waveform").status == 404
+
+    expect(Beatgrid.Audio.WaveformMock, :read, fn _path, _points ->
+      {:error, {:ffmpeg_exit, 1}}
+    end)
+
+    assert get(conn, ~p"/audio/#{track.id}/waveform").status == 404
   end
 
   @tag :tmp_dir

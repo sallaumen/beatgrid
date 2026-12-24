@@ -15,12 +15,36 @@ defmodule BeatgridWeb.AudioController do
   alias Beatgrid.Mixes
   alias Beatgrid.Operations
 
+  @waveform Application.compile_env!(:beatgrid, [Beatgrid.Audio.Waveform, :adapter])
+
   def show(conn, %{"id" => id}) do
     with {:ok, id} <- Ecto.UUID.cast(id),
          %{rel_path: rel} <- Tracks.get(id),
          path = Path.join(Library.library_root(), rel),
          true <- within_root?(path) and File.exists?(path) do
       serve(conn, path)
+    else
+      _ -> conn |> put_status(:not_found) |> text("Not found")
+    end
+  end
+
+  @wave_points 600
+
+  # How loud the recording is along its length, one byte per point. The page asks with
+  # the row's version in the query, so the browser may keep the answer.
+  #
+  # Reviewed false-positive: fixed-size bytes computed from the file, sent as octet-stream.
+  @sobelow_skip ["XSS.SendResp"]
+  def waveform(conn, %{"id" => id}) do
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %{rel_path: rel} <- Tracks.get(id),
+         path = Path.join(Library.library_root(), rel),
+         true <- within_root?(path) and File.exists?(path),
+         {:ok, levels} <- @waveform.read(path, @wave_points) do
+      conn
+      |> put_resp_content_type("application/octet-stream", nil)
+      |> put_resp_header("cache-control", "private, max-age=604800")
+      |> send_resp(200, levels)
     else
       _ -> conn |> put_status(:not_found) |> text("Not found")
     end
