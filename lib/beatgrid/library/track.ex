@@ -163,6 +163,25 @@ defmodule Beatgrid.Library.Track do
     "year" => :tag_year
   }
 
+  @doc "Clears what was measured on a file whose bytes another recording replaces."
+  @spec unmeasured() :: map()
+  def unmeasured do
+    %{
+      integrity_status: :unchecked,
+      integrity_error: nil,
+      integrity_checked_at: nil,
+      loudness_lufs: nil,
+      true_peak_dbtp: nil,
+      loudness_attempted_at: nil,
+      loudness_measurement_origin: nil,
+      original_loudness_lufs: nil,
+      original_true_peak_dbtp: nil,
+      original_loudness_measured_at: nil,
+      gain_applied_db: nil,
+      gain_applied_at: nil
+    }
+  end
+
   @doc "Preserve reviewed credits, source details and manual tag edits when reading a file again."
   @spec preserve_catalogue_fields(map(), t() | nil) :: map()
   def preserve_catalogue_fields(attrs, nil), do: attrs
