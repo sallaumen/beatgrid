@@ -799,16 +799,17 @@ defmodule BeatgridWeb.MixLive do
         <div
           id="mix-study-workspace"
           class={[
-            "desk:grid desk:min-h-0 desk:flex-1 desk:grid-rows-[auto_minmax(0,1fr)] desk:gap-x-3 desk:pt-3",
+            "desk:grid desk:min-h-0 desk:flex-1 desk:gap-x-3 desk:pt-3",
             if(@recorte,
-              do: "desk:grid-cols-[minmax(0,1.2fr)_minmax(22rem,1fr)]",
-              else: "desk:grid-cols-[minmax(0,1fr)_minmax(15rem,17rem)]"
+              do:
+                "desk:grid-cols-[minmax(0,1.2fr)_minmax(22rem,1fr)] desk:grid-rows-[auto_minmax(0,1fr)]",
+              else: "desk:grid-cols-[minmax(0,1fr)] desk:grid-rows-[auto_auto_minmax(0,1fr)]"
             )
           ]}
         >
           <div
             id="mix-track-toolbar"
-            class="desk:col-start-1 desk:row-start-1 desk:border-b desk:border-white/8 desk:pb-2"
+            class="min-w-0 desk:col-start-1 desk:row-start-1 desk:border-b desk:border-white/8 desk:pb-2"
           >
             <section
               class="mt-5 space-y-2 desk:mt-0"
@@ -866,6 +867,28 @@ defmodule BeatgridWeb.MixLive do
                     Todas as faixas têm título
                   </span>
                 </nav>
+                <span class="ml-auto flex items-center gap-3">
+                  <a
+                    :if={timeline_available?(@mix)}
+                    id="mix-to-timeline"
+                    href="#mix-timeline-heading"
+                    class="text-body-sm text-primary-soft underline"
+                  >
+                    Linha do tempo
+                  </a>
+                  <button
+                    :if={playable?(@mix)}
+                    id="recorte-open-free"
+                    type="button"
+                    phx-click="open_recorte"
+                    disabled={not is_nil(@recorte)}
+                    aria-controls="recorte-editor"
+                    aria-expanded={to_string(not is_nil(@recorte) and is_nil(@recorte.segment_id))}
+                    class="booth-press booth-feedback inline-flex items-center gap-1.5 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
+                  >
+                    <span class="hero-scissors size-3.5" aria-hidden="true" /> Recortar trecho
+                  </button>
+                </span>
               </div>
               <p
                 id="mix-review-keys"
@@ -889,28 +912,6 @@ defmodule BeatgridWeb.MixLive do
 
                   <.key>→</.key>
                   15 s
-                </span>
-                <span class="ml-auto flex items-center gap-3">
-                  <a
-                    :if={timeline_available?(@mix)}
-                    id="mix-to-timeline"
-                    href="#mix-timeline-heading"
-                    class="text-body-sm text-primary-soft underline"
-                  >
-                    Linha do tempo
-                  </a>
-                  <button
-                    :if={playable?(@mix)}
-                    id="recorte-open-free"
-                    type="button"
-                    phx-click="open_recorte"
-                    disabled={not is_nil(@recorte)}
-                    aria-controls="recorte-editor"
-                    aria-expanded={to_string(not is_nil(@recorte) and is_nil(@recorte.segment_id))}
-                    class="booth-press booth-feedback inline-flex items-center gap-1.5 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
-                  >
-                    <span class="hero-scissors size-3.5" aria-hidden="true" /> Recortar trecho
-                  </button>
                 </span>
               </p>
               <.audd_strip
@@ -955,9 +956,19 @@ defmodule BeatgridWeb.MixLive do
             id="mix-study-tools"
             aria-label="Ferramentas da gravação"
             tabindex="0"
-            class="@container desk:relative desk:col-start-2 desk:row-span-2 desk:row-start-1 desk:min-h-0 desk:overflow-y-auto desk:overscroll-contain desk:border-l desk:border-white/8 desk:pl-3 desk:pb-3"
+            class={[
+              "@container desk:relative desk:min-h-0 desk:overflow-y-auto desk:overscroll-contain",
+              if(@recorte,
+                do:
+                  "desk:col-start-2 desk:row-span-2 desk:row-start-1 desk:border-l desk:border-white/8 desk:pb-3 desk:pl-3",
+                else: "desk:col-start-1 desk:row-start-2 desk:max-h-[40vh]"
+              )
+            ]}
           >
-            <h2 class="hidden text-body-lg font-semibold text-ink-secondary desk:block">
+            <h2 class={[
+              "text-body-lg font-semibold text-ink-secondary",
+              if(@recorte, do: "hidden desk:block", else: "sr-only")
+            ]}>
               Ferramentas da gravação
             </h2>
             <section
@@ -1213,7 +1224,10 @@ defmodule BeatgridWeb.MixLive do
                 else: "Não foi possível baixar o áudio da gravação."}
             </p>
 
-            <div class="mt-4 grid items-start gap-2 md:grid-cols-2 desk:mt-2 desk:grid-cols-1">
+            <div class={[
+              "mt-4 grid items-start gap-2 md:grid-cols-2 desk:mt-2",
+              @recorte && "desk:grid-cols-1"
+            ]}>
               <details
                 id="mix-analysis-tools"
                 phx-mounted={JS.ignore_attributes("open")}
@@ -1348,7 +1362,10 @@ defmodule BeatgridWeb.MixLive do
             role="region"
             aria-labelledby="mix-tracklist-heading"
             tabindex="0"
-            class="@container desk:relative desk:col-start-1 desk:row-start-2 desk:min-h-0 desk:overflow-y-auto desk:overscroll-contain desk:pb-3"
+            class={[
+              "@container desk:relative desk:col-start-1 desk:min-h-0 desk:overflow-y-auto desk:overscroll-contain desk:pb-3",
+              if(@recorte, do: "desk:row-start-2", else: "desk:row-start-3")
+            ]}
           >
             <ol
               :if={@mix.segments != []}
@@ -1356,7 +1373,8 @@ defmodule BeatgridWeb.MixLive do
               phx-hook=".MixReview"
               class={[
                 "mt-5 desk:mt-1 @min-[42rem]:grid @min-[42rem]:gap-x-2",
-                "@min-[42rem]:grid-cols-[7.25rem_4.75rem_2.75rem_minmax(9rem,1fr)_1.75rem_2.25rem_auto_fit-content(11rem)]"
+                "@min-[42rem]:grid-cols-[7.25rem_4.75rem_2.75rem_minmax(9rem,1fr)_1.75rem_2.25rem_auto_fit-content(11rem)]",
+                "@min-[60rem]:grid-cols-[7.25rem_4.75rem_2.75rem_minmax(9rem,1fr)_1.75rem_2.25rem_auto_fit-content(22rem)]"
               ]}
             >
               <li
@@ -2465,7 +2483,7 @@ defmodule BeatgridWeb.MixLive do
           phx-mounted={JS.ignore_attributes("open")}
           class={[
             "@container/metadata open:basis-full",
-            if(@state == :untitled, do: "shrink-0", else: "min-w-0 flex-1")
+            if(@state == :untitled, do: "shrink-0 basis-5", else: "min-w-0 flex-1")
           ]}
         >
           <summary class="group flex min-h-7 cursor-pointer list-none items-center gap-2 rounded-xs text-ink hover:text-primary-soft [&::-webkit-details-marker]:hidden">
