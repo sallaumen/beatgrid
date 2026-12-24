@@ -235,4 +235,28 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
       assert ahead(place, tracks, :b, left, 2) == [b: :c, c: :d]
     end
   end
+
+  describe "reserve/4" do
+    defp reserve(place, tracks, names, count) do
+      for hint <- Place.reserve(place, queue(tracks, names), tracks.a, count),
+          do: {name(hint), hint.source_track_id, hint.set_id}
+    end
+
+    setup %{tracks: t} do
+      {:arm, place} = t |> playing(:a, ~w(a b c d)a) |> arm(t, :b)
+      %{place: place}
+    end
+
+    test "the armed record, then what the queue plays after it", %{tracks: t, place: place} do
+      expected = [{:b, t.a.id, "set"}, {:c, t.b.id, "set"}, {:d, t.c.id, "set"}]
+      assert reserve(place, t, ~w(a b c d)a, 3) == expected
+      assert reserve(Place.spent(place), t, ~w(a b c d)a, 3) == []
+    end
+
+    test "a record from outside the queue takes no turn", %{tracks: t, place: place} do
+      place = Place.substitute(place, t.e, "b")
+      expected = [{:e, t.a.id, "set"}, {:b, t.e.id, "set"}, {:c, t.b.id, "set"}]
+      assert reserve(place, t, ~w(a b c d)a, 3) == expected
+    end
+  end
 end
