@@ -852,3 +852,8 @@
     white-space: normal;
   }
 }
+
+/* A notice in the booth stays off the transport: Auto, Parar and Viagem are up there. */
+body:has(#dj-booth) #flash-group { top: auto; bottom: 1rem; width: 21.5rem; }
+.booth-offline-note { display: none; }
+body:has(#dj-booth) .booth-offline-note { display: block; }
