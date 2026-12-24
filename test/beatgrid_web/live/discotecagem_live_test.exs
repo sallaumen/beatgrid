@@ -1492,6 +1492,56 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert_push_event(view, "dj_hint", %{track: %{title: "Dois"}})
   end
 
+  test "a Próxima removed while AUTO was firing it still hands the set to the next seat",
+       %{conn: conn} do
+    {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
+    {b_id, c_id} = {b.id, c.id}
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    render_hook(view, "queue_remove", %{"set_id" => set.id, "track_id" => b.id})
+
+    render_hook(view, "transition_started", %{
+      "from_track_id" => a.id,
+      "to_track_id" => b.id,
+      "type" => "cut",
+      "deck" => "b",
+      "set_id" => set.id
+    })
+
+    assert_push_event(view, "dj_hint", %{track: %{id: ^c_id}, source_track_id: ^b_id})
+  end
+
+  test "a record removed earlier and loaded by hand stays outside the set", %{conn: conn} do
+    {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    render_hook(view, "queue_remove", %{"set_id" => set.id, "track_id" => b.id})
+
+    for {from, to, deck} <- [{a, c, "b"}, {c, b, "a"}] do
+      render_hook(view, "transition_started", %{
+        "from_track_id" => from.id,
+        "to_track_id" => to.id,
+        "type" => "cut",
+        "deck" => deck
+      })
+    end
+
+    assert has_element?(view, "#dj-next-empty", "Faixa fora do set — sem próxima armada")
+  end
+
+  test "turning the loop on keeps the exit the DJ has just moved", %{conn: conn} do
+    {set, [a, _b, _c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{track: %{title: "Dois"}})
+
+    outro = %{"type" => "outro", "ms" => 61_000, "source" => "manual"}
+    {:ok, _} = Beatgrid.Library.Tracks.update(a, %{cue_points: [outro]})
+    render_hook(view, "set_loop", %{"on" => true})
+
+    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 61_000}})
+  end
+
   test "playing reconnect preserves an actual manual preload and never sends the superseded plan first",
        %{conn: conn} do
     {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Três", 106.0}])
