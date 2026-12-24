@@ -37,7 +37,7 @@ const REASONS = {
   "sem-ponto": "não cabe uma frase inteira até o fim da faixa",
   "sem-linha": "nenhuma linha cantada nos próximos 16 tempos",
   transicao: "a transição está com o filtro deste deck",
-  ocupado: "esse efeito já está armado",
+  ocupado: "este trecho já está com outro efeito ou com o loop",
   "sem-textura": "camada tonal indisponível para este trecho ou tempo",
   "sem-harmonia": "não há harmonia estável em um trecho sem voz",
   "sem-margem": "a faixa não tem margem segura para acrescentar harmônicos",
@@ -538,7 +538,10 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
 
   // One pending choice per booth. Read both decks' actual reports, including
   // the DJ's armed pads and the full decay, not just the old roteiro's end.
-  const busy = () => DECKS.some(d => Object.keys(live[d]).length > 0)
+  // A move of Auto's waiting past a loop is not one of them: it cannot sound while the loop
+  // holds, and the switch takes it back if the new roteiro does not have it.
+  const waitsLoop = (d, fx) => fx.moveId && fx.state === "armed" && engine.decks[d].loop?.on && fx.startMs >= engine.decks[d].loop.endMs
+  const busy = () => DECKS.some(d => Object.values(live[d]).some(fx => !waitsLoop(d, fx)))
 
   function queueProfile(next, air) {
     const deck = engine.decks[air]

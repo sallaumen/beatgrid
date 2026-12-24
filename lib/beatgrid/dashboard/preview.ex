@@ -148,6 +148,7 @@ defmodule Beatgrid.Dashboard.Preview do
         {"Escopo", "#{faixas(length(tracks))} medidas, fora do alvo de #{lufs(target)} LUFS"},
         {"Altera",
          "Regrava o áudio de cada faixa. O original é copiado para _Backups/Gain antes."},
+        {"Qualidade", Loudness.mp3_loss_warning() || "Ajuste sem perda nos MP3."},
         {"Custo", cost(GainApplyWorker, length(tracks))},
         {"Desfazer",
          "Por lote, em Lotes de ganho, enquanto o backup existir " <>

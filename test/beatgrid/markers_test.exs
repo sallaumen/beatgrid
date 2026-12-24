@@ -215,13 +215,16 @@ defmodule Beatgrid.MarkersTest do
         %{"source" => "AUTO"}
       ]
 
-      insert(:track, status: :present, rel_path: "mapped.mp3", cue_points: mixed)
-      manual = insert(:track, status: :present, rel_path: "z.mp3", cue_points: [manual(1000)])
-      empty = insert(:track, status: :present, rel_path: "c.mp3", cue_points: [])
-      old = insert(:track, status: :present, rel_path: "b.mp3", cue_points: legacy)
-      unscanned = insert(:track, status: :present, rel_path: "a.mp3", cue_points: nil)
-      insert(:track, status: :missing, rel_path: "missing.mp3", cue_points: [])
-      insert(:track, status: :quarantined, rel_path: "quarantined.mp3", cue_points: mixed)
+      insert(:track, status: :present, rel_path: "markers/mapped.mp3", cue_points: mixed)
+
+      manual =
+        insert(:track, status: :present, rel_path: "markers/z.mp3", cue_points: [manual(1000)])
+
+      empty = insert(:track, status: :present, rel_path: "markers/c.mp3", cue_points: [])
+      old = insert(:track, status: :present, rel_path: "markers/b.mp3", cue_points: legacy)
+      unscanned = insert(:track, status: :present, rel_path: "markers/a.mp3", cue_points: nil)
+      insert(:track, status: :missing, rel_path: "markers/missing.mp3", cue_points: [])
+      insert(:track, status: :quarantined, rel_path: "markers/quarantined.mp3", cue_points: mixed)
 
       assert Markers.unmapped_ids() == [unscanned.id, old.id, empty.id, manual.id]
       assert Markers.unmapped_count() == 4

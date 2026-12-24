@@ -33,6 +33,8 @@
 }
 
 .booth-trip-header h2 { grid-area: title; }
+.booth-trip-offline { display: none; }
+:is(.phx-client-error, .phx-server-error) .booth-trip-offline { display: inline; }
 
 .booth-trip-feedback {
   grid-area: feedback;

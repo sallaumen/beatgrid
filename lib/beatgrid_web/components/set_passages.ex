@@ -499,9 +499,98 @@ defmodule BeatgridWeb.SetPassages do
           {loudness_jump_label(@reading.loudness_delta, :loudness_jump in @risks)}
         </span>
       </span>
+      <.seam
+        :if={(@open? and @automatic? and @timing) && known_length?(@previous, @entry.track)}
+        outgoing={@previous}
+        incoming={@entry.track}
+        exit_ms={@timing.from_ms || @previous.duration_ms}
+        entry_ms={@timing.to_ms}
+      />
     </div>
     """
   end
+
+  # Half a minute each side of the moment one record gives way to the other.
+  @seam_ms 30_000
+
+  attr :outgoing, :map, required: true
+  attr :incoming, :map, required: true
+  attr :exit_ms, :integer, required: true
+  attr :entry_ms, :integer, required: true
+
+  # The two recordings meeting: what is heard is lit, what the passage skips is dim.
+  defp seam(assigns) do
+    ~H"""
+    <div id={"set-seam-#{@incoming.id}"} class="booth-context basis-full py-1.5">
+      <div class="relative space-y-px" aria-hidden="true">
+        <div
+          :for={
+            {side, track, at, skipped} <- [
+              {"out", @outgoing, @exit_ms, "left-1/2 right-0"},
+              {"in", @incoming, @entry_ms, "left-0 right-1/2"}
+            ]
+          }
+          class="relative h-8 overflow-hidden rounded-xs bg-input"
+        >
+          <canvas
+            id={"seam-#{side}-#{track.id}-#{at}"}
+            phx-hook=".SeamWave"
+            phx-update="ignore"
+            data-src={~p"/audio/#{track.id}/waveform?v=#{DateTime.to_unix(track.updated_at)}"}
+            data-from={(at - seam_ms()) / track.duration_ms}
+            data-to={(at + seam_ms()) / track.duration_ms}
+            class="absolute inset-x-0 inset-y-0.5 h-7 w-full text-ink-secondary"
+          />
+          <span class={["absolute inset-y-0 bg-input/80", skipped]}></span>
+        </div>
+        <span class="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-amber"></span>
+      </div>
+      <div class="mt-1 grid grid-cols-2 gap-4">
+        <button
+          :for={
+            {side, label, track, at, from} <- [
+              {"out", "Ouvir a saída", @outgoing, @exit_ms, max(@exit_ms - 8_000, 0)},
+              {"in", "Ouvir a entrada", @incoming, @entry_ms, @entry_ms}
+            ]
+          }
+          type="button"
+          data-seam-play={side}
+          phx-click={
+            JS.dispatch("beatgrid:play",
+              to: "#player-audio",
+              detail: %{src: ~p"/audio/#{track.id}", id: track.id, at_ms: from, preview: false}
+            )
+          }
+          aria-label={"#{label} de #{title(track)}, #{format_ms(at)}"}
+          class={[
+            "booth-feedback inline-flex min-h-6 items-center gap-1 rounded-sm px-1 font-semibold text-primary-soft hover:bg-white/5",
+            if(side == "out", do: "justify-self-end", else: "justify-self-start")
+          ]}
+        >
+          <span class="hero-play-mini size-3" aria-hidden="true" />
+          {label}
+          <span class="font-mono font-normal tabular-nums text-ink-muted">{format_ms(at)}</span>
+        </button>
+      </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".SeamWave">
+        import {mountTrackWave} from "@/js/track_wave.js"
+        export default {
+          mounted() {
+            const {src, from, to} = this.el.dataset;
+            this.wave = mountTrackWave(this.el, {from: Number(from), to: Number(to)});
+            this.wave.show(src);
+          },
+          destroyed() { this.wave.destroy(); },
+        };
+      </script>
+    </div>
+    """
+  end
+
+  defp seam_ms, do: @seam_ms
+
+  defp known_length?(outgoing, incoming),
+    do: (outgoing.duration_ms || 0) > 0 and (incoming.duration_ms || 0) > 0
 
   attr :clash, :map, required: true
   attr :id, :string, required: true

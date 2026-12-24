@@ -923,21 +923,21 @@ defmodule Beatgrid.Sets do
 
   @doc """
   Appends `tracks` in the given order, skipping the ones already there, and announces the
-  set once. Returns how many entered.
+  set once. Returns the ones that entered.
   """
   @spec append_many(RecSet.t(), [Library.Track.t()]) ::
-          {:ok, non_neg_integer()} | {:error, term()}
+          {:ok, [Library.Track.t()]} | {:error, term()}
   def append_many(%RecSet{id: id} = set, tracks) do
     appended =
       with_locked_set(id, fn _set ->
         members = MapSet.new(cross_set_track_ids([id]))
         new = Enum.reject(tracks, &MapSet.member?(members, &1.id))
-        with :ok <- append_all_quiet(set, new), do: {:ok, length(new)}
+        with :ok <- append_all_quiet(set, new), do: {:ok, new}
       end)
 
-    with {:ok, count} <- appended do
-      if count > 0, do: broadcast_set_changed(id)
-      {:ok, count}
+    with {:ok, new} <- appended do
+      if new != [], do: broadcast_set_changed(id)
+      {:ok, new}
     end
   end
 

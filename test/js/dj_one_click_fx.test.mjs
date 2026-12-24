@@ -1743,3 +1743,30 @@ test("the reply requires room in both channels and a quieter second half", async
     assert.ok(!canAnswer(audio, 0, 2000))
   }
 })
+
+test("a loop that wraps in the lead of a throw keeps the press armed for when the record gets there", t => {
+  const {ctx, deck, fx, at} = rig(t)
+  const {spot} = fx.fire("eco", {lyrics: located})
+  at(spot.startMs - 9_000 - 100)
+  assert.equal(fx.state("eco"), "on", "scheduled 100 ms ahead, not sounding yet")
+  deck.position -= 1_000
+  fx.moved({loopWrap: true})
+  assert.equal(fx.state("eco"), "armed", "nobody heard it: the throw still waits for its word")
+  at(1_000)
+  assert.equal(fx.state("eco"), "on")
+  const opens = fx.rack().echo.send.gain.events.findLast(([name, value]) => name === "ramp" && value === 1)
+  assert.ok(opens[2] > ctx.currentTime, "and opens on the word, after the loop let it through")
+})
+
+test("a move past a loop stays armed through its laps instead of being handed back on every one", t => {
+  const {deck, events, fx, at} = rig(t)
+  assert.equal(fx.fire("jato", {move: {id: "jato@16000", fromMs: 12_000, landMs: 16_000}}).ok, true)
+  for (let lap = 0; lap < 4; lap++) {
+    at(500)
+    deck.position -= 500
+    fx.moved({loopWrap: true})
+  }
+  assert.deepEqual(events.map(e => e.state), ["armed"])
+  at(3_000)
+  assert.deepEqual(events.map(e => [e.state, e.startMs]), [["armed", 12_000], ["on", 12_000]], "and lands in its place")
+})
