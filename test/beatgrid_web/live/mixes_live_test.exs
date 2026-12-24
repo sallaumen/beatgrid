@@ -4,6 +4,8 @@ defmodule BeatgridWeb.MixesLiveTest do
   import Phoenix.LiveViewTest
   import Beatgrid.Factory
 
+  alias Beatgrid.Workers.{MixAnalyzeWorker, MixDownloadWorker}
+
   test "the review queue opens the first untitled segment in running order and follows edits", %{
     conn: conn
   } do
@@ -211,8 +213,8 @@ defmodule BeatgridWeb.MixesLiveTest do
 
     analyzing = insert(:mix, status: :analyzing, duration_ms: 62_000)
     downloading = insert(:mix, status: :downloading, duration_ms: nil)
-    {:ok, _} = Beatgrid.Workers.MixAnalyzeWorker.enqueue(analyzing)
-    {:ok, _} = Beatgrid.Workers.MixDownloadWorker.enqueue(downloading)
+    {:ok, _} = MixAnalyzeWorker.enqueue(analyzing)
+    {:ok, _} = MixDownloadWorker.enqueue(downloading)
     failed = insert(:mix, status: :failed, source: "other", duration_ms: 0)
 
     for {mix, position, match} <- [

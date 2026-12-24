@@ -431,7 +431,10 @@ defmodule Beatgrid.Workers.MixAnalyzeWorkerTest do
       mix: mix
     } do
       {:ok, job} = Mixes.reanalyze_tracks(mix)
-      stub(Beatgrid.Audio.SetSegmenterMock, :analyze, fn _, [], _ -> {:ok, found([0, 600_000])} end)
+
+      stub(Beatgrid.Audio.SetSegmenterMock, :analyze, fn _, [], _ ->
+        {:ok, found([0, 600_000])}
+      end)
 
       assert {:error, :timeout} = run(job, attempt: 1)
       assert segments(mix) == []

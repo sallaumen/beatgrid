@@ -142,17 +142,15 @@ defmodule Beatgrid.Mixes.MixQuery do
   # `:downloading` and `:analyzing` describe a job. One that was cancelled, or died with its
   # row, tells the mix nothing, so without it the recording is what its segments say.
   defp settle(mixes) do
-    if Enum.any?(mixes, &in_progress?/1) do
-      working = working_ids()
+    if Enum.any?(mixes, &in_progress?/1), do: settle(mixes, working_ids()), else: mixes
+  end
 
-      Enum.map(mixes, fn mix ->
-        if in_progress?(mix) and mix.id not in working,
-          do: %{mix | status: if(mix.segments == [], do: :failed, else: :ready)},
-          else: mix
-      end)
-    else
-      mixes
-    end
+  defp settle(mixes, working) do
+    Enum.map(mixes, fn mix ->
+      if in_progress?(mix) and mix.id not in working,
+        do: %{mix | status: if(mix.segments == [], do: :failed, else: :ready)},
+        else: mix
+    end)
   end
 
   defp in_progress?(mix), do: mix.status in [:downloading, :analyzing]

@@ -745,9 +745,7 @@ defmodule BeatgridWeb.MixLive do
             </div>
 
             <div
-              :if={
-                @mix.audio_deleted_at || (is_nil(@mix.audio_path) and @mix.status != :downloading)
-              }
+              :if={@mix.audio_deleted_at || (is_nil(@mix.audio_path) and @mix.status != :downloading)}
               class="mt-3 flex flex-wrap items-center gap-2 desk:mt-0"
             >
               <p :if={@mix.audio_deleted_at} class="text-body-sm text-ink-muted">
