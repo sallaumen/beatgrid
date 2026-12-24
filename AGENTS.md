@@ -111,6 +111,9 @@ case "$assigned/" in "$primary/"*) echo "Inside the DJ checkout" >&2; exit 1 ;; 
 
 ## Project-specific laws
 
+- **The booth has a map.** Before changing the Discotecagem, read
+  [docs/cabine.md](docs/cabine.md) (pt-BR): who owns each fact, where each kind of
+  change starts, and the two tests that play random nights. Update it when an owner moves.
 - **Musical FX quality.** Before adding or changing booth effects, read the
   [audio quality contract](docs/superpowers/specs/2026-12-10-booth-fx-quality.md).
   It records the DJ’s listening decisions, tracked-beat and lyric safety rules,
