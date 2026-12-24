@@ -6,8 +6,8 @@ import test from "node:test"
 import {loadPeaks} from "../../assets/js/dj/waveform.js"
 import {engineRig, fxRig, stereoRecord} from "./support/sim_rig.mjs"
 
-async function onAir(t, atS = 9) {
-  const rig = await engineRig(t)
+async function onAir(t, atS = 9, callbacks = {}) {
+  const rig = await engineRig(t, callbacks)
   const {engine, track, run, a} = rig
   engine.loadDeck("a", track("one"), {autoplay: true})
   await Promise.resolve()
@@ -136,6 +136,31 @@ for (const [kind, param, rest, held] of [["tremolo", deck => deck.dry.gain, 1, a
   })
 }
 
+for (const type of ["fade", "echo"]) {
+  test(`jumping back out of a breather's last phrase (${type}) brings the record back whole`, async t => {
+    const fired = []
+    const {engine, run, a, track} = await onAir(t, 40, {transitionStarted: e => fired.push(e.type)})
+    const deck = engine.decks.a, rest = deck.feedback.gain.value
+    engine.setAuto(true)
+    engine.armHint({track: track("two"), transition: {type, enabled: true, breather: true, from_ms: 50_000, to_ms: 0, gap_ms: 3_000}})
+    a.currentTime = 55.5
+    for (let i = 0; i < 25; i++) run(100)
+    assert.equal(engine.snapshot().breatherTail, true)
+    engine.cueTo("a", 20_000)
+    for (let i = 0; i < 20; i++) run(100)
+    assert.equal(engine.snapshot().breatherTail, false)
+    for (const [name, value, want] of [["level", deck.gain.gain.value, 1], ["dry", deck.dry.gain.value, 1],
+      ["echo send", deck.echoSend.gain.value, 0], ["feedback", deck.feedback.gain.value, rest]]) {
+      assert.ok(Math.abs(value - want) < 0.01, `${name} is ${value.toFixed(2)} two seconds after the jump`)
+    }
+    // The breather still comes when the record reaches its last phrase again.
+    a.currentTime = 55.5
+    for (let i = 0; i < 20; i++) run(100)
+    assert.equal(engine.snapshot().breatherTail, true)
+    assert.deepEqual(fired, [])
+  })
+}
+
 test("SYNC re-times a sounding effect like the pitch fader does", async t => {
   const {engine, track, reports, run, a} = await engineRig(t)
   engine.loadDeck("a", track("one"), {autoplay: true})
@@ -222,4 +247,33 @@ test("a Show gesture a knob interrupts does not reopen the dry a Repete has take
   assert.deepEqual(settled, ["interrupted"])
   const peak = loudest(endMs - 10)
   assert.ok(peak < .01, `the record came back at ${peak.toFixed(2)} over its own loop`)
+})
+
+test("changing the crossfader curve during a blend lets the blend finish", async t => {
+  const cancelled = []
+  const {engine, run, a, b} = await onAir(t, 9, {transitionCancelled: e => cancelled.push(e)})
+  assert.equal(engine.fireManual("crossfade").ok, true)
+  await Promise.resolve()
+  run(1_000)
+  engine.setCrossfaderCurve("sharp")
+  t.after(() => engine.setCrossfaderCurve("smooth"))
+  run(15_000)
+  assert.deepEqual(cancelled, [])
+  assert.equal(engine.snapshot().xfadePos, 1)
+  assert.deepEqual([a.paused, b.paused], [true, false])
+})
+
+test("changing the crossfader curve in a breather's pause leaves the fader to the next record", async t => {
+  const {engine, run, a, track} = await onAir(t)
+  engine.setAuto(true)
+  engine.armHint({track: track("two"), transition: {type: "cut", enabled: true, breather: true, from_ms: 50_000, to_ms: 0, gap_ms: 3_000}})
+  a.currentTime = a.duration
+  a.ended = a.paused = true
+  a.dispatchEvent(new Event("ended"))
+  run(1_000)
+  engine.setCrossfaderCurve("sharp")
+  t.after(() => engine.setCrossfaderCurve("smooth"))
+  for (let i = 0; i < 40; i++) { run(100); await null }
+  assert.equal(engine.decks.b.audible(), true)
+  assert.equal(engine.snapshot().xfadePos, 1)
 })
