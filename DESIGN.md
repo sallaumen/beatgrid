@@ -523,6 +523,10 @@ a file that cannot be read leaves the lane plain.
   the player, `ink-secondary` or `ink-faint` where the wave is only reference.
 - **One time scale when waves are compared.** Copies of a duplicate and the two
   sides of a passage share it, and what lies outside a record stays blank.
+- **The library's ruler.** In Biblioteca every row shares one ruler of five minutes and
+  one of loudness (`assets/js/library_waves.js`): the width is the length, the height
+  is not scaled to the record's own peak, and the color is the folder's. The keys (J/K)
+  open their row's wave; a mouse never moves the rows under it.
 - The bars cover about 0.3s each on a four-minute record. They place a section,
   never a beat; beat work stays with the booth's scrolling wave.
 
