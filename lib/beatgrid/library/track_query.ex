@@ -341,6 +341,18 @@ defmodule Beatgrid.Library.TrackQuery do
   def get_by_path(rel_path), do: Repo.get_by(Track, rel_path: rel_path)
 
   @doc """
+  Tracks whose path names the same file as `rel` on a disk that ignores letter case and how
+  an accent is written, such as the DJ's Mac.
+  """
+  @spec list_at_path(String.t()) :: [Track.t()]
+  def list_at_path(rel) do
+    Repo.all(
+      from t in Track,
+        where: fragment("lower(normalize(?, NFC)) = lower(normalize(?, NFC))", t.rel_path, ^rel)
+    )
+  end
+
+  @doc """
   All distinct, non-blank tags across PRESENT tracks, sorted — for autocomplete +
   filters. Scoped to `:present` so a tag that only survives on a quarantined/missing
   track never shows up as a filter chip that matches zero visible rows.

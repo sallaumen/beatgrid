@@ -135,7 +135,8 @@ defmodule Beatgrid.Library do
   end
 
   defp publish_copy(stage, info, item) do
-    dest_rel = ensure_unique(Path.join("_Inbox", truthful_filename(info)), info.content_sha256)
+    dest_rel =
+      ensure_unique(Path.join("_Inbox", truthful_filename(info)), nil, info.content_sha256)
 
     attrs =
       info
@@ -307,21 +308,22 @@ defmodule Beatgrid.Library do
 
   @doc """
   Deletes the confirmed track and its file. A missing file still allows removal
-  of the catalogue entry. Returns an error when the supplied track path is stale.
+  of the catalogue entry, and a file that another entry also names stays with that
+  entry. Returns an error when the supplied track path is stale.
   """
   @spec hard_delete(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def hard_delete(%Track{} = track) do
     Repo.transact(fn ->
       with {:ok, current} <- lock_source(track),
            {:ok, deleted} <- Tracks.delete(current),
-           :ok <- remove_if_present(abs_path(current.rel_path)) do
+           :ok <- if(shared_file?(current), do: :ok, else: remove_file(current)) do
         {:ok, deleted}
       end
     end)
   end
 
-  defp remove_if_present(path) do
-    case File.rm(path) do
+  defp remove_file(track) do
+    case File.rm(abs_path(track.rel_path)) do
       {:error, :enoent} -> :ok
       result -> result
     end
@@ -545,13 +547,11 @@ defmodule Beatgrid.Library do
   defp replacement(_, _, _), do: nil
 
   defp quarantine_locked(track, reference) do
-    attrs = %{status: :quarantined, genre_folder: nil}
+    attrs = with_replacement(%{status: :quarantined, genre_folder: nil}, track, reference)
 
-    move_file(
-      track,
-      Path.join("_Quarantine", track.filename),
-      with_replacement(attrs, track, reference)
-    )
+    if shared_file?(track),
+      do: {:error, :shared_file},
+      else: move_file(track, Path.join("_Quarantine", track.filename), attrs)
   end
 
   defp with_replacement(attrs, track, nil) do
@@ -683,7 +683,8 @@ defmodule Beatgrid.Library do
   @spec unique_rel_path(String.t()) :: String.t()
   def unique_rel_path(rel), do: ensure_unique(rel)
 
-  defp free_path(rel, owned), do: if(own_path?(rel, owned), do: rel, else: ensure_unique(rel))
+  defp free_path(rel, owned),
+    do: if(own_path?(rel, owned), do: rel, else: ensure_unique(rel, owned))
 
   # macOS sees "xote.mp3" and "Xote.mp3" as one file, so a track's new spelling is not a
   # collision with itself.
@@ -691,7 +692,7 @@ defmodule Beatgrid.Library do
   defp own_path?(_rel, nil), do: false
 
   defp own_path?(rel, owned) do
-    fold(rel) == fold(owned) and file_id(rel) == file_id(owned) and not reserved_path?(rel, nil)
+    fold(rel) == fold(owned) and file_id(rel) == file_id(owned) and not reserved_path?(rel, owned)
   end
 
   defp fold(rel), do: rel |> String.normalize(:nfc) |> String.downcase()
@@ -700,9 +701,15 @@ defmodule Beatgrid.Library do
     with {:ok, stat} <- File.stat(abs_path(rel)), do: {stat.major_device, stat.inode}
   end
 
-  defp ensure_unique(rel, restore_sha \\ nil) do
-    if File.exists?(abs_path(rel)) or reserved_path?(rel, restore_sha),
-      do: ensure_unique(bump(rel), restore_sha),
+  # Entries written before the other spelling was reserved can still name one file.
+  defp shared_file?(%{id: id, rel_path: rel}) do
+    File.exists?(abs_path(rel)) and
+      Enum.any?(Tracks.list_at_path(rel), &(&1.id != id and file_id(&1.rel_path) == file_id(rel)))
+  end
+
+  defp ensure_unique(rel, owned \\ nil, restore_sha \\ nil) do
+    if File.exists?(abs_path(rel)) or reserved_path?(rel, owned, restore_sha),
+      do: ensure_unique(bump(rel), owned, restore_sha),
       else: rel
   end
 
@@ -720,18 +727,24 @@ defmodule Beatgrid.Library do
     with {:ok, name} <- Filename.canonical(artist, title, ext, dir, version) do
       rel = if dir == ".", do: name, else: Path.join(dir, name)
 
-      if not own_path?(rel, owned) and (File.exists?(abs_path(rel)) or reserved_path?(rel, nil)),
+      if not own_path?(rel, owned) and (File.exists?(abs_path(rel)) or reserved_path?(rel, owned)),
         do: available_credit_path(artist, title, ext, dir, owned, version + 1),
         else: {:ok, rel}
     end
   end
 
-  defp reserved_path?(rel, restore_sha) do
-    case Tracks.get_by_path(rel) do
-      nil -> false
-      %{status: :missing, content_sha256: ^restore_sha} when is_binary(restore_sha) -> false
-      _ -> true
-    end
+  # Taken by any entry but the track's own, even one whose file is gone.
+  defp reserved_path?(rel, owned, restore_sha \\ nil) do
+    Enum.any?(Tracks.list_at_path(rel), fn
+      %{rel_path: ^owned} ->
+        false
+
+      %{rel_path: ^rel, status: :missing, content_sha256: sha} ->
+        is_nil(sha) or sha != restore_sha
+
+      _other ->
+        true
+    end)
   end
 
   defp bump(rel) do

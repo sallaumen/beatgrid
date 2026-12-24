@@ -26,6 +26,7 @@ defmodule Beatgrid.Library.Tracks do
   defdelegate present_youtube_files(video_ids), to: TrackQuery
   defdelegate present_youtube_track_ids(video_ids), to: TrackQuery
   defdelegate get_by_path(rel_path), to: TrackQuery
+  defdelegate list_at_path(rel), to: TrackQuery
   defdelegate all_tags(), to: TrackQuery
   defdelegate gain_candidates(projection), to: TrackQuery
   defdelegate loudness_readings(), to: TrackQuery
