@@ -67,6 +67,16 @@ defmodule Beatgrid.Application do
         children
       end
 
+    # The app may be coming back in the middle of a set, with the record still playing in the
+    # browser: maintenance waits for the booth to report. (Off in test.)
+    children =
+      if Application.get_env(:beatgrid, :quiet_on_boot, true) do
+        children ++
+          [Supervisor.child_spec({Task, &Beatgrid.Playback.QuietMode.hold/0}, id: :quiet_on_boot)]
+      else
+        children
+      end
+
     # See https://elixir.hexdocs.pm/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: Beatgrid.Supervisor]

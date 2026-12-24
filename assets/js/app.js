@@ -31,6 +31,8 @@ import topbar from "../vendor/topbar"
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
+  // The booth keeps playing behind another tab, so it must find its server again from there.
+  reconnectWhenHidden: true,
   params: {_csrf_token: csrfToken},
   hooks: {...colocatedHooks, StudioVocalPreview, NightPortrait},
 })

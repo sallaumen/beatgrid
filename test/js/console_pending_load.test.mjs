@@ -70,6 +70,29 @@ test("without a server, a record that ends or fails with nothing armed is follow
   assert.equal(off.auto(), true, "the A key still works")
 })
 
+test("a set that ran dry without a server asks for its next record when the server returns", () => {
+  const {hook} = offline({next: {}})
+  hook.playReserve("one")
+  assert.deepEqual(hook.ranDry, {deck: "a", track_id: "one"})
+  hook.onAir("guest")
+  assert.equal(hook.ranDry, null, "the DJ put something on")
+  const paused = offline({next: {}, auto: false})
+  paused.hook.playReserve("one")
+  assert.equal(paused.hook.ranDry, undefined, "without Auto the floor waits for the DJ")
+})
+
+test("Parar without a server stops the decks and arms nothing", () => {
+  const {hook, armed} = offline({next: follows})
+  let stopped = 0
+  Object.assign(hook.engine, {stopAll: () => stopped++})
+  Object.assign(hook, {programScore: {clear() {}}, roomScore: {clear() {}}, hint: {track: {id: "two"}}})
+  hook.stopBooth()
+  hook.armReserve()
+  assert.equal(stopped, 1)
+  assert.equal(hook.hint, null)
+  assert.deepEqual(armed, [])
+})
+
 test("the Próxima card names what the reserve armed, not what the server last wrote", t => {
   const field = next => ({dataset: {next}, textContent: "antiga"})
   const fields = [field("deck"), field("title"), field("title"), field("artist")]

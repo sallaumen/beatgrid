@@ -20,4 +20,11 @@ defmodule BeatgridWeb.LiveSocketContractTest do
     assert source =~
              ~r/pop: true,\s+direction\s+\};\s+if \(!this\.dispatchBeforeNavigate\(detail\)\)/
   end
+
+  # Phoenix does not reconnect a hidden page by default, and the booth plays behind other tabs.
+  test "the app asks to reconnect while its page is hidden" do
+    phoenix = Path.join(Mix.Project.deps_paths()[:phoenix], "priv/static/phoenix.mjs")
+    assert File.read!(phoenix) =~ "this.pageHidden && !this.reconnectWhenHidden"
+    assert File.read!("assets/js/app.js") =~ "reconnectWhenHidden: true"
+  end
 end
