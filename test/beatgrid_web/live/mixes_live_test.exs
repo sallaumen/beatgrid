@@ -4,6 +4,8 @@ defmodule BeatgridWeb.MixesLiveTest do
   import Phoenix.LiveViewTest
   import Beatgrid.Factory
 
+  alias Beatgrid.Workers.{MixAnalyzeWorker, MixDownloadWorker}
+
   test "the review queue opens the first untitled segment in running order and follows edits", %{
     conn: conn
   } do
@@ -154,7 +156,7 @@ defmodule BeatgridWeb.MixesLiveTest do
         position: 0,
         start_ms: 1_188_000,
         title: "Taieiras",
-        artist: "Brazilian beats",
+        artist: "Brazilian & Zé",
         name_source: :fingerprint
       )
 
@@ -180,7 +182,7 @@ defmodule BeatgridWeb.MixesLiveTest do
 
     assert has_element?(
              view,
-             ~s|#{row} a[href*="search_query=Brazilian"][target=_blank]|,
+             ~s|#{row} a[href$="search_query=Brazilian+%26+Z%C3%A9+Taieiras"][target=_blank]|,
              "YouTube"
            )
 
@@ -211,6 +213,8 @@ defmodule BeatgridWeb.MixesLiveTest do
 
     analyzing = insert(:mix, status: :analyzing, duration_ms: 62_000)
     downloading = insert(:mix, status: :downloading, duration_ms: nil)
+    {:ok, _} = MixAnalyzeWorker.enqueue(analyzing)
+    {:ok, _} = MixDownloadWorker.enqueue(downloading)
     failed = insert(:mix, status: :failed, source: "other", duration_ms: 0)
 
     for {mix, position, match} <- [
@@ -366,6 +370,18 @@ defmodule BeatgridWeb.MixesLiveTest do
     render_submit(element(view, "#mix-import-form"), %{"url" => "https://vimeo.com/1"})
     assert render(view) =~ "YouTube ou SoundCloud"
     assert has_element?(view, "input[name=url][value='https://vimeo.com/1']")
+  end
+
+  test "the search ignores accents and still finds a pasted link", %{conn: conn} do
+    forro = insert(:mix, title: "Forró do Sítio", source_url: "https://youtu.be/aB3-xYz_9")
+    other = insert(:mix, title: "Samba na Lapa", source_url: "https://youtu.be/zzz")
+    {:ok, view, _html} = live(conn, ~p"/sets-online")
+
+    for query <- ["forro do sitio", "FORRÓ", "youtu.be/aB3-xYz"] do
+      view |> form("#mix-search", query: query) |> render_change()
+      assert has_element?(view, "#recorded-mix-#{forro.id}"), query
+      refute has_element?(view, "#recorded-mix-#{other.id}"), query
+    end
   end
 
   test "searches recordings by title or DJ and can clear the search", %{conn: conn} do

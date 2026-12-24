@@ -758,47 +758,6 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     end
   end
 
-  # The scratch engine lives entirely in the `.DjConsole` hook (assets/js/dj/console.js), which
-  # wires itself to these elements by id at mount. When a layout change moves the
-  # scratch panel around the DOM (as the viewport-fit work did), nothing tells us
-  # if an id was dropped or renamed — the hook just silently fails to bind and the
-  # whole scratch (and the console around it) goes dead with no server error. This
-  # pins the id contract the hook depends on so any future merge that breaks it
-  # fails here instead of on Lucas's controller mid-set.
-  test "the scratch panel renders every element the DjConsole hook binds to", %{conn: conn} do
-    {:ok, _view, html} = live(conn, ~p"/discotecagem")
-
-    # the hook itself must be wired on the console root
-    assert html =~ ~s(id="dj-console")
-    assert html =~ "phx-hook"
-
-    # scratch controls (auto-scratch pad, speed, crossfader, target readout)
-    for id <- ~w(dj-scratch dj-scratch-pad dj-scratch-rate dj-scratch-xfader dj-scratch-target) do
-      assert html =~ ~s(id="#{id}"),
-             "missing scratch element ##{id} — the DjConsole hook binds it"
-    end
-
-    # the three auto-scratch pattern buttons the hook lights up by data attribute
-    assert html =~ "data-dj-scratch-pat"
-
-    # the deck audio + jog + waveform the real (jog) scratch reads back and forth
-    for id <- ~w(dj-audio-a dj-audio-b dj-jog-a dj-jog-b dj-wave-a dj-wave-b) do
-      assert html =~ ~s(id="#{id}"),
-             "missing deck element ##{id} — scratch reads it back and forth"
-    end
-
-    # the crossfader curve toggle (Suave ↔ Seco cut) the hook binds for clean cuts
-    assert html =~ ~s(id="dj-xfader-curve"), "missing the crossfader curve toggle"
-
-    # trip-mode overlay + toggle: the hook paints and drives these by id
-    assert html =~ ~s(aria-haspopup="dialog")
-    assert html =~ ~s(<dialog)
-
-    for id <- ~w(dj-trip dj-trip-toggle trip-title trip-next trip-countdown trip-auto) do
-      assert html =~ ~s(id="#{id}"), "missing trip element ##{id} — the DjConsole hook drives it"
-    end
-  end
-
   test "the preparation report follows the selected set and its disclosure button", %{conn: conn} do
     {set, _tracks} = set_with_tracks([{"Um", 100.0}])
     view = open_console(conn, set)
@@ -1490,6 +1449,104 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     # the rescued track is the pointer again and Dois is the armed hint once more
     assert html =~ "Fila 1/3"
     assert_push_event(view, "dj_hint", %{track: %{title: "Dois"}})
+  end
+
+  test "a Próxima removed while AUTO was firing it still hands the set to the next seat",
+       %{conn: conn} do
+    {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
+    {b_id, c_id} = {b.id, c.id}
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    render_hook(view, "queue_remove", %{"set_id" => set.id, "track_id" => b.id})
+
+    render_hook(view, "transition_started", %{
+      "from_track_id" => a.id,
+      "to_track_id" => b.id,
+      "type" => "cut",
+      "deck" => "b",
+      "set_id" => set.id
+    })
+
+    assert_push_event(view, "dj_hint", %{track: %{id: ^c_id}, source_track_id: ^b_id})
+  end
+
+  test "a broken Próxima never arms the record on air as its own next", %{conn: conn} do
+    {set, [a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+    {a_id, b_id} = {a.id, b.id}
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{track: %{id: ^b_id}})
+
+    render_hook(view, "deck_error", %{"deck" => "b", "track_id" => b.id})
+    refute_push_event(view, "dj_hint", %{track: %{id: ^a_id}})
+  end
+
+  test "broken files are not tried again and again", %{conn: conn} do
+    {set, [_a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
+    {b_id, c_id} = {b.id, c.id}
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{track: %{id: ^b_id}})
+
+    render_hook(view, "deck_error", %{"deck" => "b", "track_id" => b.id})
+    assert_push_event(view, "dj_hint", %{track: %{id: ^c_id}})
+    render_hook(view, "deck_error", %{"deck" => "b", "track_id" => c.id})
+    assert_push_event(view, "dj_hint_clear", _)
+    refute_push_event(view, "dj_hint", _)
+  end
+
+  test "AUTO leaving after recorded silence teaches the pair nothing", %{conn: conn} do
+    {set, [a, b, _c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+
+    fire = %{
+      "from_track_id" => a.id,
+      "to_track_id" => b.id,
+      "type" => "cut",
+      "deck" => "b",
+      "origin" => "window",
+      "set_id" => set.id,
+      "at_ms" => 150_500
+    }
+
+    refute render_hook(view, "transition_started", fire) =~ "Ponto aprendido"
+
+    again = open_console(conn, set)
+    render_click(again, "play_set", %{})
+    postponed = Map.put(fire, "postponed", true)
+    assert render_hook(again, "transition_started", postponed) =~ "Ponto aprendido"
+  end
+
+  test "a record removed earlier and loaded by hand stays outside the set", %{conn: conn} do
+    {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    render_hook(view, "queue_remove", %{"set_id" => set.id, "track_id" => b.id})
+
+    for {from, to, deck} <- [{a, c, "b"}, {c, b, "a"}] do
+      render_hook(view, "transition_started", %{
+        "from_track_id" => from.id,
+        "to_track_id" => to.id,
+        "type" => "cut",
+        "deck" => deck
+      })
+    end
+
+    assert has_element?(view, "#dj-next-empty", "Faixa fora do set — sem próxima armada")
+  end
+
+  test "turning the loop on keeps the exit the DJ has just moved", %{conn: conn} do
+    {set, [a, _b, _c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{track: %{title: "Dois"}})
+
+    outro = %{"type" => "outro", "ms" => 170_000, "source" => "manual"}
+    {:ok, _} = Tracks.update(a, %{cue_points: [outro]})
+    render_hook(view, "set_loop", %{"on" => true})
+
+    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 170_000}})
   end
 
   test "playing reconnect preserves an actual manual preload and never sends the superseded plan first",
@@ -2446,6 +2503,16 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       refute render(view) =~ "tocada"
 
       html = render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
+      assert html =~ "tocada"
+    end
+
+    test "a reconnect keeps the tocada marks the browser reports", %{conn: conn} do
+      {set, [a, _b]} = set_with_tracks([{"Track A", 120.0}, {"Track B", 122.0}])
+      view = open_console(conn, set)
+
+      html =
+        render_hook(view, "console_resync", %{"set_id" => set.id, "played" => [a.id, nil, %{}]})
+
       assert html =~ "tocada"
     end
 

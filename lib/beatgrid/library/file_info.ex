@@ -220,10 +220,19 @@ defmodule Beatgrid.Library.FileInfo do
 
   defp walk(dir, excluded \\ []) do
     case File.ls(dir) do
-      {:ok, entries} -> Stream.flat_map(entries -- excluded, &classify(Path.join(dir, &1)))
-      {:error, reason} -> [listing_error(dir, reason)]
+      {:ok, entries} ->
+        (entries -- excluded)
+        |> Stream.reject(&hidden?/1)
+        |> Stream.flat_map(&classify(Path.join(dir, &1)))
+
+      {:error, reason} ->
+        [listing_error(dir, reason)]
     end
   end
+
+  # Unfinished work of this app (`.UUID.part`, `.tagging-*`) and what macOS leaves
+  # on external drives (`._Song.mp3`, `.Trashes`) keep an audio extension.
+  defp hidden?(name), do: String.starts_with?(name, ".")
 
   defp classify(path) do
     case File.stat(path) do

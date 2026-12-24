@@ -45,8 +45,11 @@ defmodule BeatgridWeb.SetPassages do
       ]
       |> Enum.reject(fn {label, _} -> label == "Meio" and length(order) < 3 end)
 
+    bars = Enum.zip(order, Sets.arc_series(assigns.entries))
+
     assigns =
       assign(assigns,
+        bars: bars,
         trio_groups: Enum.chunk_by(order, & &1.trio),
         order: order,
         landmarks: landmarks,
@@ -88,25 +91,27 @@ defmodule BeatgridWeb.SetPassages do
             <span class="font-mono tabular-nums">{@risky}</span> de atenção
           </button>
         </div>
+        <%!-- The set at a glance: height is the track's energy, the cap is how it is entered.
+             The picker and the running order below are the keyboard's way to the same tracks. --%>
         <div
           id="set-passage-strip"
           aria-hidden="true"
-          class={["flex h-2 items-end overflow-hidden rounded-sm", @total <= 64 && "gap-px"]}
+          class={["set-arc flex items-end", @total <= 64 && "gap-px"]}
         >
           <span
-            :for={%{entry: entry, breather?: breather?} <- @order}
+            :for={{%{entry: entry, breather?: breather?}, %{energy: energy}} <- @bars}
             id={"set-index-tick-#{entry.track.id}"}
             data-track={entry.track.id}
-            class={[
-              "h-1 min-w-0 flex-1 data-selected:h-2 data-selected:border-t-2 data-selected:border-ink",
+            title={"#{entry.position} · #{title(entry.track)} · energia #{round(energy * 100)}%"}
+            class="set-arc-bar min-w-0 flex-1 cursor-pointer"
+            style={"--energy:#{Float.round(energy * 1.0, 3)};--c:" <>
               cond do
-                entry.position == 1 -> "bg-ink-muted"
-                risky?(@passages_by_track[entry.track.id]) -> "bg-amber"
-                breather? -> "bg-green"
-                transition_on?(entry) -> "bg-primary"
-                true -> "bg-ink-disabled"
-              end
-            ]}
+                entry.position == 1 -> "var(--color-ink-muted)"
+                risky?(@passages_by_track[entry.track.id]) -> "var(--color-amber)"
+                breather? -> "var(--color-green)"
+                transition_on?(entry) -> "var(--color-primary)"
+                true -> "var(--color-ink-disabled)"
+              end}
           />
         </div>
         <div

@@ -28,3 +28,57 @@ export function countdownTime(remaining) {
   const seconds = Math.ceil(remaining / 1000)
   return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
 }
+
+// What the DJ reads while waiting: the mixer card and the trip screen show the same
+// words. `color` is an urgency, "" when there is none.
+export function boothCountdown({hint, engine, roomMissing, snapshot}) {
+  const passage = engine.passage()
+  if (passage) {
+    if (roomMissing) return {text: "Passagem guardada · escolha a saída da pista", color: ""}
+    const clock = passageClock(passage, engine.decks[passage.pair.from], engine.ctx.state)
+    return {...clock, color: ""}
+  }
+  const snap = snapshot || engine.snapshot()
+  // O silêncio do agradecimento vem ANTES de tudo: não há hint nem
+  // deck tocando aqui — e é exatamente isso que a tela deve dizer.
+  if (snap.waitingForNext || (snap.breather?.remainingMs === 0 && !snap.hintReady)) {
+    return {text: "Carregando a próxima faixa…", color: "#ffb020"}
+  }
+  if (snap.breatherTail) return {text: "Fim da faixa · respiro a seguir", color: "#ffb020"}
+  if (snap.breather) {
+    const s = Math.ceil(snap.breather.remainingMs / 1000)
+    return {text: `Respiro · próxima em ${s}s`, color: "#ffb020"}
+  }
+  const active = snap.activeDeck
+  if (!hint || !active || !snap[active].playing) return {text: "—", color: ""}
+  if (!snap.auto) return {text: "manual", color: ""}
+  // Entrada SEQ: não há blend planejado — a faixa toca até o fim e
+  // corta. Dizer QUANDO, em vez de um "—" mudo.
+  if (!hint.transition) {
+    const left = listeningMs(engine.decks[active], snap[active].durMs - snap[active].posMs)
+    return {
+      text: left > 0 ? `Corte no fim em ${countdownTime(left)}` : "Corte no fim",
+      color: left <= 10_000 ? "#ffb020" : "",
+    }
+  }
+  // O deck da próxima ainda não está pronto: o AUTO não vai disparar
+  // o blend — avisar em vez de prometer um countdown que não vale.
+  if (!snap.hintReady) return {text: "Carregando o outro deck…", color: "#ffb020"}
+  // A verdade do ENGINE (re-clamp + adiamentos), não o número do
+  // servidor — os dois divergem em arquivos com duração VBR mentirosa.
+  const fireMs = engine.firePointMs()
+  if (!Number.isFinite(fireMs)) return {text: "Aguardando o fim", color: ""}
+  const remaining = listeningMs(engine.decks[active], fireMs - snap[active].posMs)
+  // Fronteira de respiro: a música vai até o FIM e a pista agradece —
+  // o countdown avisa o caráter da chegada, não só o quando.
+  if (hint.transition["breather"]) {
+    return {
+      text: remaining > 0 ? `Respiro em ${countdownTime(remaining)}` : "Respiro",
+      color: "#ffb020",
+    }
+  }
+  return {
+    text: remaining > 0 ? `em ${countdownTime(remaining)}` : "agora",
+    color: remaining <= 10_000 ? "#ff5d6c" : remaining <= 30_000 ? "#ffb020" : "",
+  }
+}

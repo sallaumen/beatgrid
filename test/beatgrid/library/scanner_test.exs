@@ -34,15 +34,46 @@ defmodule Beatgrid.Library.ScannerTest do
   @tag :tmp_dir
   test "a file whose row cannot be written is skipped, the rest scanned, and never marked missing",
        %{tmp_dir: root} do
+    File.write!(Path.join(root, "fora.mp3"), "audio")
+    File.write!(Path.join(root, "boa.mp3"), "audio")
+
+    # PostgreSQL refuses a zero byte inside a tag.
+    stub(Beatgrid.Audio.Mock, :read_metadata, fn path ->
+      healthy(if(Path.basename(path) == "fora.mp3", do: "Tí\0tulo", else: "Título"), "Trio")
+    end)
+
+    assert {:ok, %{scanned: 1, failed: ["fora.mp3"]}} = Scanner.scan(root, mark_missing: true)
+    assert Tracks.get_by_path("boa.mp3").status == :present
+  end
+
+  @tag :tmp_dir
+  test "a path longer than 255 characters is catalogued", %{tmp_dir: root} do
     long_dir = Path.join(String.duplicate("pasta-longa-", 12), String.duplicate("sub-longa-", 12))
     File.mkdir_p!(Path.join(root, long_dir))
-    File.write!(Path.join([root, long_dir, "fora.mp3"]), "audio")
-    File.write!(Path.join(root, "boa.mp3"), "audio")
+    File.write!(Path.join([root, long_dir, "longe.mp3"]), "audio")
     stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> healthy("Título", "Trio") end)
 
-    assert {:ok, %{scanned: 1, failed: [failed]}} = Scanner.scan(root, mark_missing: true)
-    assert failed == Path.join(long_dir, "fora.mp3")
-    assert Tracks.get_by_path("boa.mp3").status == :present
+    assert {:ok, %{scanned: 1, failed: []}} = Scanner.scan(root)
+    assert Tracks.get_by_path(Path.join(long_dir, "longe.mp3"))
+  end
+
+  @tag :tmp_dir
+  test "hidden files and folders are not songs", %{tmp_dir: root} do
+    stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> healthy("Título", "Trio") end)
+
+    for rel <- [
+          "_Inbox/.0193.part/abc.mp3",
+          "Forró/._Xote.mp3",
+          "Forró/.tagging-Xote.mp3",
+          ".Trashes/501/Velha.mp3",
+          "Forró/Xote.mp3"
+        ] do
+      File.mkdir_p!(Path.dirname(Path.join(root, rel)))
+      File.write!(Path.join(root, rel), rel)
+    end
+
+    assert {:ok, %{scanned: 1, failed: []}} = Scanner.scan(root)
+    assert Tracks.get_by_path("Forró/Xote.mp3")
   end
 
   @tag :tmp_dir
@@ -160,6 +191,61 @@ defmodule Beatgrid.Library.ScannerTest do
     assert Tracks.get_by_path(nested).status == :present
     assert File.read!(Path.join(root, backup)) == "audio"
     assert File.read!(Path.join(root, cached_set)) == "audio"
+  end
+
+  describe "a file moved or renamed outside the app" do
+    setup %{tmp_dir: root} do
+      stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> healthy("Título", "Trio") end)
+      for dir <- ["Forró", "MPB"], do: File.mkdir_p!(Path.join(root, dir))
+      File.write!(Path.join(root, "Forró/Xote.mp3"), "xote")
+      {:ok, _} = Scanner.scan(root, mark_missing: true)
+      track = Tracks.get_by_path("Forró/Xote.mp3")
+      {:ok, track} = Tracks.update(track, %{personal_note: "abre a pista"})
+      %{track: track}
+    end
+
+    @tag :tmp_dir
+    test "keeps its track", %{tmp_dir: root, track: %{id: id}} do
+      File.rename!(Path.join(root, "Forró/Xote.mp3"), Path.join(root, "MPB/Xote novo.mp3"))
+      assert {:ok, %{scanned: 1}} = Scanner.scan(root, mark_missing: true)
+
+      assert %{
+               id: ^id,
+               status: :present,
+               filename: "Xote novo.mp3",
+               personal_note: "abre a pista"
+             } =
+               Tracks.get_by_path("MPB/Xote novo.mp3")
+
+      assert length(Tracks.list_by()) == 1
+    end
+
+    @tag :tmp_dir
+    test "comes back to a track already marked missing", %{tmp_dir: root, track: %{id: id}} do
+      File.rename!(Path.join(root, "Forró/Xote.mp3"), Path.join(root, "guardada"))
+      {:ok, _} = Scanner.scan(root, mark_missing: true)
+      assert Tracks.get(id).status == :missing
+
+      File.rename!(Path.join(root, "guardada"), Path.join(root, "MPB/Xote.mp3"))
+      {:ok, _} = Scanner.scan(root, mark_missing: true)
+      assert %{status: :present, rel_path: "MPB/Xote.mp3"} = Tracks.get(id)
+    end
+
+    @tag :tmp_dir
+    test "a copy beside the original is another track", %{tmp_dir: root, track: track} do
+      File.cp!(Path.join(root, track.rel_path), Path.join(root, "MPB/Xote.mp3"))
+      {:ok, _} = Scanner.scan(root, mark_missing: true)
+      assert Tracks.get(track.id).rel_path == "Forró/Xote.mp3"
+      assert Tracks.get_by_path("MPB/Xote.mp3").id != track.id
+    end
+
+    @tag :tmp_dir
+    test "is a new track when two lost copies could be the one", %{tmp_dir: root, track: track} do
+      other = insert(:track, rel_path: "Forró/Igual.mp3", content_sha256: track.content_sha256)
+      File.rename!(Path.join(root, "Forró/Xote.mp3"), Path.join(root, "MPB/Xote.mp3"))
+      {:ok, _} = Scanner.scan(root, mark_missing: true)
+      assert Tracks.get_by_path("MPB/Xote.mp3").id not in [track.id, other.id]
+    end
   end
 
   @tag :tmp_dir

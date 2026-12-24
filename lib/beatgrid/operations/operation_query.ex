@@ -149,6 +149,16 @@ defmodule Beatgrid.Operations.OperationQuery do
     |> Repo.one()
   end
 
+  @doc "Whether the app wrote or put back the track's genre tag after this operation."
+  @spec tagged_since?(Operation.t()) :: boolean()
+  def tagged_since?(%Operation{track_id: track_id, inserted_at: at}) do
+    Repo.exists?(
+      from o in Operation,
+        where: o.track_id == ^track_id and o.kind == :tag,
+        where: o.updated_at >= ^at
+    )
+  end
+
   @doc "The latest actual quarantine move per track, when still applied."
   @spec current_quarantines([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => Operation.t()}
   def current_quarantines(track_ids) do

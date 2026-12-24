@@ -1,3 +1,13 @@
+/* The set's arc: one bar per track. A quiet track still shows a stub to aim at. */
+.set-arc { height: 2.25rem; }
+.set-arc-bar {
+  height: calc(12% + 88% * var(--energy));
+  border-top: 2px solid var(--c);
+  background: color-mix(in srgb, var(--c) 20%, transparent);
+}
+.set-arc-bar:hover { background: color-mix(in srgb, var(--c) 45%, transparent); }
+.set-arc-bar[data-selected] { border-top-color: var(--color-ink); background: color-mix(in srgb, var(--color-ink) 55%, transparent); }
+
 .set-route-wide { display: none; }
 
 @media (min-width: 120rem) and (min-height: 36rem) {
@@ -10,6 +20,8 @@
     overflow: hidden;
     padding: .875rem .75rem 0;
   }
+
+  .set-arc { height: 4.5rem; }
 
   .set-route-compact-label,
   .set-route-picker { display: none; }

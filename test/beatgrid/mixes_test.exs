@@ -3,10 +3,10 @@ defmodule Beatgrid.MixesTest do
 
   import Beatgrid.Factory
 
-  alias Beatgrid.Error
+  alias Beatgrid.{Error, Jobs}
   alias Beatgrid.Library.Normalize
   alias Beatgrid.Mixes
-  alias Beatgrid.Workers.MixAnalyzeWorker
+  alias Beatgrid.Workers.{MixAnalyzeWorker, MixDownloadWorker}
 
   test "create_mix/1 requires source_url" do
     assert {:error, cs} = Mixes.create_mix(%{source: "soundcloud"})
@@ -319,6 +319,53 @@ defmodule Beatgrid.MixesTest do
         args: %{mix_id: mix.id, restore_only: true}
       )
     end
+
+    test "a set whose first download never finished gets the whole import" do
+      mix = insert(:mix, status: :failed, audio_path: nil, audio_deleted_at: nil)
+
+      assert {:ok, %{status: :downloading}} = Mixes.redownload_audio(mix)
+      assert [job] = all_enqueued(worker: MixDownloadWorker)
+      assert job.args == %{"mix_id" => mix.id}
+    end
+  end
+
+  describe "analyze_download/2" do
+    test "an old download retried later brings the audio and keeps the segments" do
+      mix = insert(:mix, status: :ready, audio_deleted_at: ~U[2026-06-30 00:00:00Z])
+      segment = insert(:mix_segment, mix: mix, title: "Lamento Sertanejo", name_source: :manual)
+
+      assert {:ok, saved} = Mixes.analyze_download(mix, %{audio_path: "/tmp/_Mixes/again.mp3"})
+      assert %{status: :ready, audio_path: "/tmp/_Mixes/again.mp3", audio_deleted_at: nil} = saved
+      refute_enqueued(worker: MixAnalyzeWorker)
+      assert [%{id: id}] = Mixes.get_with_segments(mix.id).segments
+      assert id == segment.id
+    end
+  end
+
+  describe "a status that describes work" do
+    test "is shown only while a job is doing that work" do
+      states = [
+        {:downloading, &MixDownloadWorker.enqueue/1, [], :failed},
+        {:downloading, &MixDownloadWorker.enqueue/1, ["Xote"], :ready},
+        {:analyzing, &MixAnalyzeWorker.enqueue/1, [], :failed},
+        {:analyzing, &MixAnalyzeWorker.enqueue/1, ["Xote"], :ready}
+      ]
+
+      for {status, enqueue, titles, idle} <- states do
+        mix = insert(:mix, status: status)
+        for title <- titles, do: insert(:mix_segment, mix: mix, title: title)
+        {:ok, job} = enqueue.(mix)
+        assert shown_status(mix) == [status, status]
+
+        :ok = Jobs.cancel(job.id)
+        assert shown_status(mix) == [idle, idle]
+      end
+    end
+
+    defp shown_status(%{id: id}) do
+      [Mixes.get_with_dj_parts(id), Enum.find(Mixes.list_mixes(), &(&1.id == id))]
+      |> Enum.map(& &1.status)
+    end
   end
 
   describe "rename_dj_part/2 and delete_dj_part/1" do
@@ -519,6 +566,7 @@ defmodule Beatgrid.MixesTest do
     test "set_dj_parts_from_chapters creates :chapter parts, flips role to :djs, re-analyzes" do
       mix =
         insert(:mix,
+          audio_path: "/tmp/_Mixes/chapters.mp3",
           duration_ms: 600_000,
           chapters: [
             %{"start_ms" => 0, "title" => "DJ A"},
@@ -536,6 +584,19 @@ defmodule Beatgrid.MixesTest do
       assert Enum.all?(reloaded.dj_parts, &(&1.source == :chapter))
       assert reloaded.chapters_role == :djs
       assert_enqueued(worker: MixAnalyzeWorker, args: %{mix_id: mix.id})
+    end
+
+    test "chapters divide a set whose audio was deleted without asking for an analysis" do
+      mix =
+        insert(:mix,
+          status: :ready,
+          audio_deleted_at: ~U[2026-06-30 00:00:00Z],
+          chapters: [%{"start_ms" => 0, "title" => "DJ A"}]
+        )
+
+      assert {:ok, 1} = Mixes.set_dj_parts_from_chapters(mix)
+      refute_enqueued(worker: MixAnalyzeWorker)
+      assert %{status: :ready, chapters_role: :djs} = Mixes.get_mix(mix.id)
     end
 
     test "set_dj_parts_from_chapters with no chapters -> error" do

@@ -31,7 +31,8 @@ config :beatgrid, :library_root, Path.expand("~/Music/DJ")
 #   loudness 5 — ffmpeg loudnorm (LUFS); each proc is pinned to 1 thread, so 5+5
 #                CPU-bound procs map cleanly onto the 12 cores with headroom
 #   ai       3 — claude CLI (heavy per call; modest parallelism)
-#   scan     3 — filesystem scan/import (IO-bound)
+#   scan     3 — filesystem scan and bulk import (IO-bound)
+#   imports  1 — a few local files the DJ confirmed, also during a set
 #   soundcharts 1 — external API, budget-guarded → must stay serial
 #   lyrics   1 — whisper.cpp uses the whole machine; a batch runs one track at a
 #                time without holding `analysis` slots
@@ -44,6 +45,7 @@ config :beatgrid, Oban,
   queues: [
     default: 10,
     scan: 3,
+    imports: 1,
     soundcharts: 1,
     ai: 3,
     analysis: 5,

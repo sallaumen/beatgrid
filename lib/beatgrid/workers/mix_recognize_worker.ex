@@ -11,9 +11,9 @@ defmodule Beatgrid.Workers.MixRecognizeWorker do
     queue: :mixes,
     max_attempts: 3,
     unique: [
-      period: 3600,
+      period: :infinity,
       keys: [:mix_id, :segment_id, :retry_all],
-      states: [:available, :scheduled, :executing, :retryable, :suspended]
+      states: :incomplete
     ]
 
   require Logger

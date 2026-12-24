@@ -11,6 +11,7 @@ defmodule Beatgrid.Loudness do
   alias Beatgrid.Operations.Operation
   alias Beatgrid.Repo
   alias Beatgrid.Settings
+  alias Beatgrid.Tagging
   alias Beatgrid.Workers.{GainApplyWorker, LoudnessWorker}
 
   @adapter Application.compile_env(
@@ -362,9 +363,8 @@ defmodule Beatgrid.Loudness do
         now = DateTime.utc_now(:second)
 
         if abs(gain) < gain_tolerance_db() do
-          with_current_source(track, paths.original, fn current ->
-            Tracks.update(current, %{gain_applied_db: 0.0, gain_applied_at: now})
-          end)
+          reading = %{loudness_lufs: lufs, true_peak_dbtp: peak, loudness_attempted_at: now}
+          with_current_source(track, paths.original, &keep_level(&1, reading))
         else
           snapshot = %{
             track
@@ -381,6 +381,14 @@ defmodule Beatgrid.Loudness do
       File.rm_rf(scratch)
     end
   end
+
+  # A repeated request finds the file already levelled: the gain it carries stands.
+  defp keep_level(%Track{gain_applied_at: nil} = track, reading) do
+    unchanged = %{gain_applied_db: 0.0, gain_applied_at: reading.loudness_attempted_at}
+    Tracks.update(track, Map.merge(reading, unchanged))
+  end
+
+  defp keep_level(track, reading), do: Tracks.update(track, reading)
 
   defp measure_now(path) do
     case @adapter.measure(path) do
@@ -475,7 +483,9 @@ defmodule Beatgrid.Loudness do
           {:ok, Track.t()} | {:error, term()}
   def restore_gain_backup(%Track{} = track, %Operation{} = op, record_restore) do
     target = abs_path(track)
-    stage = Path.join(Path.dirname(target), ".#{Uniq.UUID.uuid7()}.part")
+    # The genre writer needs the audio extension; the leading dot keeps scans away.
+    stage =
+      Path.join(Path.dirname(target), ".#{Uniq.UUID.uuid7()}.part#{Path.extname(target)}")
 
     try do
       with true <- track.status == :present || {:error, :track_unavailable},
@@ -485,6 +495,7 @@ defmodule Beatgrid.Loudness do
            :ok <- File.mkdir_p(Path.dirname(target)),
            :ok <- File.cp(backup, stage),
            :ok <- non_empty_file(stage),
+           :ok <- keep_genre(track, op, stage),
            {:ok, lufs, peak} <- restore_readings(stage) do
         attrs = %{
           loudness_lufs: lufs,
@@ -502,6 +513,12 @@ defmodule Beatgrid.Loudness do
     end
   end
 
+  # The backup predates any genre filed after the gain, and undoing the gain must
+  # not undo that too. Without one the original goes back byte for byte.
+  defp keep_genre(track, op, stage) do
+    if Operations.tagged_since?(op), do: Tagging.write_file(stage, track.tag_genre), else: :ok
+  end
+
   defp restore_readings(stage) do
     case measure_now(stage) do
       {:error, :loudness_not_measured} -> {:ok, nil, nil}
@@ -512,14 +529,15 @@ defmodule Beatgrid.Loudness do
   # A queued restore can lose its place while copying or measuring. Gain writes
   # lock the same row before recording and publishing their candidate audio.
   defp publish_restoration(track, expected_id, attrs, stage, record_restore) do
-    Repo.transact(fn ->
+    Library.transact_publication(fn ->
       with %Track{} = current <-
              Tracks.lock_at_path(track.id, track.rel_path) || {:error, :source_changed},
            true <- current.status == :present || {:error, :track_unavailable},
+           true <- current.tag_genre == track.tag_genre || {:error, :source_changed},
            %Operation{id: ^expected_id} <- Operations.latest_gain_operation(current.id),
-           {:ok, updated} <- Tracks.update(current, attrs),
+           {:ok, updated} <- Tracks.update(current, Map.merge(attrs, new_verdict(current))),
            {:ok, _} <- record_restore.(),
-           :ok <- File.rename(stage, abs_path(current)) do
+           :ok <- swap_in(stage, current) do
         {:ok, updated}
       else
         {:error, _reason} = error -> error
@@ -527,6 +545,20 @@ defmodule Beatgrid.Loudness do
       end
     end)
   end
+
+  # "Does not play" was said of the file that just left.
+  defp new_verdict(%Track{integrity_status: status}) when status in [:corrupt, :missing_file],
+    do: %{integrity_status: :unchecked, integrity_error: nil, integrity_checked_at: nil}
+
+  defp new_verdict(_track), do: %{}
+
+  # The levelled copy can be made again from the backup. A damaged file, or one that
+  # never got this gain (put back by hand, adopted), may exist nowhere else.
+  defp swap_in(stage, %Track{gain_applied_db: gain, integrity_status: integrity} = track)
+       when is_nil(gain) or gain == 0.0 or integrity in [:corrupt, :missing_file],
+       do: Library.replace_file(stage, track.rel_path)
+
+  defp swap_in(stage, track), do: File.rename(stage, abs_path(track))
 
   defp original_snapshot_attrs(%Track{original_loudness_lufs: lufs}, _track) when is_number(lufs),
     do: %{}

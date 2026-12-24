@@ -123,6 +123,12 @@ try {
   await page.waitForFunction(() => document.querySelector("#dj-console").dataset.fxSetProfile === "")
   await sheet.locator("[data-sheet-close]").click()
 
+  // Arrive from another page without a page load, as the menu does, so Back has where to go.
+  await page.goto(new URL("/grupos", base).href)
+  await page.locator("[data-phx-main].phx-connected").waitFor()
+  await page.evaluate(href => window.liveSocket.js().navigate(href), `/discotecagem?set=${set}`)
+  await page.waitForFunction(() => window.__djEngine && document.querySelector("[data-phx-main].phx-connected #dj-console"))
+
   const loop = page.locator("#dj-set-loop")
   assert.equal(await loop.getAttribute("aria-pressed"), "true", "on by default")
 
@@ -167,6 +173,12 @@ try {
   const later = await playing(page, first, again.at + 0.5, 10_000)
   assert.ok(later.at > again.at, `the media clock runs (${again.at} → ${later.at} s)`)
   if (shots) await page.screenshot({path: `${shots}/booth-set-loop.png`})
+
+  // Back, or its trackpad gesture, does not take the booth away from the floor.
+  await page.evaluate(() => history.back())
+  await page.getByText("A cabine está tocando.").first().waitFor({state: "attached", timeout: 5_000})
+  await page.waitForFunction(() => location.pathname === "/discotecagem", null, {timeout: 5_000})
+  await playing(page, first, later.at + 0.5, 10_000)
 
   // Off by hand: stored in this browser, and still off after a reload.
   await loop.click()

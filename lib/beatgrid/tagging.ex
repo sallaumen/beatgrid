@@ -38,10 +38,14 @@ defmodule Beatgrid.Tagging do
   """
   @spec restore_genre(Track.t(), String.t() | nil) :: {:ok, Track.t()} | {:error, term()}
   def restore_genre(track, genre) do
-    with :ok <- @adapter.write_genre(abs_path(track), genre || "") do
+    with :ok <- write_file(abs_path(track), genre) do
       Tracks.update(track, %{tag_genre: genre})
     end
   end
+
+  @doc "Writes a genre into a file no track owns yet, such as a copy about to be published."
+  @spec write_file(Path.t(), String.t() | nil) :: :ok | {:error, term()}
+  def write_file(path, genre), do: @adapter.write_genre(path, genre || "")
 
   defp abs_path(track), do: Path.join(Library.library_root(), track.rel_path)
 end

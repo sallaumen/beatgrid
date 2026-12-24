@@ -492,6 +492,19 @@ defmodule BeatgridWeb.RescueLiveTest do
       assert File.read!(root_path(ctx.twin.rel_path)) == "audio"
     end
 
+    test "a damaged copy in the track's place is not announced as a repair",
+         %{conn: conn} = ctx do
+      stub(IntegrityCheckerMock, :check, fn _path -> {:error, {:corrupt, "Header missing"}} end)
+      {:ok, view, _html} = live(conn, ~p"/resgate")
+
+      view
+      |> element("#arquivo-#{ctx.ghost.id} [data-candidate=folder] button[phx-click=adopt]")
+      |> render_click()
+
+      assert has_element?(view, "#resolvida-#{ctx.ghost.id}", "Ainda danificada")
+      refute has_element?(view, "#resolvida-#{ctx.ghost.id}", "Consertada")
+    end
+
     test "confirming the quarantine row repairs the ghost instead of adding a second track",
          %{conn: conn} = ctx do
       stub(IntegrityCheckerMock, :check, fn _path -> :ok end)
@@ -634,6 +647,48 @@ defmodule BeatgridWeb.RescueLiveTest do
     html = render(view)
     assert html =~ "1 faixa(s) restaurada(s) do backup."
     refute html =~ "em andamento"
+  end
+
+  test "a restore click says why it left the file alone", %{conn: conn} do
+    stub(IntegrityCheckerMock, :check, fn path ->
+      if File.read!(path) =~ "damaged", do: {:error, {:corrupt, "Header missing"}}, else: :ok
+    end)
+
+    [healed, stuck] =
+      for {rel, current, backup} <- [
+            {"Forró/voltou.mp3", "put back by hand", "backup"},
+            {"Forró/ruim.mp3", "damaged", "damaged backup"}
+          ] do
+        track = insert(:track, rel_path: rel, integrity_status: :corrupt)
+        backup_rel = Path.join(["_Backups", "Gain", track.id, rel])
+
+        for {path, bytes} <- [{rel, current}, {backup_rel, backup}] do
+          File.mkdir_p!(Path.dirname(root_path(path)))
+          File.write!(root_path(path), bytes)
+        end
+
+        {:ok, _op} =
+          Operations.record(%{
+            track_id: track.id,
+            kind: :gain,
+            from: "3.5",
+            to: backup_rel,
+            batch_id: Uniq.UUID.uuid7()
+          })
+
+        track
+      end
+
+    {:ok, view, _html} = live(conn, ~p"/resgate")
+
+    html = view |> element("#arquivo-#{healed.id} button[phx-click=restore]") |> render_click()
+    assert html =~ "O arquivo no disco está íntegro. Nada foi trocado."
+    refute has_element?(view, "#arquivo-#{healed.id}")
+    assert File.read!(root_path(healed.rel_path)) == "put back by hand"
+
+    view |> element("#arquivo-#{stuck.id} button[phx-click=restore]") |> render_click()
+    assert has_element?(view, "#arquivo-#{stuck.id}", "O backup também está danificado.")
+    assert File.read!(root_path(stuck.rel_path)) == "damaged"
   end
 
   test "a burst of integrity verdicts reloads the census once", %{conn: conn} do
