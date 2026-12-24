@@ -641,6 +641,7 @@ defmodule Beatgrid.ReviewTest do
     end
 
     defp applied_classification(root) do
+      insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB")
       File.write!(Path.join(root, "_Inbox/song.mp3"), "audio")
       track = insert(:track, rel_path: "_Inbox/song.mp3", filename: "song.mp3", genre_folder: nil)
 
