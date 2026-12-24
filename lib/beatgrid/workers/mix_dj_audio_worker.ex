@@ -4,9 +4,9 @@ defmodule Beatgrid.Workers.MixDjAudioWorker do
     queue: :mixes,
     max_attempts: 3,
     unique: [
-      period: 3600,
+      period: :infinity,
       keys: [:mix_id],
-      states: [:available, :scheduled, :executing, :retryable, :suspended]
+      states: :incomplete
     ]
 
   alias Beatgrid.{Error, Mixes}

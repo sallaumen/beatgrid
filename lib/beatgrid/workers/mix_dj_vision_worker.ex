@@ -4,9 +4,9 @@ defmodule Beatgrid.Workers.MixDjVisionWorker do
     queue: :mixes,
     max_attempts: 10,
     unique: [
-      period: 86_400,
+      period: :infinity,
       keys: [:mix_id],
-      states: [:available, :scheduled, :executing, :retryable, :suspended]
+      states: :incomplete
     ]
 
   require Logger

@@ -59,10 +59,10 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
       :ok
     end
 
-    test "is configured for long-job resilience: 10 attempts, 24h unique window on mix_id" do
+    test "is configured for long-job resilience: 10 attempts, one at a time per mix_id" do
       opts = MixDjVisionWorker.__opts__()
       assert opts[:max_attempts] == 10
-      assert opts[:unique][:period] == 86_400
+      assert opts[:unique][:period] == :infinity
       assert opts[:unique][:keys] == [:mix_id]
     end
 
@@ -339,12 +339,8 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
     mix = insert(:mix, duration_ms: 8_000)
     assert {:ok, first} = MixDjVisionWorker.enqueue(mix)
 
-    first =
-      first
-      |> Ecto.Changeset.change(inserted_at: DateTime.add(DateTime.utc_now(), -2, :day))
-      |> Repo.update!()
-
-    assert {:ok, %Oban.Job{conflict?: false} = second} = MixDjVisionWorker.enqueue(mix)
+    # Uniqueness allows one at a time now, but two can be left from an older version.
+    second = %{mix_id: mix.id} |> MixDjVisionWorker.new(unique: false) |> Oban.insert!()
     first = Repo.reload!(first)
     second = Repo.reload!(second)
     owner = self()
