@@ -695,30 +695,13 @@ defmodule BeatgridWeb.ImportsLive do
          error: "Não foi possível consultar as faixas. Tente novamente."
        )}
 
-  defp download_issue(%{state: state, errors: errors})
-       when state in ["retryable", "discarded", "cancelled"] do
-    message = get_in(List.last(errors), ["error"]) || ""
+  # Only a batch song held back by YouTube's limit waits to try again without having failed.
+  defp download_issue(%{state: "retryable", errors: []}),
+    do: "Esperando o limite do YouTube nesta conexão passar."
 
-    cond do
-      message =~ "429" ->
-        "O YouTube limitou o acesso nesta conexão (429)."
-
-      message =~ "403" ->
-        "O YouTube recusou o áudio (403). Confira a versão do yt-dlp e tente novamente."
-
-      message =~ "verification_required" ->
-        "O YouTube pediu verificação para este vídeo."
-
-      message =~ "video_unavailable" ->
-        "O vídeo está privado, restrito ou indisponível."
-
-      message != "" ->
-        "Consulte a última tentativa na fila."
-
-      true ->
-        nil
-    end
-  end
+  defp download_issue(%{state: state, errors: [_ | _]} = job)
+       when state in ["retryable", "discarded", "cancelled"],
+       do: Jobs.Failure.cause(job).message || "Consulte a última tentativa na fila."
 
   defp download_issue(_), do: nil
 

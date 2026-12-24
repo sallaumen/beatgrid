@@ -21,6 +21,26 @@ defmodule Beatgrid.Mixes.Source.YtDlpTest do
              YtDlp.fetch("https://youtu.be/fixture", dir)
   end
 
+  @tag :tmp_dir
+  test "long warnings do not hide the reason yt-dlp gave up", %{tmp_dir: dir} do
+    previous = Application.get_env(:beatgrid, YtDlp, [])
+    on_exit(fn -> Application.put_env(:beatgrid, YtDlp, previous) end)
+    fake = Path.join(dir, "yt-dlp")
+
+    File.write!(fake, """
+    #!/bin/sh
+    printf 'WARNING: %01200d\\n' 0
+    echo 'ERROR: unable to download video data: HTTP Error 429: Too Many Requests'
+    exit 1
+    """)
+
+    File.chmod!(fake, 0o755)
+    Application.put_env(:beatgrid, YtDlp, executable: fake)
+
+    assert {:error, %Beatgrid.Error{code: :rate_limited}} =
+             YtDlp.fetch("https://youtu.be/fixture", dir)
+  end
+
   test "parse_meta/2 builds the meta map and JSON-decodes the multi-line description" do
     # yt-dlp --print emits: id \t title \t uploader \t duration(secs) \t description(JSON) \t chapters(JSON)
     line =
