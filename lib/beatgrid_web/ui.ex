@@ -27,6 +27,7 @@ defmodule BeatgridWeb.UI do
   defdelegate format_ms(ms), to: Format
   defdelegate counted(count, one, many), to: Format
   defdelegate track_count(count), to: Format
+  defdelegate moved_label(moved, failed), to: Format
   defdelegate local_time(at), to: Format
   defdelegate local_time(at, format), to: Format
   defdelegate effective_bpm(track), to: Format

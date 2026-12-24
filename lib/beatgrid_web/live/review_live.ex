@@ -999,7 +999,10 @@ defmodule BeatgridWeb.ReviewLive do
   defp toast_message({:applied, %{applied: n, failed: f}}),
     do: "#{n} aplicadas no disco, #{f} falharam."
 
-  defp toast_message({:undone, %{undone: n}}), do: "#{n} alterações desfeitas."
+  defp toast_message({:undone, %{undone: n, failed: 0}}), do: "#{n} alterações desfeitas."
+
+  defp toast_message({:undone, %{undone: n, failed: f}}),
+    do: "#{n} alterações desfeitas, #{f} não voltaram."
 
   defp toast_message({:apply_failed, _}),
     do: "A aplicação parou antes de terminar. Confira o que mudou e aplique de novo o que ficou."
