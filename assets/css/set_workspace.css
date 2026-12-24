@@ -34,7 +34,7 @@
   #set-workspace[data-selected-set] #set-browser #set-create { grid-column: auto; grid-row: 2; }
   #set-workspace[data-selected-set] #set-browser #set-list-toggle { align-self: end; }
   #set-editor-controls { grid-area: controls; container-type: inline-size; }
-  #set-order-toolbar { grid-area: toolbar; }
+  #set-order-toolbar { grid-area: toolbar; container-type: inline-size; }
   #set-workspace #set-passage-map {
     grid-area: map;
     align-self: stretch;
