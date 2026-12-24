@@ -417,6 +417,21 @@ async function returnToCrate(page) {
   for (const [key, value] of new URL(filter, base).searchParams) assert.equal(crate.searchParams.get(key), value);
 }
 
+async function returnToSetRow(page) {
+  await page.goto(base + '/set/' + set);
+  await connected(page);
+  const row = page.locator('#set-track-scroll li[data-track]').last();
+  const id = await row.getAttribute('data-track');
+  for (const back of [() => page.locator('#track-return').click(), () => page.goBack()]) {
+    await page.locator(`#set-track-${id} a[href^="/track/"]`).first().click();
+    await page.waitForURL('**/track/**');
+    await connected(page);
+    await back();
+    await page.waitForFunction(id => document.activeElement?.id === 'set-position-' + id, id);
+    await connected(page);
+  }
+}
+
 async function returnToBookmark(page) {
   await page.goto(base + '/track/' + track);
   await connected(page);
@@ -451,6 +466,7 @@ for (const [name, engine] of engines) {
       await clearRecordingSearch(page);
       await reorder(page);
       await returnToCrate(page);
+      await returnToSetRow(page);
       await returnToBookmark(page);
       await editRecordingTitle(page, name + " " + width);
       await nameRecordingTrack(page, 'Xote ' + name + ' ' + width);

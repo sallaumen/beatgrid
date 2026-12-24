@@ -2301,6 +2301,23 @@ defmodule BeatgridWeb.RecSetLive do
                     };
                     this.el.addEventListener("keydown", this.cancelOnEscape);
                     this.editOrder();
+                    this.keepPlace();
+                  },
+                  // A track opened from the set comes back to its row, by the page's link or by Back.
+                  keepPlace() {
+                    this.el.addEventListener("click", event => {
+                      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                      const row = event.target.closest("a[href^='/track/']")?.closest("li[data-track]");
+                      if (!row) return;
+                      const here = new URL(location.href);
+                      here.searchParams.set("faixa", row.dataset.track);
+                      history.replaceState(history.state, "", here);
+                    }, {signal: this.orderEvents.signal, capture: true});
+                    const left = new URLSearchParams(location.search).get("faixa");
+                    const row = left && document.getElementById(`set-track-${left}`);
+                    if (!row) return;
+                    this.focusControl(document.getElementById(`set-position-${left}`));
+                    row.scrollIntoView({block: "center"});
                   },
                   // Drag a row, Alt+arrows / Alt+Home / Alt+End or Delete on a focused row,
                   // Shift+click on a checkbox for a range. The server computes every place.
