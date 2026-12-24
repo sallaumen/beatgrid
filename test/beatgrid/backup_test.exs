@@ -84,6 +84,53 @@ defmodule Beatgrid.BackupTest do
     assert Backup.list() == []
   end
 
+  test "retention stays inside a library whose name contains glob characters", %{tmp_dir: root} do
+    library = Path.join(root, "Forró [2]")
+    Application.put_env(:beatgrid, :library_root, library)
+    sibling = Path.join(root, "Forró 2/_Backups/DB")
+    File.mkdir_p!(sibling)
+
+    for n <- 1..16, do: File.write!(Path.join(sibling, "beatgrid-#{n}.dump"), "other")
+
+    expect(Beatgrid.Backup.DumperMock, :dump, fn _cfg, tmp -> File.write(tmp, "ours") end)
+    assert {:ok, path} = Backup.dump()
+    assert length(File.ls!(sibling)) == 16
+    assert [%{path: ^path}] = Backup.list()
+  end
+
+  test "a successful exit without a nonempty dump cannot evict an older backup", %{tmp_dir: root} do
+    dir = Path.join(root, "_Backups/DB")
+    File.mkdir_p!(dir)
+    previous = Path.join(dir, "beatgrid-previous.dump")
+    File.write!(previous, "safe")
+    Backup.subscribe()
+
+    expect(Beatgrid.Backup.DumperMock, :dump, fn _cfg, tmp -> File.write(tmp, "") end)
+    assert {:error, :empty_dump} = Backup.dump()
+    assert File.ls!(dir) == ["beatgrid-previous.dump"]
+    assert %{path: ^previous} = Backup.latest()
+    refute_received {:backup_tick}
+  end
+
+  test "a blocked destination returns a file error without running the dumper", %{tmp_dir: root} do
+    File.write!(Path.join(root, "_Backups"), "blocked")
+    assert {:error, reason} = Backup.dump()
+    assert reason in [:enotdir, :eexist]
+  end
+
+  test "a failed publication cleans up its own temporary file" do
+    expect(Beatgrid.Backup.DumperMock, :dump, fn _cfg, tmp ->
+      File.write!(tmp, "complete")
+      File.mkdir!(String.replace_suffix(tmp, ".dumping", ""))
+      :ok
+    end)
+
+    assert {:error, reason} = Backup.dump()
+    assert reason in [:eisdir, :enotdir, :eexist]
+    dir = Path.join(Beatgrid.Library.library_root(), "_Backups/DB")
+    refute Enum.any?(File.ls!(dir), &String.ends_with?(&1, ".dumping"))
+  end
+
   test "prune keeps only the newest 14 dumps" do
     dir = Path.join([Beatgrid.Library.library_root(), "_Backups", "DB"])
     File.mkdir_p!(dir)

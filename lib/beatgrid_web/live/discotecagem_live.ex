@@ -91,6 +91,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
        played: MapSet.new(),
        hint: nil,
        hint_deck: nil,
+       reserve: [],
+       reserve_timer: nil,
        preflight: nil,
        rail_tab: nil,
        crate: BoothLibrary.search(%BoothLibrary{}, %{}),
@@ -485,7 +487,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
           %{delivery_id: ^previous} = hint ->
             hint = hint |> replace_hint_track(track) |> read_pair_evidence()
-            {:noreply, assign(socket, hint: hint, hint_deck: deck)}
+            {:noreply, socket |> assign(hint: hint, hint_deck: deck) |> plan_reserve()}
 
           _ ->
             {:noreply, socket}
@@ -772,7 +774,15 @@ defmodule BeatgridWeb.DiscotecagemLive do
       when event in [:group_changed, :group_sessions_changed] and not is_nil(picker),
       do: {:noreply, browse_groups(socket)}
 
+  def handle_info(:plan_reserve, socket), do: {:noreply, start_plan(socket)}
   def handle_info(_msg, socket), do: {:noreply, socket}
+
+  @impl true
+  def handle_async(:reserve, {:ok, {plan, hints}}, socket),
+    do: {:noreply, socket |> assign(reserve: plan) |> push_event("dj_reserve", %{hints: hints})}
+
+  # The plan is the same, or this one failed and the browser keeps the last.
+  def handle_async(:reserve, _result, socket), do: {:noreply, socket}
 
   # Saiu da página com a mesa no ar: o áudio morre junto (elementos locais),
   # então anuncia "nada tocando" para as outras telas. Se a mesa estava parada,
@@ -1450,16 +1460,75 @@ defmodule BeatgridWeb.DiscotecagemLive do
       socket
       # hint_deck volta quando o cliente confirmar onde armou (hint_armed)
       |> assign(hint: hint, hint_deck: nil)
-      |> push_event("dj_hint", %{
-        track: track_payload(hint.track),
-        transition: hint.transition,
-        transition_label: transition_label(hint.transition && hint.transition["type"]),
-        position: hint.position,
-        planned_track_id: hint.planned_track_id,
-        source_track_id: hint.source_track_id,
-        set_id: hint.set_id
-      })
+      |> push_event("dj_hint", hint_payload(hint))
     end
+    |> plan_reserve()
+  end
+
+  defp hint_payload(hint) do
+    %{
+      track: track_payload(hint.track),
+      transition: hint.transition,
+      transition_label: transition_label(hint.transition && hint.transition["type"]),
+      position: hint.position,
+      planned_track_id: hint.planned_track_id,
+      source_track_id: hint.source_track_id,
+      set_id: hint.set_id
+    }
+  end
+
+  # The passages the booth can play on its own if this process, the server or the
+  # database goes away: about twenty minutes of forró. See assets/js/dj/reserve.js.
+  @reserve 6
+  @reserve_after_ms 500
+
+  # The next record is urgent and this plan is not: it waits for the queue to settle and is
+  # made outside this process, so it never keeps the DJ's next command waiting.
+  defp plan_reserve(socket) do
+    if timer = socket.assigns.reserve_timer, do: Process.cancel_timer(timer)
+    assign(socket, reserve_timer: Process.send_after(self(), :plan_reserve, @reserve_after_ms))
+  end
+
+  defp start_plan(socket) do
+    assigns =
+      Map.take(
+        socket.assigns,
+        ~w(hint place entries active_deck deck_a deck_b reserve)a
+      )
+
+    start_async(socket, :reserve, fn ->
+      hints = reserve(assigns)
+
+      plan =
+        Enum.map(hints, &{&1.source_track_id, &1.delivery_id, &1.transition, &1.track.updated_at})
+
+      if plan != assigns.reserve, do: {plan, Enum.map(hints, &hint_payload/1)}
+    end)
+  end
+
+  defp reserve(%{hint: nil}), do: []
+
+  defp reserve(%{hint: %{delivery_id: key} = hint, place: place, entries: entries} = assigns) do
+    # A record from outside the queue in the armed deck takes no turn: the planned one follows it.
+    arrived =
+      if key in place.order,
+        do:
+          Place.start(
+            place,
+            key,
+            {:from, place.on_air},
+            entries,
+            active_track(%{assigns: assigns})
+          ),
+        else: %{place | on_air: key, predecessors: [place.on_air | place.predecessors || []]}
+
+    following =
+      for %{track: track} = next <- Place.ahead(arrived, entries, hint.track, @reserve - 1) do
+        id = playback_id(track)
+        Map.merge(next, %{planned_track_id: id, delivery_id: id, set_id: hint.set_id})
+      end
+
+    [hint | following]
   end
 
   # Read on the server at arming time and when either record's lyrics change:
@@ -1478,7 +1547,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   defp clear_client_hint(socket),
-    do: socket |> assign(hint: nil, hint_deck: nil) |> push_event("dj_hint_clear", %{})
+    do:
+      socket
+      |> assign(hint: nil, hint_deck: nil)
+      |> push_event("dj_hint_clear", %{})
+      |> plan_reserve()
 
   defp identify_hint(socket, hint) do
     Map.merge(hint, %{
@@ -1828,6 +1901,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 <.icon name="hero-clipboard-document-check" class="dj-preflight-icon size-4" />
                 Conferir
               </button>
+              <%!-- reserve.js: what the booth can still play if the server goes away. --%>
+              <span
+                id="dj-reserve"
+                phx-update="ignore"
+                title="Músicas da fila já guardadas neste navegador. Se o servidor cair, a cabine segue tocando por esse tempo."
+                class="shrink-0 px-1 text-caption tabular-nums text-ink-muted empty:hidden data-[offline=true]:font-semibold data-[offline=true]:text-coral-soft"
+              ></span>
             </div>
             <div
               role="group"
@@ -2251,7 +2331,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             <header class="booth-trip-header">
               <h2 class="text-heading font-semibold text-ink-secondary">
                 Modo viagem
-                <span class="booth-trip-offline text-coral-soft">· Sem conexão, a música continua</span>
+                <span class="booth-trip-offline text-coral-soft">· Sem conexão, a música segue pela reserva</span>
               </h2>
               <div class="booth-trip-feedback">
                 <div
