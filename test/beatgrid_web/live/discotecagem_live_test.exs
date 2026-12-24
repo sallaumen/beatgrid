@@ -768,6 +768,16 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert has_element?(view, ~s(button[aria-expanded=true][aria-controls=dj-preflight]))
     assert has_element?(view, "#dj-preflight", "Arquivo ausente")
 
+    # The missing file is dealt with from here: its seat opens for another recording.
+    assert has_element?(view, "#dj-preflight li button[data-preflight-swap]", "Trocar")
+
+    render_click(view, "swap_start", %{
+      "set_id" => set.id,
+      "track_id" => hd(Sets.tracks(set)).id
+    })
+
+    assert has_element?(view, "[data-swap][aria-pressed=true]", "Cancelar troca")
+
     view |> element("button[aria-controls=dj-preflight]") |> render_click()
     refute has_element?(view, "#dj-preflight")
     assert has_element?(view, "button[phx-click=preflight][aria-expanded=false]")
