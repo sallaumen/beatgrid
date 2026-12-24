@@ -370,6 +370,26 @@ defmodule Beatgrid.SetsConnectionsTest do
       assert Sets.entry_after(set.id, a.id).transition["from_ms"] == 192_000
     end
 
+    test "an exit the DJ marked before the last third is where the record leaves" do
+      a = record(cue_points: [%{"ms" => 120_000, "type" => "outro", "source" => "manual"}])
+      {:ok, set} = Sets.create_filled("Saída marcada", [a, record([])])
+
+      hint = Sets.entry_after(set.id, a.id).transition
+      assert %{"type" => "cut", "from_ms" => 120_000} = hint
+      assert hint["timing_reason"] =~ "O DJ marcou esta saída"
+    end
+
+    test "a mark in the front half cannot chop the ending: the record plays out" do
+      a = record(cue_points: [%{"ms" => 60_000, "type" => "outro", "source" => "manual"}])
+      {:ok, set} = Sets.create_filled("Marca cedo", [a, record([])])
+
+      assert %{"finish_at_end" => true, "from_ms" => 200_000} =
+               Sets.entry_after(set.id, a.id).transition
+    end
+
+    defp record(attrs),
+      do: insert(:track, [status: :present, duration_ms: 200_000, bpm_detected: 120.0] ++ attrs)
+
     test "timing is derived from CURRENT markers, never from the persisted row" do
       {:ok, set} = Sets.create("S")
 
