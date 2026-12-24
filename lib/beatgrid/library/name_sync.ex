@@ -8,6 +8,8 @@ defmodule Beatgrid.Library.NameSync do
   lands as a pending `RenameSuggestion` for review, and every applied rename goes
   through `Library.rename_reviewed/2` (disk move + row update), reversible via `undo/1`.
   """
+  import Ecto.Query, only: [from: 2]
+
   alias Beatgrid.Library
 
   alias Beatgrid.Library.{
@@ -99,11 +101,24 @@ defmodule Beatgrid.Library.NameSync do
     |> Repo.update()
   end
 
-  @doc "Updates a pending suggestion's proposed name + AI rationale/confidence (keeps its status)."
+  @doc """
+  Updates a suggestion's proposed name + AI rationale/confidence (keeps its status).
+  The AI takes minutes to answer: a card the DJ changed meanwhile is left as he left it.
+  """
   @spec refine(RenameSuggestion.t(), map()) ::
-          {:ok, RenameSuggestion.t()} | {:error, Ecto.Changeset.t()}
-  def refine(suggestion, attrs) do
-    suggestion |> RenameSuggestion.changeset(attrs) |> Repo.update()
+          {:ok, RenameSuggestion.t()} | {:error, :changed | Ecto.Changeset.t()}
+  def refine(%{id: id, status: status, to_filename: name}, attrs) do
+    Repo.transact(fn ->
+      query = from s in RenameSuggestion, where: s.id == ^id, lock: "FOR UPDATE"
+
+      case Repo.one(query) do
+        %{status: ^status, to_filename: ^name} = current ->
+          current |> RenameSuggestion.changeset(attrs) |> Repo.update()
+
+        _changed ->
+          {:error, :changed}
+      end
+    end)
   end
 
   @doc "Replaces a suggestion's reason (used to dismiss an audit flag)."

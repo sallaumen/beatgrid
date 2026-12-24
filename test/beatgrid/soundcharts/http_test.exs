@@ -46,6 +46,25 @@ defmodule Beatgrid.Soundcharts.HttpTest do
       assert item.credit_name == "Casuarina"
       assert item.release_date == ~D[2010-01-05]
     end
+
+    test "a slash, question mark or hash in the title stays inside the search term" do
+      test_pid = self()
+
+      Req.Test.stub(Http, fn conn ->
+        send(test_pid, {:requested, conn.request_path, conn.query_string})
+        Req.Test.json(conn, %{"items" => []})
+      end)
+
+      for {term, segment} <- [
+            {"Luiz Gonzaga Asa Branca / Juazeiro", "Luiz%20Gonzaga%20Asa%20Branca%20Juazeiro"},
+            {"AC/DC Thunderstruck", "AC%20DC%20Thunderstruck"},
+            {"Será? Ao Vivo #2", "Ser%C3%A1%3F%20Ao%20Vivo%20%232"}
+          ] do
+        assert {:ok, %Response{data: []}} = Http.search_song(term)
+        assert_received {:requested, path, "offset=0&limit=20"}
+        assert path == "/api/v2/song/search/" <> segment
+      end
+    end
   end
 
   describe "get_song/1" do
@@ -103,6 +122,23 @@ defmodule Beatgrid.Soundcharts.HttpTest do
       assert attrs.image_url == "https://img/x.jpg"
       assert attrs.sc_artist_uuid == "artist-uuid"
       assert attrs.sc_artist_name == "Casuarina"
+    end
+
+    test "a song without label or main artist keeps the rest of the paid answer" do
+      Req.Test.stub(Http, fn conn ->
+        Req.Test.json(conn, %{
+          "object" => %{
+            "uuid" => "u1",
+            "name" => "Disritmia",
+            "labels" => nil,
+            "mainArtists" => nil,
+            "audio" => %{"tempo" => 141.57}
+          }
+        })
+      end)
+
+      assert {:ok, %Response{data: attrs}} = Http.get_song("u1")
+      assert %{sc_uuid: "u1", label: nil, sc_artist_name: nil, tempo_bpm: 141.57} = attrs
     end
   end
 
