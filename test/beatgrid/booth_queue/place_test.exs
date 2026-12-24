@@ -165,10 +165,12 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
 
     test "a passage spends it: the same record must be said again", %{tracks: t, place: place} do
       assert {:arm, _} = place |> Place.spent() |> arm(t, :b)
-      # A stopped or restarted booth holds nothing either.
-      assert {:arm, _} = place |> Place.silent() |> arm(t, :b)
-      assert {:arm, _} = place |> Place.vacate() |> arm(t, :b)
-      assert {:arm, _} = place |> Place.open(queue(t, ~w(a b c)a)) |> arm(t, :b)
+    end
+
+    test "a stopped or restarted booth holds nothing", %{tracks: t, place: place} do
+      assert Place.silent(place).armed == nil
+      assert Place.vacate(place).armed == nil
+      assert Place.open(place, queue(t, ~w(a b c)a)).armed == nil
     end
 
     test "a record the DJ loads over it stays while the passage is the same", %{
