@@ -1758,6 +1758,34 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 100_000, "to_ms" => 0}})
   end
 
+  test "the next record is armed again after a passage into the same record doubled by hand", %{
+    conn: conn
+  } do
+    {set, [a, b]} = set_with_tracks([{"Dobrada", 100.0}, {"Próxima", 104.0}])
+    next_id = b.id
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{planned_track_id: ^next_id})
+
+    # The DJ loads the record on air on the other deck too, over the armed one.
+    render_hook(view, "deck_loaded", %{
+      "deck" => "b",
+      "track_id" => a.id,
+      "replaced_hint_id" => b.id
+    })
+
+    refute_push_event(view, "dj_hint", %{})
+
+    render_hook(view, "transition_started", %{
+      "from_track_id" => a.id,
+      "to_track_id" => a.id,
+      "deck" => "b",
+      "origin" => "window"
+    })
+
+    assert_push_event(view, "dj_hint", %{track: %{id: ^next_id}, planned_track_id: ^next_id})
+  end
+
   test "editing the planned record cannot reclaim a deck loaded by hand", %{conn: conn} do
     {set, [a, b]} = set_with_tracks([{"Sai", 100.0}, {"Entra", 104.0}])
     manual = insert(:track, tag_title: "Escolhida", duration_ms: 100_000)

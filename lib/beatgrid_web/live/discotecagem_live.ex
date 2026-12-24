@@ -591,8 +591,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
         socket
       )
       when deck in ["a", "b"] do
+    link = {:from, socket.assigns.place.on_air}
     socket = socket |> maybe_learn_fire_point(params) |> update(:place, &Place.passed/1)
-    {:noreply, follow_started_deck(socket, deck, to_id)}
+    {socket, hint} = adopt_started_deck(socket, deck, to_id, link)
+
+    # The browser spent the armed record on this passage. When the DJ doubled the record
+    # on air, the next one has the same boundary and would pass for still armed.
+    {:noreply,
+     if(hint, do: socket |> assign(hint: nil) |> push_hint(hint), else: push_hint(socket, nil))}
   end
 
   # Checagem pré-viagem: o que quebraria o set no meio da estrada, ANTES de sair.
