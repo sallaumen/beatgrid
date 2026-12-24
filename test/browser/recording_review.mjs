@@ -46,6 +46,24 @@ async function enterReviewFromIndex(page, name) {
   await page.locator('#recordings-review-filter[aria-current=true]').waitFor();
 }
 
+async function findWantedTrack(page) {
+  await page.locator('#recordings-wanted-tab').press('Enter');
+  await page.locator('#wanted-scroll').waitFor();
+  const query = page.locator('#mix-query');
+  await query.fill('feira varanda');
+  await page.waitForURL(url => url.searchParams.get('q') === 'feira varanda');
+  await page.locator('#wanted-tracks section:nth-child(2)').waitFor({state: 'detached'});
+  await query.press('ArrowDown');
+  const rows = page.locator('#wanted-tracks li');
+  assert.ok(await focused(rows.first().getByText('Ouvir no set')));
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await focused(rows.nth(1).getByText('Ouvir no set')));
+  await page.keyboard.press('ArrowRight');
+  assert.ok(await focused(rows.nth(1).getByText('YouTube')));
+  await page.keyboard.press('Escape');
+  assert.ok(await focused(query));
+}
+
 async function review(page, name) {
   await page.goto(route);
   await page.locator('[data-phx-main].phx-connected').waitFor();
@@ -153,6 +171,7 @@ for (const engine of [chromium, webkit]) {
       const name = engine.name() + '-' + viewport.width;
       const page = await browser.newPage({ viewport });
       await enterReviewFromIndex(page, name);
+      await findWantedTrack(page);
       await review(page, name);
       await requestDjDivisionDuringTrackAnalysis(page, engine.name());
       await replaceCutBeforeSubmittingTheOldDraft(page, engine.name());
