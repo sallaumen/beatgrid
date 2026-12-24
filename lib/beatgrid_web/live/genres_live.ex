@@ -928,9 +928,9 @@ defmodule BeatgridWeb.GenresLive do
                 {effective_bpm(t)}
               </td>
               <td class="px-2 py-1.5"><.camelot_seal value={effective_camelot(t)} /></td>
-              <td class="px-2 py-1.5">
+              <td class="whitespace-nowrap px-2 py-1.5">
                 <%= if suggestion = @suggestions[t.id] do %>
-                  <span class="inline-flex flex-wrap items-center gap-1.5">
+                  <span class="inline-flex items-center gap-1.5">
                     <.folder_badge folder={suggestion.to_genre_folder} />
                     <span class="font-mono text-body-sm tabular-nums text-ink-secondary">
                       {confidence(suggestion.confidence)}
