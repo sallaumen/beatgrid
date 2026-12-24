@@ -63,6 +63,8 @@ async function samplePaths(browser) {
     }
     const set = samples.find((path) => path.startsWith('/set/'));
     if (set) samples.push(new URL(set, base).pathname + '/retrato');
+    const group = samples.find(path => /^\/grupos\/[^/]+$/.test(path));
+    if (group) samples.push(group + '/retrato');
   } finally {
     await page.close();
   }
@@ -193,6 +195,8 @@ async function checkPage(page, path, viewport) {
   page.on('pageerror', collect);
   try {
     await visit(page, path);
+    // Leaving while the waves are read fails the reads under way.
+    if (path.endsWith('/retrato')) await page.locator('#night-save:enabled').waitFor();
     const measure = await dimensions(page);
     const desk = width >= 1024 && height >= 576;
     if (measure.documentWidth > width + 2) errors.push('Horizontal document overflow');

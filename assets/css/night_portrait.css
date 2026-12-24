@@ -51,6 +51,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .rec.gone{cursor:not-allowed}
 .rec.gone small em{color:var(--color-coral-soft)}
 .edge{position:absolute;left:24px;font-size:13px;font-weight:500;color:var(--color-ink-secondary);transform:translateY(-100%);line-height:1;padding-bottom:7px;pointer-events:none}
+.edge.turn{width:118px;transform:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding:0;font:600 11px/1.2 var(--font-sans);color:var(--color-ink);pointer-events:auto}
 .edge.end{color:var(--color-ink-muted)}
 @media (prefers-reduced-motion:no-preference){
   /* The night is written once, left to right, like a seismograph pen. */
