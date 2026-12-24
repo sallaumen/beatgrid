@@ -672,6 +672,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       |> reconcile_resync_set(params["set_id"])
       |> assign(
         auto?: params["auto"] == true,
+        played: params["played"] |> List.wrap() |> Enum.filter(&is_binary/1) |> MapSet.new(),
         loop_set?: Map.get(params, "loop", socket.assigns.loop_set?) != false,
         room_available?:
           Map.get(params, "room_available", socket.assigns.room_available?) != false
