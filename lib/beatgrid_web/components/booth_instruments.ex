@@ -68,6 +68,17 @@ defmodule BeatgridWeb.BoothInstruments do
       >
         Histórico <span id="dj-show-history-count" class="font-mono text-caption">0</span>
       </button>
+      <button
+        id="dj-keys-toggle"
+        type="button"
+        aria-pressed="false"
+        aria-keyshortcuts="?"
+        aria-label="Teclas da cabine"
+        title="Mostrar as teclas da cabine sobre os controles (?)"
+        class="booth-feedback rounded-sm px-2 font-mono text-body-sm font-semibold text-ink-secondary hover:text-ink aria-pressed:bg-primary/10 aria-pressed:text-primary"
+      >
+        ?
+      </button>
       <section
         id="dj-show-history"
         popover
