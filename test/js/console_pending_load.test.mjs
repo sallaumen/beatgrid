@@ -5,7 +5,8 @@ import {DjConsole} from "../../assets/js/dj/console.js"
 function booth() {
   const loads = []
   const hook = Object.assign(Object.create(DjConsole), {
-    setId: "baile", lastPlayedId: null, played: new Set(),
+    setId: "baile", lastPlayedId: null, played: new Set(), online: true,
+    paintReserve() {},
     pendingLoad: {deck: "b", track: {id: "two"}, autoplay: true, set_id: "baile"},
     applyLoad: load => { loads.push(load.track.id); return true },
   })
@@ -25,4 +26,65 @@ test("a record the DJ put on the floor withdraws the queued load", () => {
   assert.deepEqual([...hook.played], ["two"], "a reconnect reports what already played")
   hook.retryPendingLoad()
   assert.deepEqual(loads, [], "it would restart an old song one transition later")
+})
+
+// The booth after its server went away. The reserve holds what comes after each record.
+function offline({auto = true, next = {}} = {}) {
+  const armed = [], loads = []
+  const hook = Object.assign(Object.create(DjConsole), {
+    setId: "baile", lastPlayedId: "one", played: new Set(["one"]), online: false, hint: null, pendingHint: null,
+    engine: {snapshot: () => ({auto, activeDeck: "a"}), setAuto(on) { auto = on }},
+    reserve: {after: id => next[id] ?? null},
+    armHint: hint => armed.push(hint.track.id),
+    applyLoad: load => { loads.push(load); return true },
+    notice() {}, log() {}, paintReserve() {},
+  })
+  return {hook, armed, loads, auto: () => auto}
+}
+const follows = {one: {track: {id: "two"}, transition: {to_ms: 4000}}, two: {track: {id: "three"}, transition: null}}
+
+test("without a server, each record that reaches the floor arms the next one", () => {
+  const {hook, armed} = offline({next: follows})
+  hook.online = true
+  hook.disconnected()
+  assert.deepEqual(armed, ["two"], "the connection fell between two hints")
+  hook.onAir("two")
+  assert.deepEqual(armed, ["two", "three"])
+  hook.hint = {track: {id: "three"}}
+  hook.armReserve()
+  assert.deepEqual(armed, ["two", "three"], "an armed record keeps its deck")
+  hook.online = true
+  hook.hint = null
+  hook.onAir("two")
+  assert.deepEqual(armed, ["two", "three"], "with a server, the server decides")
+})
+
+test("without a server, a record that ends or fails with nothing armed is followed only by Auto", () => {
+  const on = offline({next: follows})
+  on.hook.playReserve("one")
+  assert.deepEqual(on.loads, [{deck: "b", track: {id: "two"}, autoplay: true, at_ms: 4000, set_id: "baile"}])
+  const off = offline({next: follows, auto: false})
+  off.hook.playReserve("one")
+  assert.deepEqual(off.loads, [])
+  off.hook.actAuto()
+  assert.equal(off.auto(), true, "the A key still works")
+})
+
+test("the Próxima card names what the reserve armed, not what the server last wrote", t => {
+  const field = next => ({dataset: {next}, textContent: "antiga"})
+  const fields = [field("deck"), field("title"), field("title"), field("artist")]
+  const kind = {textContent: "ECO"}
+  let removed = 0
+  const nodes = {"dj-next-card": {querySelectorAll: () => fields}, "dj-next-kind": kind,
+    "dj-next-voices-glance": {remove() { removed++ }}}
+  const old = Object.getOwnPropertyDescriptor(globalThis, "document")
+  Object.defineProperty(globalThis, "document", {configurable: true, value: {getElementById: id => nodes[id] ?? null}})
+  t.after(() => old ? Object.defineProperty(globalThis, "document", old) : delete globalThis.document)
+  const {hook} = offline()
+  hook.nameNext("b", {track: {title: "Xote", artist: null}, transition_label: "CORTE"})
+  assert.deepEqual(fields.map(el => el.textContent), ["Próxima · Deck B", "Xote", "Xote", "—"])
+  assert.equal(kind.textContent, "CORTE")
+  assert.equal(removed, 1)
+  delete nodes["dj-next-card"]
+  hook.nameNext("a", {track: {title: "Baião"}})
 })

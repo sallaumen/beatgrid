@@ -232,7 +232,7 @@ defmodule Beatgrid.SimulatedConsole do
   @doc "What the server believes, in this module's words."
   def server(view) do
     assigns = :sys.get_state(view.pid).socket.assigns
-    hint = assigns.hint
+    hint = assigns.place.armed
 
     %{
       decks: %{"a" => key(assigns.deck_a), "b" => key(assigns.deck_b)},
