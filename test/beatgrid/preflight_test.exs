@@ -22,6 +22,24 @@ defmodule Beatgrid.PreflightTest do
     assert capture_log(fn -> assert {:error, _reason} = Preflight.database() end) =~ ""
   end
 
+  test "the probe and the recovery message use the URL instead of stale options", %{
+    original: original
+  } do
+    url = "ecto://fixture:s%40fe@127.0.0.1:59999/collection"
+    Application.put_env(:beatgrid, Beatgrid.Repo, Keyword.put(original, :url, url))
+
+    log =
+      capture_log(fn ->
+        assert {:error, _} = Preflight.database()
+        Preflight.log_unavailable(:econnrefused)
+      end)
+
+    assert log =~ "127.0.0.1:59999"
+    assert log =~ "collection"
+    refute log =~ "s@fe"
+    refute log =~ "s%40fe"
+  end
+
   test "the failure message names the host and the command that fixes it", %{original: original} do
     Application.put_env(:beatgrid, Beatgrid.Repo, Keyword.put(original, :port, 59_999))
 

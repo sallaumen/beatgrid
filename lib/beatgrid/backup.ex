@@ -135,8 +135,8 @@ defmodule Beatgrid.Backup do
   def restore_command(%{path: path}) do
     cfg = repo_config()
 
-    "pg_restore -W -h #{shell_arg(cfg[:hostname])} -p #{shell_arg(cfg[:port])} " <>
-      "-U #{shell_arg(cfg[:username])} -d #{shell_arg(cfg[:database])} --clean --if-exists #{shell_arg(path)}"
+    "pg_restore -W -h #{shell_arg(cfg[:hostname])} -p #{shell_arg(cfg[:port] || 5432)} " <>
+      "-U #{shell_arg(cfg[:username])} -d #{shell_arg(cfg[:database])} --single-transaction --clean --if-exists #{shell_arg(path)}"
   end
 
   defp shell_arg(value), do: "'" <> String.replace(to_string(value), "'", "'\\''") <> "'"
@@ -149,5 +149,5 @@ defmodule Beatgrid.Backup do
 
   defp dir, do: Path.join([Library.library_root(), "_Backups", "DB"])
 
-  defp repo_config, do: Application.get_env(:beatgrid, Beatgrid.Repo)
+  defp repo_config, do: Beatgrid.Repo.config()
 end
