@@ -157,6 +157,25 @@ defmodule Beatgrid.BoothQueue.Place do
     do: Sets.live_hint(entries, outgoing, place.predecessors, loop: place.loop)
 
   @doc """
+  The passages that follow the record on air if nobody touches the booth, at most
+  `count`. Each hint names the record it leaves in `:source_track_id`.
+  """
+  @spec ahead(t(), [Sets.entry()], Track.t() | nil, non_neg_integer()) :: [map()]
+  def ahead(_place, _entries, _outgoing, 0), do: []
+
+  def ahead(%{on_air: source} = place, entries, outgoing, count) do
+    case next(place, entries, outgoing) do
+      nil ->
+        []
+
+      %{track: track} = hint ->
+        arrived = start(place, playback_id(track), {:from, source}, entries, outgoing)
+        hint = Map.put(hint, :source_track_id, source)
+        [hint | ahead(arrived, entries, track, count - 1)]
+    end
+  end
+
+  @doc """
   What plays instead of `key`, which could not be played. Neither a record that
   already failed nor the one on air: the loop would arm it over itself, or bounce
   between broken files forever.
