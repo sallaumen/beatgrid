@@ -25,6 +25,18 @@ defmodule Beatgrid.Workers.IntegrityCheckWorkerTest do
     assert Tracks.get(track.id).integrity_status == :ok
   end
 
+  test "an absent library folder says nothing about its songs", %{track: track} do
+    root = Application.get_env(:beatgrid, :library_root)
+    on_exit(fn -> Application.put_env(:beatgrid, :library_root, root) end)
+    Application.put_env(:beatgrid, :library_root, Path.join(root, "unplugged"))
+    expect(IntegrityCheckerMock, :check, fn _path -> {:error, :enoent} end)
+
+    assert {:error, {:unchecked, :library_unavailable}} =
+             perform_job(IntegrityCheckWorker, %{track_id: track.id})
+
+    assert Tracks.get(track.id).integrity_status == :ok
+  end
+
   test "a missing ffmpeg cancels without stamping corrupt", %{track: track} do
     expect(IntegrityCheckerMock, :check, fn _path -> {:error, {:unchecked, :tool_missing}} end)
 

@@ -42,13 +42,13 @@ defmodule Beatgrid.Rescue do
 
   @doc """
   Checks one track's playability and persists the verdict. When the checker
-  could not judge the file (timeout, ffmpeg missing) nothing is stored and the
-  `{:error, {:unchecked, reason}}` comes back as is.
+  could not judge the file (timeout, ffmpeg missing), or the whole library folder
+  is out of reach, nothing is stored and `{:error, {:unchecked, reason}}` comes back.
   """
   @spec check(Track.t()) ::
           {:ok, Track.t()} | {:error, Ecto.Changeset.t() | IntegrityChecker.unchecked()}
   def check(%Track{} = track) do
-    case @adapter.check(Path.join(Library.library_root(), track.rel_path)) do
+    case judge(track) do
       {:error, {:unchecked, _reason}} = unchecked ->
         unchecked
 
@@ -57,6 +57,15 @@ defmodule Beatgrid.Rescue do
           broadcast({:integrity_checked, updated.id})
           {:ok, updated}
         end
+    end
+  end
+
+  defp judge(track) do
+    with {:error, :enoent} = missing <- @adapter.check(abs_path(track.rel_path)) do
+      case FileInfo.check_library_root(Library.library_root()) do
+        :ok -> missing
+        {:error, _unreadable} -> {:error, {:unchecked, :library_unavailable}}
+      end
     end
   end
 

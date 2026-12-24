@@ -69,8 +69,9 @@ defmodule Beatgrid.Library.FileInfo do
       Enum.all?(parts, &(&1 not in ["", ".", ".."]))
   end
 
-  # ENOENT for individual paths is inconclusive if the root also disappeared.
-  defp check_library_root(root) do
+  @doc "ENOENT for individual paths is inconclusive if the root also disappeared."
+  @spec check_library_root(String.t()) :: :ok | {:error, Error.t()}
+  def check_library_root(root) do
     case File.stat(root) do
       {:ok, %{type: :directory, access: mode}} when mode in [:read, :read_write] -> :ok
       {:ok, %{type: :directory}} -> listing_error(root, :eacces)
