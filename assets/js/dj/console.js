@@ -89,10 +89,9 @@ export const DjConsole = {
             origin, postponed, at_ms: atMs, set_id: setId,
           })
           const tag = origin === "rehearsal" ? " (ensaio)" : mode === "manual" ? " (manual)" : ""
-          const name = origin === "rehearsal" ? this.rehearsal.name(type, true) : type.toUpperCase()
-          const button = this.fireBtns?.find(btn => btn.dataset.djFire === type)
+          const name = origin === "rehearsal" ? this.rehearsal.name(type, true) : this.transitionName(type)
           this.handoff.start(event)
-          this.showHistory.transition(event, origin === "rehearsal" ? name : button?.textContent.trim() || name)
+          this.showHistory.transition(event, name)
           this.log(`transição ${name}${tag} → deck ${deck.toUpperCase()}`)
           if (origin === "rehearsal") {
             const arrival = `${name} na pista · deck ${deck.toUpperCase()}`
@@ -110,8 +109,7 @@ export const DjConsole = {
           }
         },
         programScore: ({data, kind, mode, names}) => {
-          const button = this.fireBtns.find(btn => btn.dataset.djFire === kind)
-          const type = kind === "blend" ? "Crossfade" : (button?.textContent.trim() || "Troca")
+          const type = kind === "blend" ? "Crossfade" : this.transitionName(kind)
           const from = names.from || "Deck " + names.fromDeck.toUpperCase()
           const into = names.into || "Deck " + names.toDeck.toUpperCase()
           const pair = type + (mode === "auto" ? " em AUTO" : " manual") + " · " + from + " → " + into
@@ -137,10 +135,10 @@ export const DjConsole = {
           this.notice(`✕ transição cancelada — deck ${deck.toUpperCase()} de volta ao ar`)
         },
         transitionSqueezed: ({type, factor}) => {
-          this.toast(`${type.toUpperCase()} encurtada pra caber no fim da faixa (${Math.round(factor * 100)}%)`)
+          this.toast(`${this.transitionName(type)}: transição encurtada pra caber no fim da faixa (${Math.round(factor * 100)}%)`)
         },
         planDowngraded: ({planned}) => {
-          this.notice(`⚠ ${planned.toUpperCase()} não coube — a faixa acabou antes: corte seco`)
+          this.notice(`⚠ ${this.transitionName(planned)} não coube — a faixa acabou antes: corte seco`)
         },
         trackEnded: ({trackId}) => {
           this.hint = null
@@ -732,6 +730,12 @@ export const DjConsole = {
       `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")} · ${msg}`
     log.prepend(line)
     while (log.children.length > 14) log.lastChild.remove()
+  },
+
+  // The DJ reads the name on the pad that fires it, never the engine's id.
+  transitionName(type) {
+    const pad = this.fireBtns?.find(btn => btn.dataset.djFire === type)
+    return pad?.textContent.trim() || "Troca"
   },
 
   armHint(hint) {
