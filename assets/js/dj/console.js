@@ -11,7 +11,8 @@ import {HOT_CUE_PADS, hotCues} from "./hot_cues.js"
 import {loopLength, mountLoopControls} from "./loop_controls.js"
 import {mountPadModes} from "./pad_modes.js"
 import {mountRehearsal} from "./rehearsal_panel.js"
-import {libraryReady, mountSourceWorkspace} from "./source_workspace.js"
+import {mountController} from "./controller.js"
+import {mountSourceWorkspace} from "./source_workspace.js"
 import {mountQueueEdit} from "./queue_edit.js"
 import {mountBoothKeyboard} from "./booth_keyboard.js"
 import {markPlanned, mountHandoff} from "./booth_tools.js"
@@ -45,14 +46,6 @@ const FIRE_ERRORS = {
   target_error: "a faixa do outro deck falhou — carregue outra",
   too_fast: "calma — uma transição acabou de disparar",
 }
-// Foco Efeitos (pad 3 do Sampler): o browse escolhe o DECK (esquerda A,
-// direita B) e os três knobs FÍSICOS de level viram Filtro/Eco/Tom desse
-// deck — level A → Filtro, level B → Eco, cue gain → Tom. O volume saiu
-// dos knobs de level (fica no talo; a mixagem é no crossfader).
-const FX_DECK = {
-  a: {filtro: "dj-filter-a", eco: "dj-echofx-a", tom: "dj-tom-a"},
-  b: {filtro: "dj-filter-b", eco: "dj-echofx-b", tom: "dj-tom-b"},
-}
 const byId = (id) => document.getElementById(id)
 
 const SET_LOOP_KEY = "beatgrid:set-loop"
@@ -71,12 +64,6 @@ export const DjConsole = {
     this.pitchWaitLabels = {a: byId("dj-pitch-wait-a"), b: byId("dj-pitch-wait-b")}
     this.hint = null
     this.pendingHint = null
-    this.cursorTrackId = null
-    this.railTab = this.el.dataset.railTab
-    // Foco de seção da controladora: pads MANUAL escolhem ONDE o browse
-    // navega e o cue level ajusta. "lista" = comportamento clássico;
-    // "efeitos" carrega o DECK focado (a/b) que o browse alterna.
-    this.focus = {section: "lista", index: 0, deck: "a"}
     this.showHistory = mountShowHistory(byId("dj-show-history"), byId("dj-show-history-count"), fmt)
     let placarStorage = null
     try {
@@ -554,17 +541,6 @@ export const DjConsole = {
       },
     })
 
-    this.onMidi = (e) => this.applyMidi(e.detail)
-    window.addEventListener("dj:midi", this.onMidi)
-
-    // A controladora conectou (talvez no meio da sessão): manda o
-    // estado real do PFL para os LEDs não mentirem.
-    this.onPflSync = () =>
-      window.dispatchEvent(
-        new CustomEvent("dj:pfl-led", {detail: this.engine.pflState()})
-      )
-    window.addEventListener("dj:pfl-sync", this.onPflSync)
-
     // Exclusão mútua com o player global: uma única fonte audível.
     this.onForeignPlay = (e) => {
       if (e.detail.source !== "dj-console") {
@@ -575,6 +551,12 @@ export const DjConsole = {
     window.addEventListener("beatgrid:playing", this.onForeignPlay)
 
     this.sourceWorkspace = mountSourceWorkspace(this.el.closest("#dj-booth"))
+    this.controller = mountController({
+      doc: document, win: window, engine, knobs: this.knobs, fireButtons: this.fireBtns, workspace: this.sourceWorkspace,
+      desk: {sync: d => this.applySync(d), pitch: (d, v, step) => this.applyPitch(d, v, step), length: s => this.applyLen(s)},
+      push: (event, payload) => this.pushEvent(event, payload), railTab: this.el.dataset.railTab,
+      log: msg => this.log(msg), notice: msg => this.notice(msg),
+    })
     this.queueEdit = mountQueueEdit(this.el.closest("#dj-booth"), (event, payload, reply) =>
       this.pushEvent(event, payload, reply)
     )
@@ -675,8 +657,7 @@ export const DjConsole = {
     this.waveViews.b.destroy()
     this.recordMaps.a.destroy()
     this.recordMaps.b.destroy()
-    window.removeEventListener("dj:midi", this.onMidi)
-    window.removeEventListener("dj:pfl-sync", this.onPflSync)
+    this.controller.destroy()
     window.removeEventListener("beatgrid:playing", this.onForeignPlay)
     this.releaseKeyboard()
     this.sourceWorkspace.destroy()
@@ -1278,303 +1259,8 @@ export const DjConsole = {
     }
   },
 
-  applyMidi(a) {
-    switch (a.type) {
-      case "play":
-        if (a.pressed) this.engine.playPause(a.deck)
-        break
-      case "cue":
-        this.engine.cueButton(a.deck, a.pressed)
-        break
-      case "sync":
-        if (a.pressed) this.applySync(a.deck)
-        break
-      case "pitch":
-        this.applyPitch(a.deck, a.value, 1 / 126)
-        break
-      case "level": {
-        // Volume saiu dos knobs de level (fica no talo; a mixagem é no
-        // crossfader). No foco Efeitos eles viram FX do deck focado:
-        // level A → Filtro, level B → Eco. Fora dele, inertes.
-        if (this.focus.section === "efeitos") {
-          const map = FX_DECK[this.focus.deck]
-          this.knobs.turn(a.deck === "a" ? map.filtro : map.eco, a.value)
-        }
-        break
-      }
-      case "crossfader":
-        this.engine.setCrossfader(a.value, 1 / 127)
-        break
-      case "master_gain":
-        this.engine.setMasterLevel(a.value * 1.2)
-        break
-      case "pfl":
-        if (a.pressed) this.engine.togglePfl(a.deck)
-        break
-      case "cue_gain":
-        this.applyCueKnob(a.value)
-        break
-      case "hotcue": {
-        if (!a.pressed) break
-        const pad = byId(`dj-pad-${a.deck}-${a.index}`)
-        if (pad && pad.dataset.ms) this.engine.cueTo(a.deck, Number(pad.dataset.ms))
-        break
-      }
-      case "autoloop":
-        if (a.pressed) this.engine.beatLoop(a.deck, [1, 2, 4, 8][a.index - 1])
-        break
-      case "focus":
-        // Pads SAMPLER: 1 Biblioteca · 2 Fila · 3 Efeitos · 4 Transições.
-        if (a.pressed) {
-          const target = [
-            ["lista", "biblioteca"],
-            ["lista", "fila"],
-            ["efeitos", null],
-            ["transicoes", null],
-          ][a.index - 1]
-          if (target) this.setFocusSection(target[0], target[1])
-        }
-        break
-      case "jog_touch":
-        this.engine.jogTouch(a.deck, a.pressed, a.inputTime)
-        break
-      case "jog_turn":
-        this.engine.jogTurn(a.deck, a.delta, a.inputTime)
-        break
-      case "browse":
-        if (a.delta === 0) break
-        this.revealControllerShelf(this.focus.section)
-        if (this.focus.section === "lista") this.moveCursor(a.delta)
-        else this.moveFocus(a.delta)
-        break
-      case "browse_press":
-        // Ação do foco: na lista alterna Fila ↔ Biblioteca; nos efeitos
-        // alterna/zera o item; nas transições DISPARA a focada.
-        if (a.pressed) {
-          if (this.focus.section === "lista") this.revealControllerShelf("lista")
-          this.focusAction()
-        }
-        break
-      case "load_a":
-        if (a.pressed) this.loadCursor("a")
-        break
-      case "load_b":
-        if (a.pressed) this.loadCursor("b")
-        break
-    }
-  },
-
-  moveCursor(delta) {
-    if (this.railTab === "biblioteca" && !libraryReady()) return this.clearCursor()
-    const rows = this.entryRows()
-    if (!rows.length || !delta) return
-    const index = rows.findIndex(row => row.dataset.trackId === this.cursorTrackId)
-    const next = Math.min(Math.max(index + delta, 0), rows.length - 1)
-    const row = rows[next]
-    if (index === next && this.railTab === "biblioteca") {
-      const resume = () => {
-        if (this.pendingBrowse !== resume) return
-        this.pendingBrowse = null
-        if (row.isConnected && row.dataset.trackId === this.cursorTrackId) this.moveCursor(delta)
-      }
-      if (row.parentElement.requestLibraryPage?.(delta > 0, resume)) {
-        this.pendingBrowse = resume
-        return
-      }
-    }
-    this.pendingBrowse = null
-    this.cursorTrackId = row.dataset.trackId
-    this.applyCursorOutline(rows)
-    row.scrollIntoView({block: "nearest"})
-  },
-
-  entryRows() {
-    const library = this.railTab === "biblioteca"
-    const scope = byId(library ? "dj-lib-list" : "dj-queue-list")
-    // The old rows can still be mounted while a new search is debouncing.
-    if (!scope || (library && scope.dataset.query !== byId("dj-lib-query")?.value)) return []
-    return Array.from(scope.querySelectorAll("[data-dj-entry]"))
-  },
-
-  applyCursorOutline(rows) {
-    for (const row of rows) {
-      row.style.outline = row.dataset.trackId === this.cursorTrackId ? "1px solid #ffb020" : ""
-    }
-  },
-
-  clearCursor() {
-    this.pendingBrowse = null
-    this.cursorTrackId = null
-    for (const row of document.querySelectorAll("[data-dj-entry]")) row.style.outline = ""
-  },
-
-  selectRail(tab) {
-    if (tab !== this.railTab) this.clearCursor()
-    this.railTab = tab
-    this.requestedRail = tab
-    this.pushEvent("rail_tab", {tab})
-  },
-
   updated() {
     this.fxBooth?.refreshSet()
-    const tab = this.el.dataset.railTab
-    if (this.requestedRail === tab) this.requestedRail = null
-    if (!this.requestedRail && tab !== this.railTab) {
-      this.railTab = tab
-      this.clearCursor()
-    }
-    const rows = this.entryRows()
-    if (!rows.some(row => row.dataset.trackId === this.cursorTrackId)) this.cursorTrackId = null
-    this.applyCursorOutline(rows)
-  },
-
-  loadCursor(deck) {
-    if (this.railTab === "biblioteca" && !libraryReady()) {
-      return this.notice("Aguarde a biblioteca atualizar e escolha a faixa antes do LOAD.")
-    }
-    const row = this.entryRows().find(r => r.dataset.trackId === this.cursorTrackId)
-    // A track found only by its lyrics loads parked on the verse its row shows;
-    // one found by its title loads at the start, as the DJ asked for the song.
-    if (!row || this.pendingBrowse || (this.railTab === "biblioteca" && !row.getClientRects().length)) {
-      return this.notice("Gire o browse para escolher uma faixa antes do LOAD.")
-    }
-    this.pushEvent("load_deck", {deck, track_id: row.dataset.trackId, at_ms: row.dataset.lyricMs})
-  },
-
-  // ── foco de seção (controladora sem trackpad) ──────────────────────
-
-  // Os elementos destacados pelo foco atual: no Efeitos são os três
-  // knobs (Filtro/Eco/Tom) do deck focado; nas Transições, os botões.
-  focusRing() {
-    if (this.focus.section === "efeitos") {
-      const map = FX_DECK[this.focus.deck]
-      return [map.filtro, map.eco, map.tom].map(byId).filter(Boolean)
-    }
-    if (this.focus.section === "transicoes") return this.fireBtns || []
-    return []
-  },
-
-  // On a short desktop the sources and tools move to a collapsed
-  // shelf. Reveal it before controller navigation, without taking
-  // the keyboard focus from the DJ or opening it on transport events.
-  revealControllerShelf(section) {
-    if (section === "efeitos" || section === "transicoes") this.sourceWorkspace.showDesk()
-    if (section !== "lista" && section !== "transicoes") return
-    const toggle = byId("dj-workspace-expand")
-    if (!toggle?.getClientRects().length) return
-    toggle.setAttribute("aria-expanded", "true")
-    if (section === "transicoes") byId("dj-details-trans").open = true
-  },
-
-  setFocusSection(name, railTab) {
-    this.revealControllerShelf(name)
-    this.clearFocusOutline()
-    // Saindo da lista para efeitos/transições não há rail_tab nem patch do
-    // servidor para limpar o cursor — apaga a marca das linhas na mão.
-    if (name !== "lista") {
-      this.clearCursor()
-    }
-    this.focus = {section: name, index: 0, deck: this.focus.deck || "a"}
-    if (railTab) this.selectRail(railTab)
-    // Efeitos agora moram nos decks (knobs sempre visíveis); só as
-    // transições ainda ficam num <details> que pode estar fechado.
-    if (name === "transicoes") {
-      const d = byId("dj-details-trans")
-      if (d) d.open = true
-    }
-    this.applyFocusOutline()
-    const how =
-      name === "efeitos"
-        ? `deck ${this.focus.deck.toUpperCase()} — browse troca A↔B, os knobs de level viram Filtro/Eco/Tom`
-        : "browse navega, cue level ajusta"
-    const label = {
-      lista: railTab === "biblioteca" ? "Biblioteca" : "Fila do set",
-      efeitos: "Efeitos",
-      transicoes: "Transições",
-    }[name]
-    this.log(`foco: ${label} — ${how}`)
-  },
-
-  moveFocus(delta) {
-    // Efeitos: o browse escolhe o DECK (esquerda A, direita B) em vez de
-    // andar item a item.
-    if (this.focus.section === "efeitos") {
-      const deck = delta < 0 ? "a" : "b"
-      if (deck !== this.focus.deck) {
-        this.clearFocusOutline()
-        this.focus.deck = deck
-        this.applyFocusOutline()
-        this.log(`Efeitos → deck ${deck.toUpperCase()}`)
-      }
-      return
-    }
-    const ring = this.focusRing()
-    if (!ring.length) return
-    this.focus.index = Math.min(
-      Math.max(this.focus.index + Math.sign(delta), 0),
-      ring.length - 1
-    )
-    this.applyFocusOutline()
-  },
-
-  // Os inputs dos knobs são invisíveis (opacity 0) — o contorno de foco vai
-  // no invólucro [data-knob] para aparecer em volta do botão giratório.
-  focusTarget(el) {
-    return (el && el.closest("[data-knob]")) || el
-  },
-
-  applyFocusOutline() {
-    const ring = this.focusRing()
-    // Efeitos destaca o DECK inteiro (os três knobs); as Transições
-    // destacam só o botão no índice.
-    const all = this.focus.section === "efeitos"
-    ring.forEach((el, i) => {
-      const on = all || i === this.focus.index
-      const t = this.focusTarget(el)
-      t.style.outline = on ? "2px solid #ffb020" : ""
-      t.style.outlineOffset = on ? "2px" : ""
-    })
-    const focused = this.focusTarget(ring[all ? 0 : this.focus.index])
-    if (focused) focused.scrollIntoView({block: "nearest"})
-  },
-
-  clearFocusOutline() {
-    for (const el of this.focusRing()) {
-      const t = this.focusTarget(el)
-      t.style.outline = ""
-      t.style.outlineOffset = ""
-    }
-  },
-
-  // Apertar o knob do browse = "ação" do foco.
-  focusAction() {
-    if (this.focus.section === "lista") {
-      this.selectRail(this.railTab === "fila" ? "biblioteca" : "fila")
-      return
-    }
-    if (this.focus.section === "transicoes") {
-      const btn = (this.fireBtns || [])[this.focus.index]
-      if (btn && !btn.disabled) btn.click()
-      else this.log("transição indisponível — nada no ar ou deck vazio")
-      return
-    }
-    // Efeitos: zera Filtro/Eco/Tom do deck focado.
-    const map = FX_DECK[this.focus.deck]
-    for (const id of [map.filtro, map.eco, map.tom]) this.knobs.zero(id)
-    this.log(`Efeitos do deck ${this.focus.deck.toUpperCase()} zerados`)
-  },
-
-  // Cue level: volume do fone quando o foco está na lista; comprimento
-  // nas transições; TOM do deck focado nos efeitos.
-  applyCueKnob(v) {
-    if (this.focus.section === "lista") {
-      this.engine.setCueLevel(v * 1.2)
-      return
-    }
-    if (this.focus.section === "transicoes") {
-      this.applyLen(1.5 + v * (20 - 1.5))
-      return
-    }
-    this.knobs.turn(FX_DECK[this.focus.deck].tom, v)
+    this.controller.patched(this.el.dataset.railTab)
   },
 }
