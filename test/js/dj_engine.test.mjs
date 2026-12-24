@@ -1258,6 +1258,58 @@ test("a quick cut back during a blend stays part of the blend", async t => {
   assert.equal(b.paused, false)
 })
 
+test("two quick cuts during a blend stay part of the blend", async t => {
+  const cancelled = []
+  const {engine, a, b, hint, tick} = booth(t, {transitionCancelled: e => cancelled.push(e)})
+  hint({type: "crossfade", from_ms: 48_000})
+  a.at(48)
+  await Promise.resolve()
+  tick(700)
+  engine.setCrossfader(0)
+  tick(200)
+  engine.setCrossfader(1)
+  tick(300)
+  engine.setCrossfader(0) // still closed when the first cut turns 0.6 s old
+  tick(150)
+  engine.setCrossfader(1)
+  tick(30_000)
+  assert.deepEqual(cancelled, [])
+  assert.equal(a.paused, true)
+  assert.equal(b.paused, false)
+})
+
+test("the crossfader resting on a finished record does not start it again", async t => {
+  const cancelled = []
+  const {engine, a, b, hint, breath, tick} = booth(t, {transitionCancelled: e => cancelled.push(e)})
+  hint(breath)
+  a.at(56)
+  a.end()
+  const plays = a.plays
+  engine.setCrossfader(0) // a touch at the end it is already on, during the rest
+  tick(700)
+  assert.equal(a.plays, plays)
+  assert.ok(engine.snapshot().breather)
+  tick(2500)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+  assert.deepEqual(cancelled, [])
+})
+
+test("the crossfader closed after a finished blend does not call the old record back", async t => {
+  const cancelled = []
+  const {engine, a, b, hint, tick} = booth(t, {transitionCancelled: e => cancelled.push(e)})
+  hint({type: "crossfade", from_ms: 48_000})
+  a.at(48)
+  await Promise.resolve()
+  tick(30_000)
+  assert.equal(a.paused, true)
+  engine.setCrossfader(0) // the crowd sings
+  tick(700)
+  assert.equal(a.paused, true)
+  assert.equal(b.paused, false)
+  assert.deepEqual(cancelled, [])
+})
+
 test("a resting MIDI fader cannot take the floor from the record AUTO put on air", async t => {
   const away = []
   const {engine, a, hint, tick} = booth(t, {handAway: e => away.push(e.control)})
@@ -5965,6 +6017,25 @@ test("sequential AUTO still advances once at the end of a recording with a dead 
   await Promise.resolve()
   a.dispatchEvent(new Event("ended"))
   assert.deepEqual(errors, [])
+  assert.deepEqual(advances.map(e => e.toTrackId), ["two"])
+})
+
+test("a record that ends with a dead backup still rests and hands over to the next", async t => {
+  const {engine, a, hint, advances, tick} = await scratchBooth(t, "one", 2)
+  const create = engine.ctx.createBufferSource.bind(engine.ctx)
+  let voice
+  t.mock.method(engine.ctx, "createBufferSource", () => (voice = create()))
+  engine.decks.a.playDecoded(getDeckAudio("one"), 7)
+  hint({type: "cut", finish_at_end: true, ending_gap_ms: 500, to_ms: 0})
+  a.pause()
+  a.error = {code: 2}
+  a.duration = NaN
+  a.dispatchEvent(new Event("error"))
+  engine.ctx.currentTime += 1
+  voice.onended()
+  assert.deepEqual(advances, [], "the rest between records is kept")
+  tick(600)
+  await Promise.resolve()
   assert.deepEqual(advances.map(e => e.toTrackId), ["two"])
 })
 

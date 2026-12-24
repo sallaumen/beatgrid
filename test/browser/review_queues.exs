@@ -28,6 +28,10 @@ BrowserFixture.run(fn url ->
           ),
         tag_title: "Sina",
         tag_artist: "Djavan",
+        personal_note:
+          if(bitrate == 128,
+            do: "Conferir a abertura e a fala antes do refrão nesta versão da apresentação."
+          ),
         content_sha256: "duplicate-fixture",
         bitrate_kbps: bitrate
       )

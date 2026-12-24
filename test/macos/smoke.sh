@@ -62,5 +62,7 @@ if "$pkg/desktop" start 2> "$HOME/busy.log"; then
   exit 1
 fi
 grep -q "porta $BEATGRID_MAC_PORT" "$HOME/busy.log"
+test ! -e "$lock"
+kill -0 "$other"
 kill "$other"
 "$pkg/desktop" stop
