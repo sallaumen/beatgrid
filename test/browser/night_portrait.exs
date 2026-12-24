@@ -1,9 +1,5 @@
 # MIX_ENV=test PLAYWRIGHT_MODULE=/path/to/playwright mix run --no-start test/browser/night_portrait.exs
-alias Beatgrid.{Audio, BrowserFixture, Factory, Library, Sets}
-
-Application.ensure_all_started(:mox)
-Mox.set_mox_global()
-Mox.stub_with(Audio.WaveformMock, Audio.FfmpegWaveform)
+alias Beatgrid.{BrowserFixture, Factory, Library, Sets}
 
 BrowserFixture.run(fn url ->
   tracks =

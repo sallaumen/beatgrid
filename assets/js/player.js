@@ -1,3 +1,5 @@
+import {mountTrackWave} from "./track_wave.js"
+
 export default {
   mounted() {
     const a = this.el
@@ -98,9 +100,26 @@ export default {
         lane.appendChild(tick)
       })
     }
+    // The record's own wave behind the slider. A saved marker renames the wave's version,
+    // not the recording: only another record is read again.
+    const seekLane = byId("player-lane")
+    const wave = byId("player-wave") && mountTrackWave(byId("player-wave"))
+    let waveOf = null
+    const showWave = async (id, url) => {
+      if (!wave || waveOf === id) return
+      waveOf = id
+      seekLane.dataset.wave = "false"
+      const drawn = await wave.show(url)
+      if (waveOf === id) seekLane.dataset.wave = String(drawn)
+    }
+    const paintNeedle = () => {
+      seekLane?.style.setProperty("--at", (a.duration ? 100 * a.currentTime / a.duration : 0) + "%")
+    }
+
     let legacyNextMarkers = null
-    this.handleEvent("player_markers", ({track_id, markers}) => {
+    this.handleEvent("player_markers", ({track_id, markers, wave: url}) => {
       if (!selection || (track_id != null && track_id !== selection.id)) return
+      if (track_id != null) showWave(track_id, url)
       // An older server sends untagged markers immediately before its play_track reply.
       if (track_id == null && this.lastAdvanceToken === this.playToken) {
         legacyNextMarkers = markers
@@ -304,6 +323,7 @@ export default {
       const seek = byId("player-seek")
       const el = byId("player-elapsed")
       if (el) el.textContent = fmt(a.currentTime)
+      paintNeedle()
       if (seek && document.activeElement !== seek) seek.value = Math.floor(a.currentTime)
       syncMarkerControl()
     })
@@ -311,6 +331,7 @@ export default {
     const seek = byId("player-seek")
     if (seek) on(seek, "input", () => {
       a.currentTime = Number(seek.value)
+      paintNeedle()
       syncMarkerControl()
     })
     const vol = byId("player-volume")
@@ -337,6 +358,7 @@ export default {
       lifetime.abort()
       stop()
       if (lane) lane.innerHTML = ""
+      wave?.destroy()
     }
   },
 

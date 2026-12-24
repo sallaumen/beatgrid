@@ -2379,7 +2379,7 @@ defmodule BeatgridWeb.TrackLive do
           phx-hook=".TrackWave"
           phx-update="ignore"
           data-src={~p"/audio/#{@track.id}/waveform?v=#{DateTime.to_unix(@track.updated_at)}"}
-          class="absolute inset-0 size-full text-ink-faint/60"
+          class="absolute inset-x-0 inset-y-1 h-12 w-full text-ink-faint/60"
         />
         <span
           :if={@opening && @opening.start_ms > 0}
@@ -2422,39 +2422,13 @@ defmodule BeatgridWeb.TrackLive do
         <span>{format_ms(@track.duration_ms)}</span>
       </div>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".TrackWave">
-        // Drawn once from the file. A recording that cannot be read keeps the plain lane.
+        import {mountTrackWave} from "@/js/track_wave.js"
         export default {
-          async mounted() {
-            this.life = new AbortController();
-            try {
-              const answer = await fetch(this.el.dataset.src, {signal: this.life.signal});
-              if (!answer.ok) return;
-              this.levels = new Uint8Array(await answer.arrayBuffer());
-            } catch { return; }
-            this.watch = new ResizeObserver(() => this.draw());
-            this.watch.observe(this.el);
+          mounted() {
+            this.wave = mountTrackWave(this.el);
+            this.wave.show(this.el.dataset.src);
           },
-          draw() {
-            const {clientWidth: w, clientHeight: h} = this.el;
-            if (!w || !h) return;
-            const scale = devicePixelRatio || 1, pen = this.el.getContext("2d");
-            this.el.width = w * scale;
-            this.el.height = h * scale;
-            pen.scale(scale, scale);
-            pen.fillStyle = getComputedStyle(this.el).color;
-            // One bar every 3 px, the loudest slice it covers, against the record's own peak.
-            const bars = Math.floor(w / 3), peak = Math.max(1, ...this.levels);
-            for (let n = 0; n < bars; n++) {
-              const from = Math.floor(n * this.levels.length / bars);
-              const to = Math.max(from + 1, Math.floor((n + 1) * this.levels.length / bars));
-              const tall = Math.max(1, Math.max(...this.levels.subarray(from, to)) / peak * (h - 8));
-              pen.fillRect(n * w / bars, (h - tall) / 2, 2, tall);
-            }
-          },
-          destroyed() {
-            this.life.abort();
-            this.watch?.disconnect();
-          },
+          destroyed() { this.wave.destroy(); },
         };
       </script>
     </div>
