@@ -4,7 +4,7 @@ defmodule BeatgridWeb.MaintenanceLive do
 
   import BeatgridWeb.UI
 
-  alias Beatgrid.{Backup, Dashboard, Integrations}
+  alias Beatgrid.{Backup, Dashboard, Integrations, Loudness}
   alias Beatgrid.Dashboard.Preview
   alias Beatgrid.Jobs.Failure
   alias Beatgrid.Library.Normalize
@@ -323,6 +323,13 @@ defmodule BeatgridWeb.MaintenanceLive do
               </p>
               <p class="max-w-prose text-body-sm text-ink-muted">
                 O ganho altera os arquivos de áudio; uma cópia dos originais é guardada antes da alteração.
+              </p>
+              <p
+                :if={warning = Loudness.mp3_loss_warning()}
+                id="gain-mp3-loss"
+                class="max-w-prose text-body-sm text-amber"
+              >
+                {warning}
               </p>
               <.link
                 navigate={~p"/ajustes?origem=volume" <> "#ajuste-value-target_lufs"}
