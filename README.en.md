@@ -76,7 +76,7 @@ Navigation labels are in Brazilian Portuguese.
 
 | Menu group | Page | Tasks |
 | --- | --- | --- |
-| Coleção | Biblioteca | Find and audition music, filter by tempo or key, and organize multiple tracks. Open a track to edit its metadata, notes, cues and gold status. |
+| Coleção | Biblioteca | Find and audition music, see each recording's wave on one time ruler and click it to listen from there, filter by tempo or key, and organize multiple tracks. Open a track to edit its metadata, notes, cues and gold status. |
 | Coleção | Importações | Paste a track or playlist, audition versions and confirm the recordings to download under **YouTube e Spotify**. The batch shows queue and import times. Review and copy local files under **Pasta ou arquivo**. |
 | Coleção | Repertório | View collection statistics and get suggestions for a folder. A selected recommendation opens in Imports for review. |
 | Curadoria | Revisão de sugestões | Approve, edit or reject proposed names and classifications. Inspect and undo applied batches. |
@@ -85,7 +85,8 @@ Navigation labels are in Brazilian Portuguese.
 | Sets e palco | Retrato da noite | Use **Retrato** in a set or a group to see the whole night drawn from each recording's waveform, play from any point and save a poster or copy the track list. |
 | Sets e palco | [Grupos de sets](docs/performance.md#grupos-de-sets) | Use **Escolher grupo** in a set to link originals and arrange blocks. In the booth, **Grupos** lets you start an independent **Nova fila** or use **Retomar** to reopen the last saved queue. Both allow repeated recordings. |
 | Sets e palco | Sets gravados | Study long recordings, identify segments and open extracted tracks. Paid AudD recognition requires confirmation. |
-| Sets e palco | Discotecagem | Mix live with two decks, vinyl, scratch, effects, transitions, headphones and MIDI. Use **Faixas** to browse with the transport in reach. Press `/` to focus search. |
+| Sets e palco | Discotecagem | Mix live with two decks, vinyl, scratch, effects, transitions, headphones and MIDI. Use **Faixas** to browse with the transport in reach. Press `/` to focus search and `T` to start the set. |
+| Any screen | Achar (find) | `⌘K` or `Ctrl+K`: type part of a name, then use only the arrows and `Enter` to hear a song, add it to a set, open a set or take it to the booth. |
 | Sistema | Fila de tarefas | Filter downloads, imports and analyses by type and state. Inspect errors and retry jobs. |
 | Sistema | Manutenção | Run library-wide analysis, measure loudness, apply or undo gain batches, prepare markers, enrich metadata and back up curation data. |
 | Sistema | Ajustes | Change set, booth, audio, backup and curation preferences. |

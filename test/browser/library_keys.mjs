@@ -22,6 +22,15 @@ try {
   // J starts at the top of an untouched list and follows a scroll.
   await page.keyboard.press('j');
   assert.equal((await cursor()).index, 0);
+  // The keys open the wave of their row; a mouse never moves the rows under it.
+  const waveHeight = n => page.locator('[data-row]').nth(n).locator('.lib-wave').evaluate(el => el.clientHeight);
+  await page.waitForFunction(() => document.querySelector('[data-row] .lib-wave').clientHeight > 70);
+  await page.locator('[data-row]').nth(2).locator('.lib-wave').click();
+  assert.equal((await cursor()).index, 2);
+  await page.waitForFunction(() => document.querySelector('[data-row] .lib-wave').clientHeight === 30);
+  assert.equal(await waveHeight(2), 30);
+  await page.keyboard.press('k');
+  await page.keyboard.press('k');
   const scrollTo = top => page.locator('#library-rows').evaluate((pane, y) => { pane.scrollTop = y; }, top);
   await scrollTo(1200);
   await page.keyboard.press('j');
@@ -58,6 +67,43 @@ try {
   await page.locator('#library-set-toast', { hasText: '1 faixa em “Sexta”.' }).waitFor();
   await page.keyboard.press('j');
   assert.equal((await cursor()).index, 2);
+
+  // Cmd+K from any screen: loose words, then only the arrows and Enter until the song is in the
+  // set. Enter is pressed before the answer to the last letter, as a hurried hand does.
+  await page.goto(base + '/importados');
+  await connected();
+  const step = name => page.locator(`#find-root[data-step=${name}]`).waitFor({ state: 'attached' });
+  const chosen = () => page.locator('#find [aria-selected=true] .find-label').textContent();
+  await page.keyboard.press('Control+k');
+  await page.locator('#find-option-0').waitFor();
+  await page.keyboard.type('nordeste 31');
+  await page.keyboard.press('Enter');
+  await step('track');
+  assert.equal(await page.locator('.find-track-title').textContent(), 'Xote 31');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await step('set');
+  assert.equal(await chosen(), 'Sexta', 'Every step starts at its first option');
+  await page.keyboard.press('Enter');
+  await page.locator('.find-notice', { hasText: 'Entrou no fim de “Sexta”.' }).waitFor();
+  await page.keyboard.press('Escape');
+  await step('find');
+  assert(await page.locator('#find').evaluate(dialog => dialog.open), 'Esc walks back before it closes');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('#find').open);
+
+  // The open set goes to the booth from its own page, where T will start it.
+  await page.goto(base + '/set');
+  await connected();
+  await page.locator('[id^=set-choice-]').first().press('Enter');
+  await page.waitForURL(/\/set\/./);
+  await page.keyboard.press('Control+k');
+  await page.locator('#find-option-0', { hasText: 'Abrir “Sexta” na cabine' }).waitFor();
+  await page.keyboard.press('Enter');
+  await page.waitForURL(/\/discotecagem\?set=/);
+  await page.getByText('T começa o set').first().waitFor();
+  await page.goto(base + '/');
+  await connected();
 
   // A dropped connection comes back in the same order.
   await page.locator('#library-sort-field').selectOption('bpm');
