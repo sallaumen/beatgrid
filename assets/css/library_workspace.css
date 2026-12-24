@@ -16,9 +16,104 @@
 
 /* The extra meter is gain, shown with the wide list (`libwide` in app.css).
    Album joins it only once a full release column fits. */
-@container library (min-width: 64rem) {
+@container library (min-width: 80rem) {
   .library-mix-table { --mix-columns: 24px 28px minmax(200px, 1fr) 58px 56px 50px 90px 56px 108px 28px; }
 }
 @media (min-width: 1920px) {
   .library-mix-table { --mix-columns: 24px 28px minmax(18rem, 1.8fr) minmax(12rem, 1fr) 64px 64px 60px 100px 62px 116px 28px; }
+}
+
+/* The recording in the row (library_waves.js): one ruler of five minutes for the whole list,
+   its minutes drawn as hairlines, the length written where the sound ends. */
+.lib-sound { position: relative; display: none; min-width: 0; color: var(--color-ink-muted); }
+@media (min-width: 64rem) {
+  .lib-sound {
+    display: block;
+    align-self: stretch;
+    margin-block: -.25rem;
+    padding-block: .25rem;
+    background: linear-gradient(90deg, var(--border-subtle) 1px, transparent 1px) 0 0 / 20% 100%;
+  }
+  .lib-row .lib-sound { display: flex; align-items: flex-end; }
+  .lib-sound .lib-length {
+    position: absolute;
+    left: min(calc(var(--at) * 100% + 6px), calc(100% - 2.25rem));
+    bottom: .25rem;
+    padding-inline: 2px;
+    background: color-mix(in srgb, var(--bg-base) 72%, transparent);
+    color: var(--color-ink-secondary);
+    font: 500 var(--text-caption)/1.2 var(--font-mono);
+    pointer-events: none;
+  }
+}
+.lib-wave { position: relative; flex: 1; height: 30px; min-width: 0; cursor: pointer; }
+.lib-wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: bottom; }
+.lib-ruler { margin-block: -.5rem; padding-block: .5rem; min-height: 1.75rem; }
+.lib-ruler > span { position: absolute; padding-inline-start: 4px; font: 500 var(--text-caption)/1rem var(--font-mono); letter-spacing: 0; }
+.lib-ruler .lib-length { inset: .5rem 0 auto auto; padding: 0; background: none; color: inherit; font: inherit; pointer-events: auto; }
+/* The keys open their row's wave; the marks gain their names. */
+.lib-row { scroll-margin-block: 3.5rem; }
+.lib-row[data-cursor="open"] .lib-wave { height: 78px; }
+@media (prefers-reduced-motion: no-preference) {
+  .lib-wave { transition: height var(--motion-disclosure) ease-out; }
+  .lib-wave-in canvas { animation: lib-wave-in var(--motion-context) ease-out; }
+  @keyframes lib-wave-in { from { transform: scaleY(0); } }
+}
+
+/* The folder says its name in its own color, under the title; that color is the wave's too. */
+@media (min-width: 64rem) {
+  .lib-artist { flex-shrink: 1; min-width: 3rem; }
+  .lib-folder { display: flex; }
+  .lib-folder [id^="library-folder-trigger-"] { min-height: 1rem; }
+  .lib-folder [id^="library-folder-trigger-"]:hover { text-decoration: underline; }
+  .lib-folder .hero-chevron-down { display: none; }
+  .lib-row [data-suggestion] { display: flex; align-items: center; gap: .5rem; }
+  .lib-folder [id^="library-folder-trigger-"] .bg-folder-badge { padding: 0; border: 0; background: none; line-height: 1rem; white-space: nowrap; }
+}
+
+/* A small wave: the key to the folders' colors. */
+.lib-peak {
+  display: inline-block;
+  width: 11px;
+  height: 9px;
+  margin-inline-end: 4px;
+  background: currentColor;
+  clip-path: polygon(0 55%, 18% 55%, 18% 20%, 40% 20%, 40% 65%, 60% 65%, 60% 0, 82% 0, 82% 45%, 100% 45%, 100% 100%, 0 100%);
+}
+
+/* The collection's filters. In the drawer they stack; from 1280px they are lines over the table,
+   so the width goes to the recordings. */
+.lib-filters:not(.hidden) { display: grid; gap: 1rem; margin-top: 1rem; }
+.lib-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; }
+.lib-filter-name {
+  flex-basis: 100%;
+  color: var(--text-faint);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.lib-problem-group { flex-basis: 100%; }
+.lib-problem-name { margin-bottom: .125rem; color: var(--text-faint); font-size: var(--text-caption); }
+@media (min-width: 80rem) {
+  #library-filter-panel[data-section="collection"] { position: relative; }
+  [data-section="collection"] .lib-filters:not(.hidden) { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin: 0; }
+  [data-section="collection"] :is(.lib-filter-row:first-child, #library-problems) { flex-basis: 100%; }
+  [data-section="collection"] .lib-filter-row { gap: 0 .125rem; }
+  [data-section="collection"] .lib-filter-row:not(:first-child, #library-problems) { min-height: 2rem; }
+  /* Room for the order, which shares the last line. */
+  [data-section="collection"] .lib-filter-row:last-child { margin-inline-end: 20rem; }
+  [data-section="collection"] .lib-filter-name { flex: none; width: 5rem; }
+  [data-section="collection"] .lib-filter-row:last-child .lib-filter-name { width: auto; margin-inline-end: .375rem; }
+  [data-section="collection"] .lib-filter { padding: .25rem .375rem; }
+  [data-section="collection"] .lib-filter[aria-pressed="false"] { border-color: transparent; background: none; color: var(--text-secondary); }
+  [data-section="collection"] .lib-filter[aria-pressed="false"]:hover { background: rgb(255 255 255 / .06); color: var(--text-primary); }
+  [data-section="collection"] .lib-problem-group { display: contents; }
+  [data-section="collection"] .lib-problem-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  [data-section="collection"] .lib-problem { width: auto; gap: .25rem; padding-inline: .3125rem; }
+  /* Nothing pending of that kind, nothing to choose. */
+  [data-section="collection"] .lib-problem:disabled { display: none; }
+  #library-filter-panel[data-section="collection"] > div:first-child { position: absolute; right: 17rem; bottom: .875rem; }
+  #library-filter-panel[data-section="collection"] > div:first-child > span { display: none; }
+  #library-filter-panel[data-section="collection"] #library-compact-sort { position: absolute; right: 1.25rem; bottom: .375rem; margin: 0; }
 }
