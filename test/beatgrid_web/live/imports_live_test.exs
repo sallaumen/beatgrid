@@ -979,6 +979,24 @@ defmodule BeatgridWeb.ImportsLiveTest do
     refute has_element?(view, "button[phx-click=find_version]")
   end
 
+  test "a Spotify playlist cut short by the public preview says so before the set", %{conn: conn} do
+    expect(Beatgrid.Spotify.PlaylistMock, :fetch, fn _ ->
+      tracks = [%{artist: "Trio", title: "Primeira"}]
+      {:ok, %{title: "Baile", tracks: tracks, partial?: true, unread: 2}}
+    end)
+
+    {:ok, view, _} = live(conn, ~p"/importados")
+
+    view
+    |> form("#link-preview", %{urls: "spotify:playlist:2qq0JHZ3xzT6YNlVAWIr73"})
+    |> render_submit()
+
+    render_async(view)
+
+    assert has_element?(view, "#spotify-incomplete", "só mostra as 100 primeiras")
+    assert has_element?(view, "#spotify-incomplete", "2 faixas vieram sem título")
+  end
+
   @tag :tmp_dir
   test "Spotify filters retain the original track, library link and review context", %{
     conn: conn,

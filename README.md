@@ -106,6 +106,7 @@ Na Discotecagem, abra o nome ao lado de **FX Auto** para [comparar perfis de DJ]
   cole o link da própria lista. A fila mostra o estado de cada download e permite tentar de novo.
 - **Playlists públicas do Spotify** servem de repertório. A tela lê as faixas da prévia
   pública, indica coincidências de artista e título na biblioteca e busca versões no YouTube.
+  A prévia traz até 100 faixas e a tela avisa quando ela pode estar cortada.
   O DJ escolhe o vídeo antes de baixar. A disponibilidade do áudio depende do YouTube.
 - Toda mudança de disco passa por **propor → revisar → aplicar → desfazer**,
   registrada num log de operações.
