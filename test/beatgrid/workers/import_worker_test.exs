@@ -83,4 +83,24 @@ defmodule Beatgrid.Workers.ImportWorkerTest do
 
     assert_enqueued(worker: EnrichWorker, args: %{"scope" => "pending"})
   end
+
+  @tag :tmp_dir
+  test "an import that ends while another enrichment runs still gets its own", %{tmp_dir: root} do
+    file = Path.join(root, "song.mp3")
+    File.write!(file, "bytes")
+    stub_healthy()
+
+    {:ok, running} = EnrichWorker.enqueue("pending")
+    running |> Ecto.Changeset.change(state: "executing") |> Repo.update!()
+
+    assert {:ok, %{imported: 1}} =
+             perform_job(ImportWorker, %{
+               "items" => [%{"source_path" => file}],
+               "batch_id" => "b3",
+               "resolve_soundcharts" => true
+             })
+
+    # Only waiting jobs are listed, so the running one does not count.
+    assert [%{args: %{"scope" => "pending"}}] = all_enqueued(worker: EnrichWorker)
+  end
 end
