@@ -1540,6 +1540,12 @@ defmodule BeatgridWeb.LibraryLive do
                     // A button left focused in another row would take the next Space for itself.
                     if (!rows[index].contains(target)) target.blur();
                     this.setCursor(rows[index].dataset.row, true);
+                  } else if (key === "s") {
+                    const sets = () => document.querySelector("#batch-set select");
+                    if (sets()) sets().focus();
+                    else if (index < 0) return;
+                    // With nothing picked, the row under the cursor is the pick.
+                    else this.pushEvent("toggle_select", {id: this.cursor}, () => requestAnimationFrame(() => sets()?.focus()));
                   } else if (index < 0) {
                     return;
                   } else if (/^[0-9]$/.test(event.key)) {
@@ -2331,6 +2337,7 @@ defmodule BeatgridWeb.LibraryLive do
       {"T", "tag"},
       {"D", "com defeito"},
       {"X", "seleciona"},
+      {"S", "pôr no set"},
       {"Espaço", "prévia"}
     ]
   end
@@ -3186,7 +3193,7 @@ defmodule BeatgridWeb.LibraryLive do
 
         <form
           id="batch-set"
-          phx-submit={JS.push("set_selected") |> JS.focus(to: "#library-search-input")}
+          phx-submit={JS.push("set_selected") |> JS.focus(to: "#library-rows")}
           class="flex min-w-0 items-center gap-1.5"
         >
           <select
