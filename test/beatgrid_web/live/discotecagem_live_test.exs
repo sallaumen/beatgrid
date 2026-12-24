@@ -2506,6 +2506,16 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       assert html =~ "tocada"
     end
 
+    test "a reconnect keeps the tocada marks the browser reports", %{conn: conn} do
+      {set, [a, _b]} = set_with_tracks([{"Track A", 120.0}, {"Track B", 122.0}])
+      view = open_console(conn, set)
+
+      html =
+        render_hook(view, "console_resync", %{"set_id" => set.id, "played" => [a.id, nil, %{}]})
+
+      assert html =~ "tocada"
+    end
+
     test "the library shows the queue position of members and marks played tracks", %{conn: conn} do
       {set, [member, _]} = set_with_tracks([{"Membro do set", 120.0}, {"Outro membro", 122.0}])
 
