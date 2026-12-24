@@ -38,6 +38,8 @@ config :phoenix,
 # Drive jobs explicitly with perform_job/2. Queue control is local to the test
 # node; its monitored playback owners can exit after the SQL sandbox closes.
 config :beatgrid, Oban, testing: :manual, notifier: Oban.Notifiers.Isolated
+config :beatgrid, Beatgrid.Playback.QuietMode, grace_ms: 0
+config :beatgrid, :quiet_on_boot, false
 
 # Integration ports → Mox mocks (see test/support/mocks.ex).
 config :beatgrid, Beatgrid.Audio, adapter: Beatgrid.Audio.Mock

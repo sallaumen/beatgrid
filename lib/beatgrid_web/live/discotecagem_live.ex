@@ -677,7 +677,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
         {:noreply, restore_playing_session(socket, deck, id, params)}
 
       %{"paused_deck" => deck} when deck in ["a", "b"] and is_map(decks) ->
-        {:noreply, restore_paused_session(socket, deck, decks, params["manual_hint"])}
+        {:noreply, restore_paused_session(socket, deck, decks, params)}
+
+      # The set ran dry while there was no server, with Auto on: it goes on from there.
+      %{"ended" => %{"deck" => deck, "track_id" => id}} when deck in ["a", "b"] ->
+        {:noreply, socket |> restore_loaded_decks(decks) |> go_on_after(deck, id)}
 
       _ ->
         {:noreply, restore_loaded_decks(socket, decks)}
@@ -769,14 +773,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # The plan is the same, or this one failed and the browser keeps the last.
   def handle_async(:reserve, _result, socket), do: {:noreply, socket}
 
-  # Saiu da página com a mesa no ar: o áudio morre junto (elementos locais),
-  # então anuncia "nada tocando" para as outras telas. Se a mesa estava parada,
-  # o player global pode estar tocando — não tocamos no ponteiro dele.
+  # Saiu da página com a mesa no ar: anuncia "nada tocando" para as outras telas. Se a
+  # mesa estava parada, o player global pode estar tocando e o ponteiro é dele. O modo
+  # quieto não é solto aqui: se só a conexão caiu, a música segue no navegador.
   @impl true
-  def terminate(_reason, %{assigns: %{playing?: true}}) do
-    Playback.release_now_playing()
-    Playback.deactivate_quiet_mode()
-  end
+  def terminate(_reason, %{assigns: %{playing?: true}}), do: Playback.release_now_playing()
 
   def terminate(_reason, _socket), do: :ok
 
@@ -801,14 +802,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     socket = put_flash(socket, :error, "Erro ao tocar a faixa.")
 
     if next = next_after_failed(socket, id) do
-      # The client queues the load if the other deck is still releasing a ramp.
-      push_event(socket, "dj_load", %{
-        deck: other_deck(deck),
-        track: track_payload(next.track),
-        autoplay: true,
-        set_id: socket.assigns.set.id,
-        at_ms: transition_to_ms(next.transition, next.track)
-      })
+      start_on_free_deck(socket, deck, next)
     else
       go_silent(socket, id)
     end
@@ -843,15 +837,41 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp next_after_failed(socket, id),
     do: Place.instead_of(socket.assigns.place, id, queue_entries(socket), active_track(socket))
 
-  defp restore_paused_session(socket, deck, decks, manual) do
+  defp go_on_after(socket, deck, id) do
+    entries = socket.assigns.entries
+
+    with %{} = ended <- get_track(id),
+         place = Place.start(socket.assigns.place, id, {:back_from, nil}, entries, ended),
+         %{} = next <- Place.next(place, entries, ended) do
+      socket |> assign(place: place) |> start_on_free_deck(deck, next)
+    else
+      _ -> socket
+    end
+  end
+
+  # The client queues the load if the other deck is still releasing a ramp.
+  defp start_on_free_deck(socket, deck, next) do
+    push_event(socket, "dj_load", %{
+      deck: other_deck(deck),
+      track: track_payload(next.track),
+      autoplay: true,
+      set_id: socket.assigns.set.id,
+      at_ms: transition_to_ms(next.transition, next.track)
+    })
+  end
+
+  defp restore_paused_session(socket, deck, decks, params) do
     socket = restore_loaded_decks(socket, decks)
     track = if deck == "a", do: socket.assigns.deck_a, else: socket.assigns.deck_b
 
     if track do
-      place = %{socket.assigns.place | on_air: playback_id(track)}
-      next = Place.next(%{place | predecessors: nil}, socket.assigns.entries, track)
+      id = playback_id(track)
+      {socket, armed} = recall_armed(socket, id, params["armed"])
+      %{place: place, entries: entries} = socket.assigns
+      place = Place.start(place, id, {:back_from, armed}, entries, track)
+      next = Place.next(place, entries, track)
       socket = assign(socket, active_deck: deck, place: place, playing?: false)
-      rearm(socket, next, manual, true)
+      rearm(socket, next, params["manual_hint"], true)
     else
       socket
     end
@@ -1292,8 +1312,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp restore_loaded_decks(socket, %{"a" => a, "b" => b}) do
     a = get_track(a)
     b = get_track(b)
-    socket = socket |> assign_deck("a", a) |> assign_deck("b", b) |> push_markers(a)
-    if a == b, do: socket, else: push_markers(socket, b)
+    socket = socket |> assign_deck("a", a) |> assign_deck("b", b) |> refresh_record(a)
+    if a == b, do: socket, else: refresh_record(socket, b)
   end
 
   defp restore_loaded_decks(socket, _decks), do: socket
@@ -1336,6 +1356,23 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
     keys = for %{id: ^id} = track <- tracks, do: playback_id(track)
     Enum.uniq([id | keys])
+  end
+
+  # What may have been written about a loaded record while its booth had no server.
+  defp refresh_record(socket, nil), do: socket
+
+  defp refresh_record(socket, track) do
+    socket
+    |> push_markers(track)
+    |> push_event(
+      "dj_lyrics",
+      Map.put(transcript_payload(track.id), :track_id, playback_id(track))
+    )
+    |> push_event("dj_grid", %{
+      recording_id: track.id,
+      bpm: Library.effective(track).bpm,
+      beats: track.beat_times_ms
+    })
   end
 
   defp push_markers(socket, nil), do: socket
