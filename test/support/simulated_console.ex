@@ -7,6 +7,7 @@ defmodule Beatgrid.SimulatedConsole do
   """
   import Phoenix.LiveViewTest, only: [render: 1, render_hook: 3]
 
+  alias Beatgrid.GroupSessions.Session
   alias Beatgrid.Library.Track
 
   @type t :: %__MODULE__{}
@@ -30,6 +31,9 @@ defmodule Beatgrid.SimulatedConsole do
 
   def on_air(console), do: console.active && console.decks[console.active]
   def idle(console), do: other(console.active || "b")
+
+  @doc "A broken file stays broken in every place of the queue that names it."
+  def opens?(console, record), do: Session.recording_id(record) not in console.broken
 
   @doc "Reports `event`, then obeys everything the server answered."
   def report(console, event, params) do
@@ -89,7 +93,7 @@ defmodule Beatgrid.SimulatedConsole do
   def play(console) do
     deck = Enum.find([console.active, "a", "b"], &(&1 && console.decks[&1]))
 
-    if deck && console.decks[deck] not in console.broken,
+    if deck && opens?(console, console.decks[deck]),
       do: start(console, deck, console.decks[deck]),
       else: console
   end
@@ -98,7 +102,7 @@ defmodule Beatgrid.SimulatedConsole do
   def break(console, deck) do
     record = console.decks[deck]
     was_playing? = console.playing? and deck == console.active
-    console = %{console | broken: MapSet.put(console.broken, record)}
+    console = %{console | broken: MapSet.put(console.broken, Session.recording_id(record))}
     console = if was_playing?, do: %{console | playing?: false}, else: console
 
     report(console, "deck_error", %{
@@ -178,7 +182,7 @@ defmodule Beatgrid.SimulatedConsole do
   # The engine announces the start before it knows whether the file opens.
   defp obey(console, "dj_load", %{autoplay: true, deck: deck, track: %{id: record}}) do
     console = start(console, deck, record)
-    if record in console.broken, do: break(console, deck), else: console
+    if opens?(console, record), do: console, else: break(console, deck)
   end
 
   defp obey(%{playing?: true, active: deck} = console, event, %{deck: deck})
@@ -220,7 +224,9 @@ defmodule Beatgrid.SimulatedConsole do
       |> report("hint_armed", %{"deck" => deck, "track_id" => record})
 
     # A file that does not open says so as soon as it is prepared.
-    if record in console.broken and console.hint == hint, do: break(console, deck), else: console
+    if console.hint == hint and not opens?(console, record),
+      do: break(console, deck),
+      else: console
   end
 
   @doc "What the server believes, in this module's words."

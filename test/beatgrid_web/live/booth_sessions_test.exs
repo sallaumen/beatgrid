@@ -17,8 +17,9 @@ defmodule BeatgridWeb.BoothSessionsTest do
   import Beatgrid.Factory
   import Phoenix.LiveViewTest, except: [render: 1]
 
-  alias Beatgrid.Library.Tracks
-  alias Beatgrid.{Playback, Sets, SimulatedConsole}
+  alias Beatgrid.Library.{Track, Tracks}
+  alias Beatgrid.{BoothQueue, GroupSessions, Playback, SetGroups, Sets, SimulatedConsole}
+  alias Beatgrid.GroupSessions.Session
 
   @actions 45
 
@@ -41,11 +42,13 @@ defmodule BeatgridWeb.BoothSessionsTest do
   defp play_session(conn, seed) do
     tracks = for n <- 1..7, do: insert(:track, tag_title: "T#{n}", duration_ms: 200_000)
     sets = for name <- ["S1", "S2"], do: set(name, tracks)
-    view = open(conn, hd(sets).id)
-    console = SimulatedConsole.settle(%SimulatedConsole{view: view, set: hd(sets).id})
+    queues = Enum.map([group_queue(sets) | sets], & &1.id)
+    first = pick(queues)
+    view = open(conn, first)
+    console = SimulatedConsole.settle(%SimulatedConsole{view: view, set: first})
 
     names = Map.new(tracks, &{&1.id, &1.tag_title})
-    session = %{conn: conn, tracks: Enum.map(tracks, & &1.id), sets: Enum.map(sets, & &1.id)}
+    session = %{conn: conn, tracks: Enum.map(tracks, & &1.id), queues: queues}
 
     Enum.reduce(1..@actions, {console, []}, fn _step, {console, log} ->
       {name, act} = session |> actions(console) |> pick()
@@ -67,6 +70,14 @@ defmodule BeatgridWeb.BoothSessionsTest do
 
     for track <- chosen, do: {:ok, _} = Sets.append(set, track)
     set
+  end
+
+  # A night of three blocks: the first set comes back at the end, so its records have two places.
+  defp group_queue([first, second]) do
+    {:ok, group} = SetGroups.create("Noite", :planner)
+    for set <- [first, second, first], do: SetGroups.link(group.id, set.id, 30, :planner)
+    {:ok, session} = GroupSessions.start(group.id, :booth)
+    session
   end
 
   defp open(conn, set) do
@@ -93,7 +104,7 @@ defmodule BeatgridWeb.BoothSessionsTest do
       {"the editor removes the record on air", &editor_remove(&1, SimulatedConsole.on_air(&1))},
       {"mark the exit of #{any}", &mark_exit(&1, any)},
       {"repeat the set", &SimulatedConsole.report(&1, "toggle_loop", %{})},
-      {"choose a set", &choose(&1, pick(session.sets))},
+      {"choose a set", &choose(&1, pick(session.queues))},
       {"load #{any} on #{idle}",
        &SimulatedConsole.report(&1, "load_deck", %{"deck" => idle, "track_id" => any})},
       {"reconnect", &reconnect(&1, session.conn)}
@@ -144,8 +155,9 @@ defmodule BeatgridWeb.BoothSessionsTest do
 
   defp editor_remove(console, nil), do: console
 
+  # Another tab edits the set. Only the booth edits a night's queue.
   defp editor_remove(console, id) do
-    Sets.remove(Sets.get(console.set), Tracks.get(id))
+    if set = Sets.get(console.set), do: Sets.remove(set, Tracks.get(Session.recording_id(id)))
     console
   end
 
@@ -169,7 +181,8 @@ defmodule BeatgridWeb.BoothSessionsTest do
     server = SimulatedConsole.server(console.view)
     on_air = SimulatedConsole.on_air(console)
     armed = console.hint && Map.take(console.hint, [:track, :planned, :source])
-    saved = Enum.map(Sets.entries(Sets.get(console.set)), & &1.track.id)
+    saved = console.set |> BoothQueue.get() |> BoothQueue.entries()
+    saved = Enum.map(saved, &Track.playback_id(&1.track))
     follower = console.playing? && follower(console, server, on_air)
 
     [
@@ -182,7 +195,7 @@ defmodule BeatgridWeb.BoothSessionsTest do
           do: [
             {"on air", on_air, server.on_air},
             {"deck on air", console.active, server.active},
-            {"now playing", on_air, Playback.now_playing().track_id}
+            {"now playing", Session.recording_id(on_air), Playback.now_playing().track_id}
           ],
           else: []
         )
@@ -208,7 +221,7 @@ defmodule BeatgridWeb.BoothSessionsTest do
 
       {before, [_on_air | rest]} ->
         candidates = if server.loop?, do: rest ++ before, else: rest
-        Enum.find(candidates, &(&1 not in console.broken))
+        Enum.find(candidates, &SimulatedConsole.opens?(console, &1))
     end
   end
 
