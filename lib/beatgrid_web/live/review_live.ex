@@ -656,17 +656,17 @@ defmodule BeatgridWeb.ReviewLive do
                   rationale={s.rationale}
                   apply_error={if s.status == :pending, do: s.error}
                 >
-                  <:extra>
+                  <:action :if={s.status == :pending}>
                     <button
-                      :if={s.status == :pending}
                       phx-click="reevaluate_one"
                       phx-value-id={s.id}
                       aria-label={"Reavaliar com IA: #{card_title(s.track)}"}
-                      class="rounded-md bg-input px-2.5 py-1 text-[11px] text-ink-muted hover:text-ink"
+                      title="Reavaliar com IA"
+                      class="booth-feedback booth-press rounded-md px-3 py-2 text-body text-ink-secondary hover:bg-input hover:text-ink"
                     >
-                      Reavaliar com IA
+                      Reavaliar
                     </button>
-                  </:extra>
+                  </:action>
                 </.suggestion_card>
                 <.suggestion_card
                   :if={@tab == :auditoria}
