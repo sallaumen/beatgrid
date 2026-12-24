@@ -70,6 +70,51 @@ test("without a server, a record that ends or fails with nothing armed is follow
   assert.equal(off.auto(), true, "the A key still works")
 })
 
+test("without a server, PLAY on the armed deck and a cancelled passage arm what follows the record on air", () => {
+  const played = offline({next: follows})
+  played.hook.hint = {deck: "b", source_track_id: "one", track: {id: "two"}}
+  played.hook.onAir("two")
+  assert.deepEqual(played.armed, ["three"])
+  const cancelled = offline({next: follows})
+  cancelled.hook.pendingHint = {source_track_id: "two", track: {id: "three"}}
+  cancelled.hook.onAir("one")
+  assert.deepEqual(cancelled.armed, ["two"])
+  const resumed = offline({next: follows})
+  const hint = resumed.hook.hint = {deck: "b", source_track_id: "one", track: {id: "two"}}
+  resumed.hook.onAir("one")
+  assert.equal(resumed.hook.hint, hint, "the same record resumed keeps its armed deck")
+  assert.deepEqual(resumed.armed, [])
+})
+
+test("without a server, a record that fails on air is replaced even with Auto off", () => {
+  const off = offline({next: follows, auto: false})
+  off.hook.playReserve("one", true)
+  assert.deepEqual(off.loads.map(({track, autoplay}) => [track.id, autoplay]), [["two", true]])
+})
+
+test("a set that ran dry without a server asks for its next record when the server returns", () => {
+  const {hook} = offline({next: {}})
+  hook.playReserve("one")
+  assert.deepEqual(hook.ranDry, {deck: "a", track_id: "one"})
+  hook.onAir("guest")
+  assert.equal(hook.ranDry, null, "the DJ put something on")
+  const paused = offline({next: {}, auto: false})
+  paused.hook.playReserve("one")
+  assert.equal(paused.hook.ranDry, undefined, "without Auto the floor waits for the DJ")
+})
+
+test("Parar without a server stops the decks and arms nothing", () => {
+  const {hook, armed} = offline({next: follows})
+  let stopped = 0
+  Object.assign(hook.engine, {stopAll: () => stopped++})
+  Object.assign(hook, {programScore: {clear() {}}, roomScore: {clear() {}}, hint: {track: {id: "two"}}})
+  hook.stopBooth()
+  hook.armReserve()
+  assert.equal(stopped, 1)
+  assert.equal(hook.hint, null)
+  assert.deepEqual(armed, [])
+})
+
 test("the Próxima card names what the reserve armed, not what the server last wrote", t => {
   const field = next => ({dataset: {next}, textContent: "antiga"})
   const fields = [field("deck"), field("title"), field("title"), field("artist")]

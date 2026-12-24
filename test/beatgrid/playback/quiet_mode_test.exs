@@ -92,6 +92,62 @@ defmodule Beatgrid.Playback.QuietModeTest do
     refute QuietMode.active?(__MODULE__.Server)
   end
 
+  describe "a silence that may not be the end of the music" do
+    setup do
+      server = __MODULE__.Graceful
+
+      start_supervised!(
+        {QuietMode, name: server, controller: Controller, scope: :all, grace_ms: 150},
+        id: :graceful
+      )
+
+      %{server: server}
+    end
+
+    defp lost_player(server) do
+      player = Task.async(fn -> QuietMode.activate(server) end)
+      assert Task.await(player) == :ok
+      assert_receive {:pause, :all}
+    end
+
+    test "keeps maintenance paused until the booth is back", %{server: server} do
+      lost_player(server)
+      refute_receive {:resume, :all}, 50
+      assert QuietMode.active?(server)
+
+      assert :ok = QuietMode.activate(server)
+      refute_receive {:resume, :all}, 250
+      assert QuietMode.active?(server)
+
+      assert :ok = QuietMode.deactivate(server)
+      assert_receive {:resume, :all}, 1_000
+      refute QuietMode.active?(server)
+    end
+
+    test "a pause between two records lets no maintenance out", %{server: server} do
+      assert :ok = QuietMode.activate(server)
+      assert_receive {:pause, :all}
+      assert :ok = QuietMode.deactivate(server)
+      assert QuietMode.active?(server)
+      assert :ok = QuietMode.activate(server)
+      refute_receive {:resume, :all}, 250
+      assert QuietMode.active?(server)
+    end
+
+    test "resumes maintenance when nobody comes back", %{server: server} do
+      lost_player(server)
+      assert_receive {:resume, :all}, 1_000
+      refute QuietMode.active?(server)
+    end
+
+    test "an app that just started waits for the booth too", %{server: server} do
+      assert :ok = QuietMode.hold(server)
+      assert_receive {:pause, :all}
+      assert :ok = QuietMode.activate(server)
+      refute_receive {:resume, :all}, 250
+    end
+  end
+
   test "a re-activation follows the newest activator" do
     first = spawn(fn -> forever(fn -> QuietMode.activate(__MODULE__.Server) end) end)
     assert_receive {:pause, :all}

@@ -5,6 +5,8 @@ defmodule Beatgrid.Application do
 
   use Application
 
+  alias Beatgrid.Playback.QuietMode
+
   @impl true
   def start(type, args) do
     # A sleeping Postgres used to surface as a wall of Oban supervisor crashes.
@@ -43,7 +45,7 @@ defmodule Beatgrid.Application do
       {DNSCluster, query: Application.get_env(:beatgrid, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Beatgrid.PubSub},
       Beatgrid.Playback.NowPlaying,
-      Beatgrid.Playback.QuietMode,
+      QuietMode,
       {Task.Supervisor, name: Beatgrid.TaskSupervisor},
       {Oban, Application.fetch_env!(:beatgrid, Oban)},
       # Start to serve requests, typically the last entry
@@ -63,6 +65,16 @@ defmodule Beatgrid.Application do
     children =
       if Application.get_env(:beatgrid, :backup_catch_up_on_boot, true) do
         children ++ [{Task, &Beatgrid.Backup.catch_up/0}]
+      else
+        children
+      end
+
+    # The app may be coming back in the middle of a set, with the record still playing in the
+    # browser: maintenance waits for the booth to report. (Off in test.)
+    children =
+      if Application.get_env(:beatgrid, :quiet_on_boot, true) do
+        children ++
+          [Supervisor.child_spec({Task, &QuietMode.hold/0}, id: :quiet_on_boot)]
       else
         children
       end
