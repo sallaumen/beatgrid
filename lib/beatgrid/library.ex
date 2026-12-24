@@ -7,6 +7,7 @@ defmodule Beatgrid.Library do
   primitives (relocate, quarantine) that back the organization workflow.
   """
   alias Beatgrid.{Gold, Operations, Repo, Tagging}
+  alias Beatgrid.Imports.PlaylistMatches
 
   alias Beatgrid.Library.{
     FileInfo,
@@ -61,7 +62,8 @@ defmodule Beatgrid.Library do
   @doc """
   Commits a reviewed import: for each `{source_path, overrides}` item, copies the
   file into `_Inbox` (skipping content-hash duplicates) and creates a track with
-  the reviewed artist/title overlaid onto the file's own tags. Broadcasts
+  the reviewed artist/title overlaid onto the file's own tags. The original of a
+  song whose file is gone or broken goes back to that song instead. Broadcasts
   `{:import_progress, …}` per item so the LiveView shows live progress.
 
   `items` is a list of string-keyed maps (Oban-arg shaped):
@@ -128,10 +130,36 @@ defmodule Beatgrid.Library do
       cond do
         is_nil(info.content_sha256) -> {:error, :unreadable}
         item["sha256"] && item["sha256"] != info.content_sha256 -> {:error, :source_changed}
-        Tracks.present_hash?(info.content_sha256) -> {:ok, :skipped}
-        true -> publish_copy(stage, info, item)
+        true -> place_copy(stage, info, item)
       end
     end)
+  end
+
+  defp place_copy(stage, info, item) do
+    songs = Tracks.present_by_hash(info.content_sha256)
+
+    cond do
+      songs == [] -> publish_copy(stage, info, item)
+      Enum.any?(songs, &holds?(&1, info.content_sha256)) -> {:ok, :skipped}
+      shared_file?(hd(songs)) -> {:error, :shared_file}
+      true -> bring_back(hd(songs), stage, info)
+    end
+  end
+
+  # A broken file that is these very bytes gains nothing from another copy of them.
+  defp holds?(song, sha),
+    do: PlaylistMatches.audio_present?(song) or FileInfo.sha256(abs_path(song.rel_path)) == sha
+
+  # Same recording, so names, marks and tempo stay. The volume and the verdict were the lost file's.
+  defp bring_back(song, stage, info) do
+    facts = %{file_size_bytes: info.file_size_bytes, last_scanned_at: DateTime.utc_now(:second)}
+
+    with {:ok, track} <- Tracks.update(song, Map.merge(Track.unmeasured(), facts)),
+         :ok <- Preparation.start(track),
+         :ok <- File.mkdir_p(Path.dirname(abs_path(track.rel_path))),
+         :ok <- replace_file(stage, track.rel_path) do
+      {:ok, :imported}
+    end
   end
 
   defp publish_copy(stage, info, item) do
@@ -184,7 +212,7 @@ defmodule Beatgrid.Library do
   Returns one row per candidate audio file with the proposed `artist`/`title`
   (heuristic from tags or the filename, optionally refined by the AI when
   `opts[:ai]` — the default), plus `duplicate: true` for files whose content
-  hash already exists in the library. The user reviews/edits these before the
+  hash already plays in the library. The user reviews/edits these before the
   real, copying import runs (`import_files/3`).
 
   Writes nothing — no `File.cp`/`File.write`, no `Repo`/`Tracks` mutation.
@@ -203,24 +231,25 @@ defmodule Beatgrid.Library do
   # Build a preview row per file (read-only), then optionally refine the
   # artist-less ones with one batched AI call (mirrors YouTube.refine_titles).
   # Finally flag fuzzy near-dups (same artist+title as a present track) — computed
-  # after refinement so AI-filled names count too, and distinct from `duplicate`
-  # (the exact content-hash match).
+  # after refinement so AI-filled names count too, and distinct from an exact
+  # content-hash match, which is either a `duplicate` or a song getting its file back.
   defp build_rows(paths, opts) do
-    seen = library_hashes()
+    songs = songs_by_hash()
     present_sigs = Tracks.present_signatures()
 
     paths
-    |> Enum.map(&base_row(&1, seen))
+    |> Enum.map(&base_row(&1, songs))
     |> refine_rows(Keyword.get(opts, :ai, true))
-    |> Enum.map(&flag_near_dup(&1, present_sigs))
+    |> Enum.map(&flag_near_dup(&1, present_sigs, songs))
   end
 
-  defp flag_near_dup(row, present_sigs) do
+  defp flag_near_dup(row, present_sigs, songs) do
     sig = Tracks.signature(Normalize.normalize(row.artist), Normalize.normalize(row.title))
-    Map.put(row, :near_dup, not is_nil(sig) and sig in present_sigs and not row.duplicate)
+    near? = not is_nil(sig) and sig in present_sigs and not is_map_key(songs, row.sha256)
+    Map.put(row, :near_dup, near?)
   end
 
-  defp base_row(path, seen) do
+  defp base_row(path, songs) do
     info = FileInfo.read(path)
     sha = info[:content_sha256]
     %{artist: artist, title: title} = proposed_names(info)
@@ -233,7 +262,7 @@ defmodule Beatgrid.Library do
       duration_ms: info[:duration_ms],
       format: info[:format],
       sha256: sha,
-      duplicate: is_binary(sha) and MapSet.member?(seen, sha)
+      duplicate: songs |> Map.get(sha, []) |> Enum.any?(&holds?(&1, sha))
     }
   end
 
@@ -770,10 +799,9 @@ defmodule Beatgrid.Library do
     end
   end
 
-  defp library_hashes do
+  defp songs_by_hash do
     Tracks.list_by(status: :present)
-    |> Enum.map(& &1.content_sha256)
-    |> Enum.reject(&is_nil/1)
-    |> MapSet.new()
+    |> Enum.filter(& &1.content_sha256)
+    |> Enum.group_by(& &1.content_sha256)
   end
 end

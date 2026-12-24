@@ -103,6 +103,8 @@ defmodule Beatgrid.Library.ImportPreviewTest do
       filename: "Ben.mp3"
     )
 
+    File.write!(Path.join(root, "_Inbox/Ben.mp3"), "ben-bytes")
+
     assert {:ok, [row]} = Library.preview_import(src, ai: false)
     assert row.duplicate
   end

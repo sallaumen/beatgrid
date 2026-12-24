@@ -21,7 +21,7 @@ defmodule Beatgrid.Library.Tracks do
   defdelegate get_with_song(id), to: TrackQuery
   defdelegate playlist_candidates(titles), to: TrackQuery
   defdelegate present_title_matches(titles), to: TrackQuery
-  defdelegate present_hash?(sha), to: TrackQuery
+  defdelegate present_by_hash(sha), to: TrackQuery
   defdelegate present_track_ids_by_hashes(hashes), to: TrackQuery
   defdelegate present_youtube_files(video_ids), to: TrackQuery
   defdelegate present_youtube_track_ids(video_ids), to: TrackQuery

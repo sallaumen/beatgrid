@@ -211,9 +211,15 @@ defmodule Beatgrid.Library.TrackQuery do
     |> Repo.all()
   end
 
-  @spec present_hash?(String.t()) :: boolean()
-  def present_hash?(sha),
-    do: Repo.exists?(from t in Track, where: t.status == :present and t.content_sha256 == ^sha)
+  @doc "Present tracks imported from these exact bytes, whether or not their file still plays."
+  @spec present_by_hash(String.t()) :: [Track.t()]
+  def present_by_hash(sha) do
+    Repo.all(
+      from t in Track,
+        where: t.status == :present and t.content_sha256 == ^sha,
+        order_by: t.rel_path
+    )
+  end
 
   @doc "Present track IDs grouped by exact content hash, including ambiguous copies."
   @spec present_track_ids_by_hashes([String.t()]) :: %{String.t() => [Ecto.UUID.t()]}

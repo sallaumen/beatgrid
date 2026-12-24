@@ -213,6 +213,8 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
     hash = :crypto.hash(:sha256, "same-bytes") |> Base.encode16(case: :lower)
 
     exact = insert(:track, content_sha256: hash, tag_title: "Renomeada")
+    File.mkdir_p!(Path.join(root, "_Inbox"))
+    File.write!(Path.join(root, exact.rel_path), "same-bytes")
     other = insert(:track, content_sha256: "other-hash", tag_artist: "Djavan", tag_title: "Sina")
 
     stub(Beatgrid.Audio.Mock, :read_metadata, fn _path ->
@@ -261,6 +263,8 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
     assert [job] = all_enqueued(worker: ImportWorker)
 
     existing = insert(:track, content_sha256: hash, tag_title: "Outra versão renomeada")
+    File.mkdir_p!(Path.join(root, "_Inbox"))
+    File.write!(Path.join(root, existing.rel_path), "other-recording")
     wrong = insert(:track, content_sha256: "different", tag_artist: "Djavan", tag_title: "Sina")
 
     assert %{imported: 1, skipped: 1} =
