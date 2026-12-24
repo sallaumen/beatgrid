@@ -300,7 +300,7 @@ defmodule BeatgridWeb.UI do
         data-marker-ms={@review && m["ms"]}
         data-marker-type={@review && Marker.type(m)}
         class={[
-          "group flex items-center gap-2 rounded-md border bg-white/3 px-2 py-1",
+          "group flex items-center gap-1.5 rounded-md border bg-white/3 px-2 py-1",
           if(@reviewing == key, do: "border-primary/60", else: "border-white/8"),
           (phrase || @review) && "flex-wrap"
         ]}
@@ -373,7 +373,12 @@ defmodule BeatgridWeb.UI do
             {if @review, do: marker_type_name(t), else: marker_type_abbrev(t)}
           </button>
         </div>
-        <form id={"#{@id_prefix}-rename-#{row_id}"} phx-submit="rename_marker" class="min-w-0 flex-1">
+        <%!-- The name is what the DJ reads: it keeps a floor and the actions wrap first. --%>
+        <form
+          id={"#{@id_prefix}-rename-#{row_id}"}
+          phx-submit="rename_marker"
+          class={["flex-1", if(@review, do: "min-w-28", else: "min-w-0")]}
+        >
           <input type="hidden" name="track_id" value={@track_id} />
           <input type="hidden" name="ms" value={m["ms"]} />
           <input type="hidden" name="marker_key" value={key} />
@@ -410,12 +415,13 @@ defmodule BeatgridWeb.UI do
             )
           }
           aria-label={"Ouvir 4 s antes de #{Format.timecode(m["ms"])}"}
-          class="min-h-7 shrink-0 rounded-sm px-1.5 text-body-sm text-ink-secondary hover:bg-white/5 hover:text-ink"
+          title="Ouvir 4 s antes"
+          class="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-sm px-1.5 font-mono text-body-sm text-ink-secondary hover:bg-white/5 hover:text-ink"
         >
-          Ouvir 4 s antes
+          <span class="hero-play-solid size-3" aria-hidden="true" /> −4 s
         </button>
         <button
-          :if={@review && Marker.auto?(m) && !recurrence?(m)}
+          :if={@review && confirmable?(m)}
           type="button"
           phx-click="confirm_marker"
           phx-value-track_id={@track_id}
@@ -445,7 +451,7 @@ defmodule BeatgridWeb.UI do
           É o refrão
         </button>
         <span
-          :if={Marker.auto?(m)}
+          :if={Marker.auto?(m) && !(@review && confirmable?(m))}
           class="text-ink-faint shrink-0 rounded bg-white/5 px-1 text-[9px] uppercase"
           title="Marcador automático (análise de áudio)"
         >
@@ -556,6 +562,8 @@ defmodule BeatgridWeb.UI do
   end
 
   # A detected recurrence feeds the set's entry choice only while it stays automatic.
+  defp confirmable?(m), do: Marker.auto?(m) && !recurrence?(m)
+
   defp recurrence?(m),
     do: Marker.auto?(m) and m["role"] in ["repeated_vocal", "repeated_section"]
 
