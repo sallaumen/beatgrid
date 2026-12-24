@@ -2535,6 +2535,56 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert render(view) =~ "Discotecagem"
   end
 
+  describe "the reserve a booth without a server plays from" do
+    defp reserved(view) do
+      assert_push_event(view, "dj_reserve", %{hints: [_ | _] = hints}, 2_000)
+      for hint <- hints, do: {hint.source_track_id, hint.track.id, hint.planned_track_id}
+    end
+
+    test "plans the passages after the record on air, and again when the queue changes",
+         %{conn: conn} do
+      {set, [a, b, c]} = set_with_tracks([{"Um", 120.0}, {"Dois", 121.0}, {"Três", 122.0}])
+      view = open_console(conn, set)
+      render_hook(view, "set_loop", %{"on" => false})
+      render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
+      assert reserved(view) == [{a.id, b.id, b.id}, {b.id, c.id, c.id}]
+
+      :ok = Sets.remove(set, c)
+      assert reserved(view) == [{a.id, b.id, b.id}]
+    end
+
+    test "gives the planned record its turn after one the DJ loaded in its place",
+         %{conn: conn} do
+      {set, [a, b, c]} = set_with_tracks([{"Um", 120.0}, {"Dois", 121.0}, {"Três", 122.0}])
+      guest = insert(:track, tag_title: "Pedido", bpm_manual: 120.0, duration_ms: 200_000)
+      view = open_console(conn, set)
+      render_hook(view, "set_loop", %{"on" => false})
+      render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
+      assert [_, _] = reserved(view)
+      render_hook(view, "hint_armed", %{"deck" => "b", "track_id" => b.id})
+
+      render_hook(view, "deck_loaded", %{
+        "deck" => "b",
+        "track_id" => guest.id,
+        "replaced_hint_id" => b.id
+      })
+
+      assert [{_, guest_id, planned} | rest] = reserved(view)
+      assert {guest_id, planned} == {guest.id, b.id}
+      assert rest == [{guest.id, b.id, b.id}, {b.id, c.id, c.id}]
+    end
+
+    test "empties when nothing plays next", %{conn: conn} do
+      {set, [a, b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 121.0}])
+      view = open_console(conn, set)
+      render_hook(view, "set_loop", %{"on" => false})
+      render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
+      assert [_] = reserved(view)
+      render_hook(view, "deck_started", %{"deck" => "b", "track_id" => b.id})
+      assert_push_event(view, "dj_reserve", %{hints: []}, 2_000)
+    end
+  end
+
   describe "played + set-membership tracking" do
     test "the fila marks a track as tocada once it goes on air", %{conn: conn} do
       {set, [a, _b]} = set_with_tracks([{"Track A", 120.0}, {"Track B", 122.0}])

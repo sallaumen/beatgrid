@@ -89,6 +89,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
        # Faixas que já foram ao ar nesta sessão do set (deck_started/transição).
        # Efêmero e por-set: zera ao trocar de set. Marca a Fila e a Biblioteca.
        played: MapSet.new(),
+       reserve: [],
        preflight: nil,
        rail_tab: nil,
        crate: BoothLibrary.search(%BoothLibrary{}, %{}),
@@ -480,7 +481,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
           %{delivery_id: ^previous} ->
             place = Place.substitute(socket.assigns.place, track, deck)
-            {:noreply, assign(socket, place: read_pair_evidence(place))}
+            {:noreply, socket |> assign(place: read_pair_evidence(place)) |> plan_reserve()}
 
           _ ->
             {:noreply, socket}
@@ -769,6 +770,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
       do: {:noreply, browse_groups(socket)}
 
   def handle_info(_msg, socket), do: {:noreply, socket}
+
+  @impl true
+  def handle_async(:reserve, {:ok, {plan, hints}}, socket),
+    do: {:noreply, socket |> assign(reserve: plan) |> push_event("dj_reserve", %{hints: hints})}
+
+  # The plan is the same, or this one failed and the browser keeps the last.
+  def handle_async(:reserve, _result, socket), do: {:noreply, socket}
 
   # Saiu da página com a mesa no ar: o áudio morre junto (elementos locais),
   # então anuncia "nada tocando" para as outras telas. Se a mesa estava parada,
@@ -1435,11 +1443,15 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # Clears the browser whatever this process knows: after a drop only it holds a record.
   defp disarm(socket), do: socket |> update(:place, &Place.spent/1) |> tell(:clear)
 
-  defp tell(socket, :keep), do: socket
-  defp tell(socket, :clear), do: push_event(socket, "dj_hint_clear", %{})
+  # Even a kept record can change what follows it: the queue may have moved behind it.
+  defp tell(%{assigns: %{place: %{armed: nil}}} = socket, :keep), do: socket
+  defp tell(socket, :keep), do: plan_reserve(socket)
+
+  defp tell(socket, :clear),
+    do: socket |> push_event("dj_hint_clear", %{}) |> plan_reserve()
 
   defp tell(%{assigns: %{place: %{armed: armed}}} = socket, :arm),
-    do: push_event(socket, "dj_hint", hint_payload(armed))
+    do: socket |> push_event("dj_hint", hint_payload(armed)) |> plan_reserve()
 
   defp hint_payload(hint) do
     %{
@@ -1451,6 +1463,59 @@ defmodule BeatgridWeb.DiscotecagemLive do
       source_track_id: hint.source_track_id,
       set_id: hint.set_id
     }
+  end
+
+  # The passages the booth can play on its own if this process, the server or the
+  # database goes away: about twenty minutes of forró. See assets/js/dj/reserve.js.
+  @reserve 6
+
+  # The next record is urgent and this plan is not: it must not keep the DJ's next command waiting.
+  defp plan_reserve(socket) do
+    assigns =
+      Map.take(socket.assigns, [
+        :place,
+        :entries,
+        :active_deck,
+        :deck_a,
+        :deck_b,
+        :reserve
+      ])
+
+    start_async(socket, :reserve, fn ->
+      hints = reserve(assigns)
+
+      plan =
+        Enum.map(hints, &{&1.source_track_id, &1.delivery_id, &1.transition, &1.track.updated_at})
+
+      if plan != assigns.reserve, do: {plan, Enum.map(hints, &hint_payload/1)}
+    end)
+  end
+
+  defp reserve(%{place: %{armed: nil}}), do: []
+
+  defp reserve(
+         %{place: %{armed: %{delivery_id: key} = armed} = place, entries: entries} = assigns
+       ) do
+    # A record from outside the queue in the armed deck takes no turn: the planned one follows it.
+    arrived =
+      if key in place.order,
+        do:
+          Place.start(
+            place,
+            key,
+            {:from, place.on_air},
+            entries,
+            active_track(%{assigns: assigns})
+          ),
+        else: %{place | on_air: key, predecessors: [place.on_air | place.predecessors || []]}
+
+    following =
+      for %{track: track} = next <- Place.ahead(arrived, entries, armed.track, @reserve - 1) do
+        id = playback_id(track)
+        Map.merge(next, %{planned_track_id: id, delivery_id: id, set_id: armed.set_id})
+      end
+
+    [armed | following]
   end
 
   # Read on the server at arming time and when either record's lyrics change:
@@ -1767,6 +1832,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 <.icon name="hero-clipboard-document-check" class="dj-preflight-icon size-4" />
                 Conferir
               </button>
+              <%!-- reserve.js: what the booth can still play if the server goes away. --%>
+              <span
+                id="dj-reserve"
+                phx-update="ignore"
+                title="Músicas da fila já guardadas neste navegador. Se o servidor cair, a cabine segue tocando por esse tempo."
+                class="shrink-0 px-1 text-caption tabular-nums text-ink-muted empty:hidden data-[offline=true]:font-semibold data-[offline=true]:text-coral-soft"
+              ></span>
             </div>
             <div
               role="group"
@@ -2190,7 +2262,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             <header class="booth-trip-header">
               <h2 class="text-heading font-semibold text-ink-secondary">
                 Modo viagem
-                <span class="booth-trip-offline text-coral-soft">· Sem conexão, a música continua</span>
+                <span class="booth-trip-offline text-coral-soft">· Sem conexão, a música segue pela reserva</span>
               </h2>
               <div class="booth-trip-feedback">
                 <div

@@ -212,4 +212,27 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
       assert armed(back) == :b
     end
   end
+
+  describe "ahead/4" do
+    defp ahead(place, tracks, name, names, count) do
+      for hint <- Place.ahead(place, queue(tracks, names), tracks[name], count) do
+        {from, _} = Enum.find(tracks, fn {_, track} -> track.id == hint.source_track_id end)
+        {from, name(hint)}
+      end
+    end
+
+    test "names each passage up to the end of a set, or around it on repeat", %{tracks: tracks} do
+      names = ~w(a b c)a
+      place = playing(tracks, :b, names)
+      assert ahead(place, tracks, :b, names, 4) == [b: :c, c: :a, a: :b, b: :c]
+      assert ahead(%{place | loop: false}, tracks, :b, names, 4) == [b: :c]
+    end
+
+    test "goes on from where a record without a seat stood", %{tracks: tracks} do
+      place = playing(tracks, :b, ~w(a b c d)a)
+      left = ~w(a c d)a
+      place = Place.edited(place, queue(tracks, left))
+      assert ahead(place, tracks, :b, left, 2) == [b: :c, c: :d]
+    end
+  end
 end

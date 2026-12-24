@@ -995,7 +995,7 @@ defmodule BeatgridWeb.BoothInstruments do
         title="Ver detalhes da próxima faixa"
       >
         <span class="flex items-center justify-between gap-1">
-          <span class="text-caption font-semibold text-amber">
+          <span data-next="deck" class="text-caption font-semibold text-amber">
             Próxima · {if @hint_deck,
               do: "Deck #{String.upcase(@hint_deck)}",
               else: "Aguardando deck"}
@@ -1004,7 +1004,7 @@ defmodule BeatgridWeb.BoothInstruments do
         </span>
         <span class="block truncate text-body font-semibold text-ink">
           <RecordOpening.source track={@hint.track} />
-          {@hint.track.tag_title || @hint.track.filename}
+          <span data-next="title">{@hint.track.tag_title || @hint.track.filename}</span>
         </span>
         <span class="flex items-baseline justify-between gap-1">
           <span id="dj-countdown-wrap" phx-update="ignore" class="dj-mix-countdown min-w-0 truncate">
@@ -1024,10 +1024,10 @@ defmodule BeatgridWeb.BoothInstruments do
         </span>
       </summary>
       <div class="dj-mix-next-detail space-y-1 rounded-md border border-white/10 bg-surface-2 p-2 shadow-elevated">
-        <p class="text-body-lg font-semibold text-ink [overflow-wrap:anywhere]">
+        <p data-next="title" class="text-body-lg font-semibold text-ink [overflow-wrap:anywhere]">
           {@hint.track.tag_title || @hint.track.filename}
         </p>
-        <p class="text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
+        <p data-next="artist" class="text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
           {@hint.track.tag_artist || "—"}
         </p>
         <.version_path track={@hint.track} />

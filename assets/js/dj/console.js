@@ -29,6 +29,7 @@ import {loadPeaks, mountDeckWave} from "./waveform.js"
 import {mountProfileDraw} from "./fx_profile_panel.js"
 import {gridPhase, mountFxBooth} from "./fx_booth.js"
 import {fmt} from "./paint.js"
+import {createReserve} from "./reserve.js"
 
 const ACCENTS = {a: "#8b7bf0", b: "#2d9cff"}
 const WAVE_WINDOW_S = 16
@@ -145,10 +146,17 @@ export const DjConsole = {
           this.lastPlayedId = null
           this.pushEvent("track_ended", {track_id: trackId})
           this.log("fim do set")
+          this.playReserve(trackId)
         },
         deckError: ({deck, trackId, wasPlaying}) => {
           this.pushEvent("deck_error", {deck, track_id: trackId, was_playing: wasPlaying})
           this.log(`⚠ erro no deck ${deck.toUpperCase()} — pulando a faixa`)
+          if (this.online) return
+          if (wasPlaying) this.playReserve(trackId)
+          else if (this.hint?.deck === deck) {
+            this.hint = null
+            this.armReserve()
+          }
         },
         xfadePos: ({pos}) => {
           this.paintCrossfader(pos)
@@ -346,6 +354,27 @@ export const DjConsole = {
       this.pushEvent("deck_ejected", {deck})
       this.log(`deck ${deck.toUpperCase()} ejetado`)
     })
+    this.online = true
+    // With no server every message is refused. The resync reports the state later.
+    const push = this.pushEvent.bind(this)
+    this.pushEvent = (...message) => {
+      const sent = push(...message)
+      sent?.catch(() => {})
+      return sent
+    }
+    this.reserve = createReserve({
+      inUse: url => ["a", "b"].some(d => this.engine.decks[d].el.src === url),
+      onChange: () => this.paintReserve(),
+    })
+    this.handleEvent("dj_reserve", ({hints}) => this.reserve.set(hints))
+    this.onOfflineAuto = event => {
+      if (this.online || !event.target.closest?.('[phx-click="toggle_auto"]')) return
+      event.preventDefault()
+      event.stopPropagation()
+      this.actAuto()
+    }
+    this.booth = this.el.closest("#dj-booth")
+    this.booth.addEventListener("click", this.onOfflineAuto, true)
     this.handleEvent("dj_hint", (hint) => this.armHint(hint))
     this.handleEvent("dj_hint_clear", () => {
       this.hint = null
@@ -555,7 +584,57 @@ export const DjConsole = {
     this.raf = requestAnimationFrame(tick)
   },
 
+  // The server went away. The queue it planned goes on from this browser.
+  disconnected() {
+    if (!this.online) return
+    this.online = false
+    this.log("sem servidor: a cabine segue pela reserva")
+    this.paintReserve()
+    this.armReserve()
+  },
+
+  // What the server does after each start: the next record goes to the idle deck.
+  armReserve() {
+    if (this.online || this.hint || this.pendingHint || !this.lastPlayedId) return
+    const hint = this.reserve.after(this.lastPlayedId)
+    if (hint) this.armHint(hint)
+  },
+
+  // A record ended or failed with nothing armed. As with a server, only Auto goes on alone.
+  playReserve(trackId) {
+    const {auto, activeDeck} = this.engine.snapshot()
+    const next = !this.online && auto && this.reserve.after(trackId)
+    if (!next) return
+    this.hint = this.pendingHint = null
+    const load = {deck: activeDeck === "a" ? "b" : "a", track: next.track, autoplay: true,
+      at_ms: next.transition?.to_ms ?? 0, set_id: this.setId}
+    if (!this.applyLoad(load)) this.pendingLoad = load
+  },
+
+  // The server wrote the Próxima card and cannot correct it now. Its next render takes it back.
+  nameNext(deck, {track, transition_label}) {
+    const card = byId("dj-next-card")
+    if (!card) return
+    const text = {deck: `Próxima · Deck ${deck.toUpperCase()}`, title: track.title, artist: track.artist || "—"}
+    for (const el of card.querySelectorAll("[data-next]")) el.textContent = text[el.dataset.next]
+    const kind = byId("dj-next-kind")
+    if (kind) kind.textContent = transition_label || ""
+    byId("dj-next-voices-glance")?.remove()
+  },
+
+  paintReserve() {
+    const el = byId("dj-reserve")
+    if (!el) return
+    const {records, ms} = this.lastPlayedId ? this.reserve.ahead(this.lastPlayedId) : {records: 0, ms: 0}
+    const size = records && `${records} ${records === 1 ? "música" : "músicas"}, ${Math.round(ms / 60_000)} min`
+    const text = this.online ? (size ? `Reserva: ${size}` : "") : `Sem servidor · ${size || "reserva no fim"}`
+    if (el.textContent !== text) el.textContent = text
+    el.dataset.offline = String(!this.online)
+  },
+
   reconnected() {
+    this.online = true
+    this.paintReserve()
     // Report the surviving transport and the last queue acknowledged by this tab.
     const snap = this.engine.snapshot()
     const deck = this.engine.sessionDeck()
@@ -586,6 +665,8 @@ export const DjConsole = {
 
   destroyed() {
     cancelAnimationFrame(this.raf)
+    this.reserve.destroy()
+    this.booth.removeEventListener("click", this.onOfflineAuto, true)
     this.fxBooth?.destroy()
     this.placar?.destroy()
     for (const pauta of Object.values(this.pautas || {})) pauta.destroy()
@@ -668,6 +749,12 @@ export const DjConsole = {
   },
 
   actAuto() {
+    if (!this.online) {
+      const on = !this.engine.snapshot().auto
+      this.engine.setAuto(on)
+      this.notice(on ? "AUTO ligado" : "AUTO desligado")
+      return
+    }
     this._autoKeyAt = performance.now()
     this.pushEvent("toggle_auto", {})
   },
@@ -757,6 +844,7 @@ export const DjConsole = {
     this.faces[deck].loaded(hint.track)
     this.loadWave(deck, hint.track)
     this.pushEvent("hint_armed", {deck, track_id: hint.track.id})
+    if (!this.online) this.nameNext(deck, hint)
     this.log(`próxima armada no deck ${deck.toUpperCase()}: ${hint.track.title}`)
   },
 
@@ -793,6 +881,8 @@ export const DjConsole = {
     this.lastPlayedId = trackId
     this.played.add(trackId)
     this.pendingLoad = null
+    this.armReserve()
+    this.paintReserve()
   },
 
   retryPendingLoad() {

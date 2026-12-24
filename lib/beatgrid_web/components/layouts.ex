@@ -42,7 +42,7 @@ defmodule BeatgridWeb.Layouts do
         Tentando reconectar
         <.icon name="hero-arrow-path" class="ml-1 size-3 motion-safe:animate-spin" />
         <span class="booth-offline-note">
-          A música não para, e a próxima já carregada entra. A fila volta com a conexão.
+          A música não para. A cabine segue a fila com as músicas da reserva até a conexão voltar.
         </span>
       </.flash>
 
