@@ -2,7 +2,16 @@ defmodule Beatgrid.Spotify.Playlist do
   @moduledoc "Read-only metadata and local matches for public Spotify tracks and playlists."
   alias Beatgrid.Imports.SpotifyMatches
 
-  @type tracks :: %{title: String.t(), tracks: [%{title: String.t(), artist: String.t()}]}
+  @typedoc """
+  A playlist also says whether the preview may have stopped before its last track
+  (`partial?`) and how many entries came without a title (`unread`).
+  """
+  @type tracks :: %{
+          required(:title) => String.t(),
+          required(:tracks) => [%{title: String.t(), artist: String.t()}],
+          optional(:partial?) => boolean(),
+          optional(:unread) => non_neg_integer()
+        }
   @type catalog_ref :: String.t() | {:track, String.t()}
   @callback fetch(catalog_ref()) :: {:ok, tracks()} | {:error, Beatgrid.Error.t()}
 

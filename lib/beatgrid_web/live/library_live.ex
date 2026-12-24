@@ -523,6 +523,17 @@ defmodule BeatgridWeb.LibraryLive do
 
   def handle_event("set_selected", _params, socket), do: {:noreply, socket}
 
+  def handle_event(
+        "undo_set",
+        _params,
+        %{assigns: %{set_toast: %{undone?: false} = toast}} = socket
+      ) do
+    Enum.each(toast.added, &Sets.remove(toast.set, &1))
+    {:noreply, assign(socket, set_toast: %{toast | undone?: true})}
+  end
+
+  def handle_event("undo_set", _params, socket), do: {:noreply, socket}
+
   def handle_event("dismiss_set_toast", _params, socket),
     do: {:noreply, assign(socket, set_toast: nil)}
 
@@ -762,7 +773,13 @@ defmodule BeatgridWeb.LibraryLive do
     with {:ok, uuid} <- Ecto.UUID.cast(id),
          %{} = set <- Sets.get(uuid),
          {:ok, added} <- Sets.append_many(set, tracks) do
-      toast = %{id: set.id, name: set.name, added: added, already: length(tracks) - added}
+      toast = %{
+        set: set,
+        added: added,
+        already: length(tracks) - length(added),
+        undone?: false
+      }
+
       socket |> assign(set_toast: toast) |> put_selection(MapSet.new())
     else
       _ -> put_flash(socket, :error, "Esse set não existe mais. Escolha outro.")
@@ -1523,6 +1540,12 @@ defmodule BeatgridWeb.LibraryLive do
                     // A button left focused in another row would take the next Space for itself.
                     if (!rows[index].contains(target)) target.blur();
                     this.setCursor(rows[index].dataset.row, true);
+                  } else if (key === "s") {
+                    const sets = () => document.querySelector("#batch-set select");
+                    if (sets()) sets().focus();
+                    else if (index < 0) return;
+                    // With nothing picked, the row under the cursor is the pick.
+                    else this.pushEvent("toggle_select", {id: this.cursor}, () => requestAnimationFrame(() => sets()?.focus()));
                   } else if (index < 0) {
                     return;
                   } else if (/^[0-9]$/.test(event.key)) {
@@ -2314,6 +2337,7 @@ defmodule BeatgridWeb.LibraryLive do
       {"T", "tag"},
       {"D", "com defeito"},
       {"X", "seleciona"},
+      {"S", "pôr no set"},
       {"Espaço", "prévia"}
     ]
   end
@@ -2975,14 +2999,26 @@ defmodule BeatgridWeb.LibraryLive do
       class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-primary/30 bg-primary/10 px-3 py-2 lg:px-5"
     >
       <p class="text-body-sm text-ink">
-        {if @toast.added == 0, do: "Nada novo", else: track_count(@toast.added)} em “{@toast.name}”.
-        <span :if={@toast.already > 0} class="text-ink-secondary">
+        {cond do
+          @toast.undone? -> "#{track_count(length(@toast.added))} fora de"
+          @toast.added == [] -> "Nada novo em"
+          true -> "#{track_count(length(@toast.added))} em"
+        end} “{@toast.set.name}”.
+        <span :if={@toast.already > 0 and !@toast.undone?} class="text-ink-secondary">
           {track_count(@toast.already)} já {if @toast.already == 1, do: "estava", else: "estavam"} lá.
         </span>
       </p>
       <div class="flex items-center gap-3">
+        <button
+          :if={@toast.added != [] and !@toast.undone?}
+          type="button"
+          phx-click="undo_set"
+          class="rounded-md border border-primary/40 bg-primary/15 px-2.5 py-1 text-body-sm font-semibold text-primary hover:bg-primary/25"
+        >
+          Desfazer
+        </button>
         <.link
-          navigate={~p"/set/#{@toast.id}"}
+          navigate={~p"/set/#{@toast.set.id}"}
           class="text-body-sm font-semibold text-primary hover:underline"
         >
           Abrir set
@@ -3086,6 +3122,10 @@ defmodule BeatgridWeb.LibraryLive do
             type="button"
             phx-click="fix_selected"
             phx-value-action={action}
+            data-confirm={
+              warning = action == "gain" && Loudness.mp3_loss_warning()
+              warning && "Aplicar o ganho em #{track_count(accepts)}? #{warning}"
+            }
             phx-disable-with="Enfileirando…"
             disabled={accepts == 0}
             class="booth-feedback booth-press inline-flex h-8 items-center gap-1.5 rounded-md border border-white/10 bg-input px-2 text-body-sm text-ink-secondary hover:text-ink disabled:text-ink-disabled"
@@ -3153,7 +3193,7 @@ defmodule BeatgridWeb.LibraryLive do
 
         <form
           id="batch-set"
-          phx-submit={JS.push("set_selected") |> JS.focus(to: "#library-search-input")}
+          phx-submit={JS.push("set_selected") |> JS.focus(to: "#library-rows")}
           class="flex min-w-0 items-center gap-1.5"
         >
           <select

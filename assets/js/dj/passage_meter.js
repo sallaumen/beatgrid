@@ -208,7 +208,8 @@ export function measurePassage(ctx, input, window, report) {
 }
 
 // Keep 10 ms summaries in the render thread so a manual cut can look back at
-// the music already heard. The longest crossfade is 20 s, with 4 s on each side.
+// the music already heard. With the length knob at 20 s, an echo-out counted in
+// beats takes 40 s on a 45 BPM record pitched down, with 4 s on each side.
 export function createProgramMeter(ctx, input, onPeak) {
   let node, opening, pending, serial = 0, recentPeak = null
 
@@ -257,7 +258,7 @@ export function createProgramMeter(ctx, input, onPeak) {
     const scheduled = preparePassageMeter(ctx).then(available => {
       if (!available || opening !== scheduled) return
       node = new AudioWorkletNode(ctx, "beatgrid-passage-meter", {numberOfInputs: 1, numberOfOutputs: 0,
-        processorOptions: {historySeconds: 32, monitorPeak: Boolean(onPeak)}})
+        processorOptions: {historySeconds: 50, monitorPeak: Boolean(onPeak)}})
       const active = node
       node.port.onmessage = ({data}) => {
         if (node !== active) return

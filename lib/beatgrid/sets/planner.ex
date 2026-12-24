@@ -4,8 +4,9 @@ defmodule Beatgrid.Sets.Planner do
   slot by ranking library candidates against that slot's target intensity —
   chained from the previous faixa, anchored on the preset's style journey, filtered
   by the config's styles/BPM/rating, and excluding everything already used (this
-  set's members, the tracks in the chosen other playlists, and — when asked — the
-  artists already placed). Picks one at random among the top few, so plans vary.
+  set's members, other recordings of a song already placed, the tracks in the chosen
+  other playlists, and — when asked — the artists already placed). Picks one at
+  random among the top few, so plans vary.
 
   The candidate pool is fetched once per plan (every SQL filter, BPM window
   included, is plan-constant) and each slot re-ranks it in memory; the running
@@ -15,7 +16,7 @@ defmodule Beatgrid.Sets.Planner do
   """
 
   alias Beatgrid.{Error, Gold, Library}
-  alias Beatgrid.Library.{Marker, Normalize, Tracks}
+  alias Beatgrid.Library.{Marker, Normalize, Tracks, Version}
   alias Beatgrid.Mixing
 
   alias Beatgrid.Sets.{
@@ -65,14 +66,15 @@ defmodule Beatgrid.Sets.Planner do
     preset = Presets.get(config.preset)
     members = if config.fill_mode == :append, do: RecSetQuery.ordered_tracks(set.id), else: []
     exclude = initial_exclusions(members, config)
-    pool = fetch_pool(exclude, config, preset, reference)
+    {pool, songs} = exclude |> fetch_pool(config, preset, reference) |> unheard_songs(members)
 
     if pool == [] do
       {:error, Error.new(:no_candidates, "No tracks match the planning criteria")}
     else
-      count = min(plan_count(config, preset, pool), length(pool))
+      count = min(plan_count(config, preset, pool), map_size(songs))
       slots = members |> energy_arc(pool, count, config) |> Trio.slots(config.arc_shape)
-      {:ok, select(members, pool, slots, config, exclude, target_style: set.target_style)}
+      opts = [target_style: set.target_style, songs: songs]
+      {:ok, select(members, pool, slots, config, exclude, opts)}
     end
   end
 
@@ -107,7 +109,8 @@ defmodule Beatgrid.Sets.Planner do
   def section_selections(members, pool, count, role, target_style, opts) do
     excluded = MapSet.new(members, & &1.id)
     config = %PlanConfig{mode: :tracks}
-    count = count |> min(length(pool)) |> max(0)
+    {pool, songs} = unheard_songs(pool, members)
+    count = count |> min(map_size(songs)) |> max(0)
     {prefix, tail} = members |> energy_arc(pool, count, config) |> Enum.split(length(members))
 
     tail =
@@ -120,6 +123,7 @@ defmodule Beatgrid.Sets.Planner do
     opts =
       Keyword.merge(opts,
         target_style: target_style,
+        songs: songs,
         weights: Mixing.clamp_weights(opts[:weights])
       )
 
@@ -152,6 +156,20 @@ defmodule Beatgrid.Sets.Planner do
     MapSet.new(
       Enum.map(members, & &1.id) ++ RecSetQuery.cross_set_track_ids(config.exclude_set_ids)
     )
+  end
+
+  # On the floor another recording of a song already played is the same song again.
+  # Leaves out what the set already sings and groups the rest by song.
+  defp unheard_songs(pool, members) do
+    heard = MapSet.new(members, &song_key/1)
+    keyed = for track <- pool, key = song_key(track), key not in heard, do: {key, track}
+    {Enum.map(keyed, &elem(&1, 1)), Enum.group_by(keyed, &elem(&1, 0), &elem(&1, 1).id)}
+  end
+
+  defp song_key(track) do
+    artist = Normalize.normalize(track.tag_artist)
+    title = Version.base_title(track.tag_title || Path.rootname(track.filename || ""))
+    if artist == "" or title == "", do: track.id, else: {artist, title}
   end
 
   # One SQL fetch per plan (every hard filter is plan-constant); slots re-rank
@@ -198,6 +216,8 @@ defmodule Beatgrid.Sets.Planner do
       weights: opts[:weights] || weights_for(config),
       harmonic_only: opts[:harmonic_only] == true,
       pool: pool,
+      # Absent when the DJ chose the recordings: a remix keeps every one of them.
+      songs: opts[:songs] || %{},
       expected_ms:
         if(config.mode == :duration,
           do: config.duration_minutes * 60_000 / (length(all_slots) - length(members))
@@ -280,9 +300,11 @@ defmodule Beatgrid.Sets.Planner do
   end
 
   defp advance_slot(ctx, state, track) do
+    recordings = Map.get(ctx.songs, song_key(track), [track.id])
+
     %{
       state
-      | used: MapSet.put(state.used, track.id),
+      | used: MapSet.union(state.used, MapSet.new(recordings)),
         artists: MapSet.put(state.artists, artist_key(track)),
         recent: Enum.take(state.recent ++ [track], -2),
         since_gold: next_gold_gap(ctx.config, state.since_gold, track),

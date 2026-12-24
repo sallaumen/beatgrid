@@ -9,6 +9,9 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`
 const pad2 = n => String(n).padStart(2, '0')
 const mss = s => `${Math.floor(s / 60)}:${pad2(Math.floor(s % 60))}`
 
+export const trackList = (night, clock) => [night.name, ...night.tracks.flatMap(t => [
+  ...(t.block ? ['', t.block] : []), [clock(t.at), t.title, t.artist && `· ${t.artist}`].filter(Boolean).join(' ')])].join('\n')
+
 function mountPortrait(el) {
 const $ = id => el.querySelector('#night-' + id)
 const life = new AbortController()
@@ -23,6 +26,9 @@ night.tracks.forEach((t, i) => {
     color: night.folders[t.folder]?.[1] ?? MUTED, rms: null})
   night.total += t.dur + t.gap
 })
+// A group's sets follow one another, and each one opens a line of its own.
+const sets = night.tracks.filter(t => t.block).length
+night.tracks.forEach((t, i) => { t.turn = Boolean(night.tracks[i + 1]?.block) })
 let loudest = .001
 const tempos = night.tracks.map(t => t.bpm).filter(Boolean)
 const slow = Math.min(...tempos), fast = Math.max(...tempos, slow + 20)
@@ -51,9 +57,11 @@ function fold(n) {
   const cost = Array.from({ length: n + 1 }, () => Array(N + 1).fill(Infinity)), from = cost.map(r => r.slice())
   cost[0][0] = 0
   const end = i => i === N ? night.total : T[i].at
-  for (let l = 1; l <= n; l++) for (let e = l; e <= N; e++) for (let b = l - 1; b < e; b++) {
+  // Where the set of the line's last record begins: no line reaches back past it.
+  const opens = [0]; T.forEach((t, i) => opens.push(t.block ? i : opens.at(-1)))
+  for (let l = 1; l <= n; l++) for (let e = l; e <= N; e++) for (let b = Math.max(l - 1, opens[e]); b < e; b++) {
     if (cost[l - 1][b] === Infinity) continue
-    const cut = e === N || T[e - 1].gap ? 0 : (ideal * .6) ** 2
+    const cut = e === N || T[e - 1].turn || T[e - 1].gap ? 0 : (ideal * .6) ** 2
     const c = cost[l - 1][b] + (end(e) - T[b].at - ideal) ** 2 + cut
     if (c < cost[l][e]) { cost[l][e] = c; from[l][e] = b }
   }
@@ -66,7 +74,7 @@ function layout(W, H, { left, right, labels, pad = 0, aspect = .85, tall = 560, 
   const width = r => r.at(-1).at + r.at(-1).dur - r[0].at
   // Fold until a mean recording has the wanted proportion, preferring folds whose lines come out even.
   let n = 1, best = Infinity, rows = []
-  for (let k = 1; k <= Math.min(N, 16); k++) {
+  for (let k = Math.max(1, sets); k <= Math.min(N, Math.max(16, sets)); k++) {
     const f = fold(k), even = night.total / k / Math.max(...f.map(width))
     const off = Math.abs(Math.log((W - left - right) / (N / k) / Math.min(tall, H / k) / aspect)) + 4 * (1 - even)
     if (off < best) { best = off; n = k; rows = f }
@@ -205,7 +213,7 @@ function render() {
   if (!W || !H) return
   const wide = W > 2200, big = H / W < .6 && H > 1000
   const labels = big ? 44 : 36
-  L = layout(W, H, { left: wide ? 112 : 76, right: wide ? 88 : 24, labels, pad: big ? 14 : 6, breath: wide ? 32 : 14 })
+  L = layout(W, H, { left: (wide ? 112 : 76) + (sets ? 74 : 0), right: wide ? 88 : 24, labels, pad: big ? 14 : 6, breath: wide ? 32 : 14 })
   // shortcut: 9 MP ceiling keeps the backing store sane on a 2x ultrawide; raise it if the drawing looks soft there.
   px = Math.min(devicePixelRatio || 1, Math.sqrt(9e6 / (W * H)))
   if (px > .98 && px < 1) px = 1
@@ -216,10 +224,12 @@ function render() {
   L.recs.forEach((r, i) => Object.assign(buttons[i].style, { left: r.x + 'px', top: r.line.y + 'px', width: Math.max(r.w - 1, 8) + 'px', height: L.lineH - 2 + 'px' }))
   stage.querySelectorAll('.edge').forEach(e => e.remove())
   L.lines.forEach(line => edge(24, line.hz, clock(line.recs[0].t.at)))
+  // Where each set of a group begins.
+  L.recs.forEach(r => { if (r.t.block) edge(24, r.line.hz + 7, r.t.block, 'turn') })
   const last = L.lines.at(-1); edge(last.end + 10, last.hz, clock(night.total), 'end')
   drawLive(true)
 }
-function edge(x, y, text, cls = '') { const e = document.createElement('span'); e.className = `edge mono ${cls}`; e.textContent = text; e.style.left = x + 'px'; e.style.top = y + 'px'; stage.append(e) }
+function edge(x, y, text, cls = '') { const e = document.createElement('span'); e.className = `edge mono ${cls}`; e.textContent = text; e.style.left = x + 'px'; e.style.top = y + 'px'; e.title = text; stage.append(e) }
 
 function build() {
   const n = night.tracks.length, gone = night.tracks.filter(t => t.gone), breaths = night.tracks.filter(t => t.gap).length
@@ -248,16 +258,16 @@ const xAt = s => { const r = L.recs[indexAt(s)]; return r.x + Math.min(s - r.t.a
 function playFrom(i, offset = 0) {
   const t = night.tracks[i]
   if (t.gone) return toast(`“${t.title}” não tem arquivo que toque. Conserte em Recuperação de arquivos.`, CORAL)
-  audio()?.dispatchEvent(new CustomEvent('beatgrid:play', {detail: {src: '/audio/' + t.id, id: t.id, set_id: night.id, at_ms: Math.round(clamp(offset, 0, Math.max(0, t.dur - 1)) * 1000)}}))
+  audio()?.dispatchEvent(new CustomEvent('beatgrid:play', {detail: {src: '/audio/' + t.id, id: t.id, set_id: t.set, at_ms: Math.round(clamp(offset, 0, Math.max(0, t.dur - 1)) * 1000)}}))
 }
 function toggle() {
   if (current != null) return audio()?.dispatchEvent(new CustomEvent('beatgrid:toggle'))
   const first = night.tracks.find(t => !t.gone)
-  first ? playFrom(first.i) : toast('Nenhuma gravação deste set toca. Conserte em Recuperação de arquivos.', CORAL)
+  first ? playFrom(first.i) : toast('Nenhuma gravação daqui toca. Conserte em Recuperação de arquivos.', CORAL)
 }
 // The server says which record is on; the media element says where and whether it moves.
-function nowPlaying(id) {
-  const i = night.tracks.findIndex(t => t.id === id)
+function nowPlaying({track_id, set_id}) {
+  const i = night.tracks.findIndex(t => t.id === track_id && t.set === set_id)
   current = i < 0 ? null : i
   sync()
 }
@@ -401,10 +411,11 @@ function poster() {
   c.font = `500 20px ${MONO}`; c.fillStyle = MUTED
   c.fillText([`${clock(0)} às ${clock(night.total)}`, `${T.length} ${T.length === 1 ? 'música' : 'músicas'}`, breaths && `${breaths} ${breaths === 1 ? 'respiro' : 'respiros'}`].filter(Boolean).join('  ·  '), M, y)
   // List: columns break on a respiro, rows keep the pause between blocks.
-  const cols = T.length <= 14 ? 1 : T.length <= 64 ? 2 : 3, columns = [[]], REST = .42
-  const units = T.reduce((s, t) => s + 1 + (t.gap ? REST : 0), 0); let u = 0
-  for (const t of T) { columns.at(-1).push(t); u += 1 + (t.gap ? REST : 0); if (columns.length < cols && u >= units / cols * columns.length - 1.6 && (t.gap || u >= units / cols * columns.length + 1)) columns.push([]) }
-  const tallest = Math.max(...columns.map(l => l.reduce((s, t, i) => s + 1 + (t.gap && i < l.length - 1 ? REST : 0), 0)))
+  const cols = T.length <= 14 ? 1 : T.length <= 64 ? 2 : 3, columns = [[]], REST = .42, HEAD = 1.35
+  const high = t => 1 + (t.gap || t.turn ? REST : 0) + (t.block ? HEAD : 0)
+  const units = T.reduce((s, t) => s + high(t), 0); let u = 0
+  for (const t of T) { columns.at(-1).push(t); u += high(t); if (columns.length < cols && u >= units / cols * columns.length - 1.6 && (t.gap || u >= units / cols * columns.length + 1)) columns.push([]) }
+  const tallest = Math.max(...columns.map(l => l.reduce((s, t, i) => s + high(t) - ((t.gap || t.turn) && i === l.length - 1 ? REST : 0), 0)))
   const row = Math.min([46, 25, 19.5][cols - 1], 740 / tallest), listTop = H - M - tallest * row + row * .3
   const top = y + 26, L = layout(W, listTop - top - 34, { left: M + 34, right: M - 20, labels: 0, pad: 8, breath: 10, tall: 460, aspect: .5 })
   c.save(); c.translate(0, top); drawLand(c, L, { discText: false })
@@ -415,6 +426,7 @@ function poster() {
   columns.forEach((list, k) => {
     let x = M + k * (cw + gutter), yy = listTop + row * .7
     for (const t of list) {
+      if (t.block) { c.font = `600 ${fs * .95}px ${SANS}`; c.fillStyle = INK2; c.fillText(clip(c, t.block, cw), x, yy); yy += row * HEAD }
       c.font = `500 ${fs * .84}px ${MONO}`; c.fillStyle = FAINT; const time = clock(t.at); c.fillText(time, x, yy)
       const tx = x + c.measureText('00:00 ').width + 4, room = cw - (tx - x)
       c.font = `600 ${fs}px ${SANS}`; c.fillStyle = INK
@@ -422,7 +434,7 @@ function poster() {
       const ax = tx + c.measureText(title).width + fs * .5
       c.font = `400 ${fs * .9}px ${SANS}`; c.fillStyle = MUTED
       if (x + cw - ax > fs * 3) c.fillText(clip(c, t.artist ?? '', x + cw - ax), ax, yy)
-      yy += row * (1 + (t.gap ? REST : 0))
+      yy += row * (1 + (t.gap || t.turn ? REST : 0))
     }
   })
   return can
@@ -432,6 +444,9 @@ $('save').onclick = () => poster().toBlob(blob => {
   a.href = URL.createObjectURL(blob); a.download = `${slug || 'set'}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
   toast(`Pôster salvo: ${a.download}`)
 })
+// The answer to "que música era aquela?", ready to paste in a message.
+$('copy').onclick = () => navigator.clipboard.writeText(trackList(night, clock)).then(
+  () => toast('Lista copiada.'), () => toast('O navegador não deixou copiar a lista.', CORAL))
 $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen()
 if (!el.requestFullscreen) $('full').hidden = true
 
@@ -452,7 +467,11 @@ async function pull() {
         loudest = Math.max(loudest, ...t.rms)
         smooth(t)
       }
-    } catch (error) { if (life.signal.aborted) return }
+    } catch (error) {
+      if (life.signal.aborted) return
+      // Leaving the page fails the read under way; the pause keeps the rest from starting and failing too.
+      await new Promise(resolve => setTimeout(resolve, 500))
+    }
     read++
     progress()
     // The landscape rises as it is read; the last wave draws at once.
@@ -472,7 +491,7 @@ return {nowPlaying, destroy() { life.abort(); watch.disconnect(); cancelAnimatio
 export default {
   mounted() {
     this.portrait = mountPortrait(this.el)
-    this.handleEvent("night:now", ({track_id}) => this.portrait.nowPlaying(track_id))
+    this.handleEvent("night:now", now => this.portrait.nowPlaying(now))
   },
   destroyed() { this.portrait.destroy() }
 }

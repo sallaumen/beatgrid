@@ -303,6 +303,22 @@ for (const kind of ["foco", "oitava"]) {
   })
 }
 
+test("a loop wrap takes Foco's layer off the deck: it was rendered from the bars the record just left", async t => {
+  inlineHarmonicWorker(t)
+  const rig = await fxRig(t, {audio: tone(16_000, 16, 0.3), sampleRate: 16_000}), {fx, events, ctx, deck, at} = rig
+  assert.equal(fx.fire("foco", block(10_000, 14_000)).ok, true)
+  await rendered()
+  playTo(rig, 11_500)
+  const send = fx.rack().foco.send.gain, [source] = created(ctx, "bufferSource")
+  assert.ok(send.value > 0.5, "the layer is up in the middle of its block")
+  deck.position -= 1_000
+  fx.moved({loopWrap: true})
+  at(100)
+  assert.ok(send.value < 0.01, `the record is back at ${deck.position} ms and the layer still plays at ${send.value}`)
+  assert.ok(source.ended && source.outputs.size === 0, "the source is over and let go")
+  assert.deepEqual([events.at(-1).state, events.at(-1).reason], ["off", "moved"])
+})
+
 test("Foco is refused over a sung line and on a deck playing off its own pitch", async t => {
   inlineHarmonicWorker(t)
   const {fx, deck} = await fxRig(t, {audio: tone(16_000, 14, 0.3), sampleRate: 16_000})

@@ -18,13 +18,17 @@ defmodule BeatgridWeb.AudioControllerTest do
     File.write!(Path.join(root, "MPB/song.mp3"), "0123456789")
     track = insert(:track, rel_path: "MPB/song.mp3", filename: "song.mp3")
 
-    full = get(conn, ~p"/audio/#{track.id}")
+    # The first answer names the file, so every later range comes from the same one.
+    named = conn |> get(~p"/audio/#{track.id}") |> redirected_to()
+    assert named == "/audio/#{track.id}?size=10"
+
+    full = get(conn, named)
     assert full.status == 200
     assert get_resp_header(full, "content-type") == ["audio/mpeg"]
     assert get_resp_header(full, "accept-ranges") == ["bytes"]
     assert full.resp_body == "0123456789"
 
-    ranged = conn |> put_req_header("range", "bytes=2-5") |> get(~p"/audio/#{track.id}")
+    ranged = conn |> put_req_header("range", "bytes=2-5") |> get(named)
     assert ranged.status == 206
     assert get_resp_header(ranged, "content-range") == ["bytes 2-5/10"]
     assert ranged.resp_body == "2345"
@@ -61,7 +65,7 @@ defmodule BeatgridWeb.AudioControllerTest do
     File.write!(Path.join(root, "MPB/song.mp3"), "0123456789")
     track = insert(:track, rel_path: "MPB/song.mp3", filename: "song.mp3")
 
-    conn = conn |> put_req_header("range", "bytes=10-") |> get(~p"/audio/#{track.id}")
+    conn = conn |> put_req_header("range", "bytes=10-") |> get(~p"/audio/#{track.id}?size=10")
 
     assert conn.status == 416
     assert get_resp_header(conn, "content-range") == ["bytes */10"]
@@ -147,7 +151,7 @@ defmodule BeatgridWeb.AudioControllerTest do
     assert tail.(14) == "audio"
     assert get(conn, ~p"/audio/#{track.id}?size=8").resp_body == "levelled"
     assert get(conn, ~p"/audio/#{track.id}?size=999").resp_body == "levelled"
-    assert get(conn, ~p"/audio/#{track.id}").resp_body == "levelled"
+    assert conn |> get(~p"/audio/#{track.id}") |> redirected_to() == "/audio/#{track.id}?size=8"
   end
 
   @tag :tmp_dir

@@ -923,21 +923,21 @@ defmodule Beatgrid.Sets do
 
   @doc """
   Appends `tracks` in the given order, skipping the ones already there, and announces the
-  set once. Returns how many entered.
+  set once. Returns the ones that entered.
   """
   @spec append_many(RecSet.t(), [Library.Track.t()]) ::
-          {:ok, non_neg_integer()} | {:error, term()}
+          {:ok, [Library.Track.t()]} | {:error, term()}
   def append_many(%RecSet{id: id} = set, tracks) do
     appended =
       with_locked_set(id, fn _set ->
         members = MapSet.new(cross_set_track_ids([id]))
         new = Enum.reject(tracks, &MapSet.member?(members, &1.id))
-        with :ok <- append_all_quiet(set, new), do: {:ok, length(new)}
+        with :ok <- append_all_quiet(set, new), do: {:ok, new}
       end)
 
-    with {:ok, count} <- appended do
-      if count > 0, do: broadcast_set_changed(id)
-      {:ok, count}
+    with {:ok, new} <- appended do
+      if new != [], do: broadcast_set_changed(id)
+      {:ok, new}
     end
   end
 
@@ -1033,7 +1033,7 @@ defmodule Beatgrid.Sets do
             {:error, Error.new(:already_in_set, "The replacement already has a seat in this set")}
 
           true ->
-            replace_seat(set, seats, new.id)
+            replace_seat(set, seats, length(before) + 1, new.id)
         end
       end)
 
@@ -1041,12 +1041,13 @@ defmodule Beatgrid.Sets do
     result
   end
 
-  defp replace_seat(set, [seat | rest], new_id) do
+  defp replace_seat(set, [seat | rest], position, new_id) do
     decision = seat.transition && Map.take(seat.transition, @seat_choices)
 
     with :ok <- bind_successor_learning(List.first(rest), seat.track_id),
          swapped = SetTrack.changeset(seat, %{track_id: new_id, transition: decision}),
          {:ok, swapped} <- Repo.update(swapped),
+         {:ok, _next} <- suggest_new_pair(swapped, List.first(rest), position + 1),
          do: suggest_again(set, swapped, seat.transition)
   end
 
@@ -1383,21 +1384,43 @@ defmodule Beatgrid.Sets do
       |> Enum.zip([nil | before])
       |> Map.new(fn {row, prev} -> {row.track_id, {row, prev && prev.track_id}} end)
 
-    track_roles
-    |> Enum.with_index(1)
-    |> Enum.each(fn {{track_id, role}, pos} ->
-      {row, from_id} = Map.fetch!(originals, track_id)
+    ordered =
+      for {{track_id, role}, pos} <- Enum.with_index(track_roles, 1) do
+        {row, from_id} = Map.fetch!(originals, track_id)
 
-      decision =
-        row.transition
-        |> SetTrack.bind_legacy_learning(from_id)
-        |> update_trio(trios, track_id)
+        decision =
+          row.transition
+          |> SetTrack.bind_legacy_learning(from_id)
+          |> update_trio(trios, track_id)
 
-      row
-      |> SetTrack.changeset(%{position: pos, role: role, transition: decision})
-      |> Repo.update!()
-    end)
+        row
+        |> SetTrack.changeset(%{position: pos, role: role, transition: decision})
+        |> Repo.update!()
+      end
+
+    # A remix reconnects the whole order itself.
+    if is_nil(trios), do: suggest_new_pairs(ordered, originals)
   end
+
+  defp suggest_new_pairs(ordered, originals) do
+    for [prev, row] <- Enum.chunk_every(ordered, 2, 1, :discard),
+        {_, from_id} = Map.fetch!(originals, row.track_id),
+        from_id != prev.track_id,
+        do: {:ok, _} = suggest_new_pair(prev, row, row.position)
+  end
+
+  # The tempo and key that chose a suggestion belong to one pair. Behind another
+  # recording it is chosen again; what the DJ picked or taught rides along.
+  defp suggest_new_pair(prev, %{transition: %{"enabled" => true} = saved} = row, position) do
+    if keep_decision?(saved) do
+      {:ok, row}
+    else
+      [from, to] = Repo.preload([prev, row], track: :soundcharts_song)
+      save_connection(row, suggest_transition(from.track, to.track, position))
+    end
+  end
+
+  defp suggest_new_pair(_prev, row, _position), do: {:ok, row}
 
   defp update_trio(decision, nil, _track_id), do: decision
 
