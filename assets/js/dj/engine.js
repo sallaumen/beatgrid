@@ -585,8 +585,9 @@ class Deck {
     return this._seekQueued || (!this.entry && this.el.seeking)
   }
 
+  // A failed backup never reports the end that its decoded copy reached.
   ended() {
-    return !this.entry && this.el.ended
+    return !this.entry && (this.el.ended || (!!this.el.error && this.stoppedRecordingState === "ended"))
   }
 
   positionMs() {
@@ -2416,10 +2417,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     balanceJogMix(g2)
     emit("xfadePos", {pos: xfade.pos, automated: false})
-    if (!handKeepsOutgoing()) handKeeps = null
-    else if (handKeeps !== state.transitionToken) {
+    if (!handKeepsOutgoing()) {
+      handKeeps = null
+      clearTimeout(handTimer)
+    } else if (handKeeps !== state.transitionToken) {
       const token = handKeeps = state.transitionToken
-      after(HAND_KEEPS_S, () => { if (handKeeps === token && handKeepsOutgoing()) undoTransition(true) })
+      clearTimeout(handTimer)
+      handTimer = after(HAND_KEEPS_S, () => { if (handKeeps === token && handKeepsOutgoing()) undoTransition(true) })
     }
   }
 
@@ -2427,9 +2431,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // with X. The wait lets a quick cut back and forth pass as part of the blend.
   const HAND_KEEPS_S = 0.6
   let handKeeps = null // the transition whose incoming side the hand is holding closed
+  let handTimer // of the current close: opening the fader ends it
   function handKeepsOutgoing() {
     const rescue = state.rescue
     if (!rescue || rescue.done || state.faderVersion === faderVersion) return false
+    // A record that already ended or left has no floor to keep.
+    if (!decks[rescue.deck].audible() && !state.stopScratchDrop) return false
     return ownsOutgoing(decks[rescue.deck], state.transitionToken) &&
       xfadeGains(xfade.pos)[otherId(rescue.deck)] < 0.1
   }
