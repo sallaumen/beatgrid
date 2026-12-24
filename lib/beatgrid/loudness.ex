@@ -7,7 +7,7 @@ defmodule Beatgrid.Loudness do
   """
   alias Beatgrid.Audio.GainApplierCli
   alias Beatgrid.Library
-  alias Beatgrid.Library.{FileInfo, Track, Tracks}
+  alias Beatgrid.Library.{FileCopy, FileInfo, Track, Tracks}
   alias Beatgrid.Operations
   alias Beatgrid.Operations.Operation
   alias Beatgrid.Playback.QuietMode
@@ -412,7 +412,7 @@ defmodule Beatgrid.Loudness do
     try do
       with {:ok, _safe_path} <- safe_library_path(track.rel_path),
            :ok <- File.mkdir_p(Path.dirname(paths.original)),
-           :ok <- File.cp(abs_path(track), paths.original),
+           :ok <- FileCopy.copy(abs_path(track), paths.original),
            {:ok, lufs, peak} <- measure_now(paths.original) do
         gain = gain_db(lufs, peak)
         now = DateTime.utc_now(:second)
@@ -454,7 +454,7 @@ defmodule Beatgrid.Loudness do
   end
 
   defp apply_measured_gain(track, gain, batch_id, paths) do
-    with :ok <- File.cp(paths.original, paths.stage),
+    with :ok <- FileCopy.copy(paths.original, paths.stage),
          :ok <- @gain_adapter.apply(paths.stage, gain),
          {:ok, lufs, peak} <- measure_now(paths.stage),
          :ok <- prepare_publication(paths.stage, paths.ready),
@@ -509,7 +509,7 @@ defmodule Beatgrid.Loudness do
   # from the track's own directory, using an extension the scanner ignores.
   defp prepare_publication(stage, ready) do
     case File.rename(stage, ready) do
-      {:error, :exdev} -> File.cp(stage, ready)
+      {:error, :exdev} -> FileCopy.copy(stage, ready)
       result -> result
     end
   end
@@ -548,7 +548,7 @@ defmodule Beatgrid.Loudness do
            {:ok, backup} <- safe_library_path(op.to),
            true <- File.regular?(backup) || {:error, :backup_not_found},
            :ok <- File.mkdir_p(Path.dirname(target)),
-           :ok <- File.cp(backup, stage),
+           :ok <- FileCopy.copy(backup, stage),
            :ok <- non_empty_file(stage),
            :ok <- keep_genre(track, op, stage),
            {:ok, lufs, peak} <- restore_readings(stage) do

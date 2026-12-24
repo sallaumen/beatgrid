@@ -10,6 +10,7 @@ defmodule Beatgrid.Library do
   alias Beatgrid.Imports.PlaylistMatches
 
   alias Beatgrid.Library.{
+    FileCopy,
     FileInfo,
     Filename,
     GenreFolders,
@@ -112,7 +113,7 @@ defmodule Beatgrid.Library do
       try do
         # Probe and hash exactly the bytes we will publish, even if the source
         # changes during the copy. The original name supplies its extension.
-        with :ok <- File.cp(src, stage) do
+        with :ok <- FileCopy.copy(src, stage) do
           info = FileInfo.read(stage, filename: Path.basename(src))
           commit_copy(stage, info, item)
         end
