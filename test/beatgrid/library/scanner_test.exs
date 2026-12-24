@@ -46,6 +46,25 @@ defmodule Beatgrid.Library.ScannerTest do
   end
 
   @tag :tmp_dir
+  test "hidden files and folders are not songs", %{tmp_dir: root} do
+    stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> healthy("Título", "Trio") end)
+
+    for rel <- [
+          "_Inbox/.0193.part/abc.mp3",
+          "Forró/._Xote.mp3",
+          "Forró/.tagging-Xote.mp3",
+          ".Trashes/501/Velha.mp3",
+          "Forró/Xote.mp3"
+        ] do
+      File.mkdir_p!(Path.dirname(Path.join(root, rel)))
+      File.write!(Path.join(root, rel), rel)
+    end
+
+    assert {:ok, %{scanned: 1, failed: []}} = Scanner.scan(root)
+    assert Tracks.get_by_path("Forró/Xote.mp3")
+  end
+
+  @tag :tmp_dir
   test "a rescan keeps manual edits and source playlist while refreshing unedited tags", %{
     tmp_dir: root
   } do

@@ -11,7 +11,8 @@ defmodule Beatgrid.YouTube do
   """
   require Logger
 
-  alias Beatgrid.{Library, Review, Soundcharts}
+  alias Beatgrid.{Library, Review, Soundcharts, Workspace}
+  alias Beatgrid.Imports.PlaylistMatches
   alias Beatgrid.Library.{FileInfo, NameSync, Preparation, Track, Tracks}
   alias Beatgrid.Library.MetadataAI
   alias Beatgrid.Organization.ClassificationAI
@@ -123,22 +124,26 @@ defmodule Beatgrid.YouTube do
   @doc "Downloads and ingests a single recording, returning the library track for its consumers."
   @spec download_track(String.t(), playlist() | nil) :: {:ok, Track.t()} | {:error, term()}
   def download_track(url, playlist) do
-    dest = Path.join(Library.library_root(), "_Inbox")
+    inbox = Path.join(Library.library_root(), "_Inbox")
 
-    case @adapter.download(url, dest) do
-      {:ok, [%{path: path} = item]} ->
-        case File.stat(path) do
-          {:ok, %{type: :regular, size: size}} when size > 0 -> ingest(item, playlist)
-          {:error, reason} -> {:error, reason}
-          _ -> missing_audio()
-        end
+    # An interrupted conversion leaves a playable, truncated mp3 under the final
+    # name, so nothing from one attempt may reach the library or the next attempt.
+    Workspace.within(Workspace.path(inbox), fn dir ->
+      case @adapter.download(url, dir) do
+        {:ok, [%{path: path} = item]} ->
+          case File.stat(path) do
+            {:ok, %{type: :regular, size: size}} when size > 0 -> ingest(item, playlist)
+            {:error, reason} -> {:error, reason}
+            _ -> missing_audio()
+          end
 
-      {:ok, _items} ->
-        missing_audio()
+        {:ok, _items} ->
+          missing_audio()
 
-      error ->
-        error
-    end
+        error ->
+          error
+      end
+    end)
   end
 
   defp missing_audio do
@@ -351,30 +356,40 @@ defmodule Beatgrid.YouTube do
     if track.soundcharts_song_id, do: NameSync.repropose(track)
   end
 
-  defp ingest(%{path: path, title: title} = item, playlist) do
-    parsed = TitleParser.parse(title)
-    file = FileInfo.read(path)
+  defp ingest(item, playlist) do
+    rel = Path.join("_Inbox", Path.basename(item.path))
+    # A playable file already at this path may carry applied gain: keep its bytes.
+    fresh? = not PlaylistMatches.audio_present?(Tracks.get_by_path(rel))
+    file = FileInfo.read(if(fresh?, do: item.path, else: abs_path(rel)))
 
-    attrs = ingest_attrs(file, parsed, item)
+    attrs = ingest_attrs(file, TitleParser.parse(item.title), item, rel)
+    attrs = if fresh?, do: Map.merge(attrs, Track.unmeasured()), else: attrs
 
-    case Tracks.upsert_by_path(attrs, fn attrs, previous ->
-           attrs
-           |> preserve_recording(previous, item.url)
-           |> put_source(item, playlist)
-         end) do
-      {:ok, track} ->
+    published =
+      Library.transact_publication(fn ->
         # The file can play immediately; preparation continues even during a set.
-        :ok = Preparation.start(track)
-        Tracks.maybe_mark_gold_candidate(track)
+        with {:ok, track} <- save_track(attrs, item, playlist),
+             :ok <- Preparation.start(track),
+             :ok <- if(fresh?, do: Library.replace_file(item.path, rel), else: :ok),
+             do: {:ok, track}
+      end)
 
-      error ->
-        error
-    end
+    with {:ok, track} <- published, do: Tracks.maybe_mark_gold_candidate(track)
   end
 
-  defp ingest_attrs(file, parsed, %{path: path} = item) do
+  defp save_track(attrs, item, playlist) do
+    Tracks.upsert_by_path(attrs, fn attrs, previous ->
+      attrs
+      |> preserve_recording(previous, item.url)
+      |> put_source(item, playlist)
+    end)
+  end
+
+  defp abs_path(rel), do: Path.join(Library.library_root(), rel)
+
+  defp ingest_attrs(file, parsed, item, rel) do
     Map.merge(file, %{
-      rel_path: Path.relative_to(path, Library.library_root()),
+      rel_path: rel,
       source_playlist: "youtube",
       status: :present,
       last_scanned_at: DateTime.truncate(DateTime.utc_now(), :second),

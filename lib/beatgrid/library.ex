@@ -618,6 +618,27 @@ defmodule Beatgrid.Library do
     end)
   end
 
+  @doc """
+  Moves a finished file onto `rel`. Whatever was there goes to `_Quarantine`
+  first, because the library never deletes audio on its own. Call it last, inside
+  `transact_publication/1`.
+  """
+  @spec replace_file(Path.t(), String.t()) :: :ok | {:error, File.posix()}
+  def replace_file(source, rel) do
+    with :ok <- set_aside(rel), do: File.rename(source, abs_path(rel))
+  end
+
+  defp set_aside(rel) do
+    if File.exists?(abs_path(rel)) do
+      aside = ensure_unique(Path.join("_Quarantine", Path.basename(rel)))
+
+      with :ok <- File.mkdir_p(abs_path("_Quarantine")),
+           do: File.rename(abs_path(rel), abs_path(aside))
+    else
+      :ok
+    end
+  end
+
   defp lock_source(track) do
     case Tracks.lock_at_path(track.id, track.rel_path) do
       nil -> {:error, :source_missing}
