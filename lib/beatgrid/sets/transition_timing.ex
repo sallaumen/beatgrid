@@ -64,9 +64,21 @@ defmodule Beatgrid.Sets.TransitionTiming do
   defp finish_at_end?(_outgoing, _transition), do: false
 
   defp end_or_authored_exit(outgoing) do
-    case Marker.manual(outgoing, "outro") do
+    case authored_exit(outgoing) do
       nil -> {outgoing.duration_ms, :record_end}
-      %{"ms" => ms} -> {ms, :marker}
+      ms -> {ms, :marker}
+    end
+  end
+
+  @doc """
+  The exit the DJ marked, when the booth can honor it: like a taught exit, it has to
+  be in the back half of the record (`clampExitMs` in assets/js/dj/passage_timing.js).
+  """
+  @spec authored_exit(map()) :: non_neg_integer() | nil
+  def authored_exit(%{duration_ms: dur} = outgoing) do
+    case Marker.manual(outgoing, "outro") do
+      %{"ms" => ms} when not is_integer(dur) or ms * 2 >= dur -> ms
+      _missing_or_early -> nil
     end
   end
 
@@ -120,25 +132,30 @@ defmodule Beatgrid.Sets.TransitionTiming do
   defp learned_from(_transition, _outgoing), do: nil
 
   defp marker_exit(%{duration_ms: dur} = outgoing) when is_integer(dur) and dur > 0 do
-    {ms, source} = trusted_exit(derived_from_ms(outgoing), dur)
+    {ms, source} =
+      case authored_exit(outgoing) do
+        nil -> trusted_exit(derived_from_ms(outgoing), dur)
+        ms -> {ms, :marker}
+      end
+
     {ms |> min(dur - @min_tail_ms) |> max(0), source}
   end
 
   defp marker_exit(outgoing) do
-    case derived_from_ms(outgoing) do
+    case authored_exit(outgoing) || derived_from_ms(outgoing) do
       nil -> {nil, :fallback}
       ms -> {ms, :marker}
     end
   end
 
   defp derived_from_ms(outgoing) do
-    case Marker.manual(outgoing, "outro") || Marker.outro(outgoing) do
+    case Marker.outro(outgoing) do
       %{"ms" => ms} when is_integer(ms) -> ms
       _missing -> nil
     end
   end
 
-  # Only a marker in the final 30% is usable as a mix-out point.
+  # Only a detected marker in the final 30% is usable as a mix-out point.
   defp trusted_exit(ms, dur) when is_integer(ms) and ms * 10 >= dur * 7, do: {ms, :marker}
   defp trusted_exit(_untrusted, dur), do: {dur - @default_outro_window_ms, :fallback}
 end

@@ -181,7 +181,9 @@ def novelty_peaks(feat, dur_ms):
 
 def analyze_window(path, start_ms, end_ms):
     inner_a = start_ms + int((end_ms - start_ms) * 0.20)
-    inner_b = start_ms + int((end_ms - start_ms) * 0.85)
+    # One tempo and key describe one track. A stretch of hours, from a tracklist with a
+    # single time, would take gigabytes to say nothing.
+    inner_b = min(start_ms + int((end_ms - start_ms) * 0.85), inner_a + MAX_GAP_MS)
     if inner_b - inner_a < 1000:
         return None, None, None
     y = decode_window(path, inner_a, inner_b - inner_a, SR)
@@ -195,6 +197,8 @@ def analyze_window(path, start_ms, end_ms):
     min_i = int(np.argmax([np.corrcoef(np.roll(MINOR, i), chroma)[0, 1] for i in range(12)]))
     maj_c = np.corrcoef(np.roll(MAJOR, maj_i), chroma)[0, 1]
     min_c = np.corrcoef(np.roll(MINOR, min_i), chroma)[0, 1]
+    if np.isnan(min_c):  # silence has a flat chroma, which correlates with no key
+        return bpm, None, None
     return (bpm, maj_i, 1) if maj_c >= min_c else (bpm, min_i, 0)
 
 
