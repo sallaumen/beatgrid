@@ -51,3 +51,14 @@ test("no candidates is a decision only after audio analysis is available", t => 
   assert.equal(show.snapshot().awaitingAudio, false)
   assert.deepEqual(show.snapshot().events, [])
 })
+
+test("a tempo measured after the record was loaded still brings its gestures", t => {
+  const deck = {showTrack: {...track, bpm: null}, positionMs: () => 0}
+  const show = createShow({}, () => ({deck, until: Infinity}), recording)
+  t.after(() => show.setArmed(false))
+  show.setArmed(true)
+  assert.deepEqual(show.snapshot().events, [])
+  deck.showTrack.bpm = track.bpm // what the engine's supplyTempo does
+  show.tick()
+  assert.deepEqual(show.snapshot().events.map(e => e.endMs), [30_000, 65_000, 94_000])
+})

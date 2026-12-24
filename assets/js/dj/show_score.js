@@ -81,7 +81,7 @@ function overlapsRepeat(event, move) {
 const dryTaken = deck => DRY_FX.some(kind => deck.fx?.state(kind) === "on")
 
 export function createShow(ctx, transport, audioFor, onSettled) {
-  let armed = false, timer, track = null, plan = null, run = null
+  let armed = false, timer, track = null, plan = null, plannedBpm, run = null
   const history = new Map(), skipped = new Set()
 
   function finish(interrupt = false) {
@@ -127,10 +127,12 @@ export function createShow(ctx, transport, audioFor, onSettled) {
     const {deck, ready, neutral, until} = transport(true)
     bind(deck)
     if (!track) return
-    if (!plan) {
+    // The tempo of a freshly imported record can arrive while it plays.
+    if (!plan || plannedBpm !== track.bpm) {
       const audio = audioFor(track.id)
       if (!audio) return
       plan = planShow(track, audio)
+      plannedBpm = track.bpm
     }
     const pos = deck.positionMs(), rate = deck.playbackRate, now = ctx.currentTime
     if (run) {
