@@ -824,4 +824,16 @@ defmodule BeatgridWeb.DedupLiveTest do
     assert has_element?(view, "[data-duration-warning]", "início e o fim")
     assert has_element?(view, "#dedup-confirm-#{group.id}")
   end
+
+  @tag :tmp_dir
+  test "the copies' waves share one time scale", %{conn: conn, tmp_dir: root} do
+    %{group: group, keep: keep, dup: dup} = exact_pair(root)
+    keep |> Ecto.Changeset.change(duration_ms: 200_000) |> Beatgrid.Repo.update!()
+    dup |> Ecto.Changeset.change(duration_ms: 100_000) |> Beatgrid.Repo.update!()
+
+    {:ok, view, _html} = live(conn, ~p"/dedup")
+    # The half-length copy draws half of the lane; the rest stays blank.
+    assert has_element?(view, "#copy-wave-#{group.id}-#{keep.id}[data-to='1.0']")
+    assert has_element?(view, "#copy-wave-#{group.id}-#{dup.id}[data-to='2.0']")
+  end
 end
