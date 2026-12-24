@@ -27,6 +27,7 @@
 // the headphones either as channels 3/4 of a 4-channel interface (DJ2GO2
 // Touch main = 1/2, phones = 3/4) or via a routable MediaStream element.
 
+import {softTakeover} from "./soft_takeover.js"
 import {createShow} from "./show_score.js"
 import {isSectionCue} from "./section_cue.js"
 import {stageEffectSwitch} from "./effect_switch.js"
@@ -690,7 +691,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     deck.fx = createOneClickFx(ctx, deck, (name, payload) => emit(name, payload), undefined, transitioning,
       () => programDeck() === deck.id)
   }
-  const xfade = {a: ctx.createGain(), b: ctx.createGain(), pos: 0.5, curve: "smooth"}
+  const xfade = {a: ctx.createGain(), b: ctx.createGain(), pos: 0.5, goal: 0.5, curve: "smooth"}
   // The crossfader gain map: smooth equal-power for mixing, sharp cut for
   // scratching (the DJ toggles it). Transitions IGNORE this and always ramp
   // equal-power — a fired blend stays smooth regardless of the toggle.
@@ -1721,6 +1722,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function finishOutgoing(deck, token) {
     if (!ownsOutgoing(deck, token)) return
+    if (handKeepsOutgoing() && undoTransition(true).ok) return
     state.rescue.done = true
     if (deck.cueState === "preview") {
       // The old effect can end, but CUE now owns playback and pitch.
@@ -1951,7 +1953,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     setXfadeTo(sideOf(to.id), xfS)
 
     after(xfS + 0.2, () => {
-      if (ownsOutgoing(from, token) && from.cueState !== "preview") from.pause()
+      if (!ownsOutgoing(from, token) || from.cueState === "preview") return
+      if (handKeepsOutgoing() && undoTransition(true).ok) return
+      from.pause()
     })
     return xfS
   }
@@ -2444,6 +2448,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function animateXfadePos(target, seconds) {
     // UI-only mirror of the audio ramp: audio never depends on this rAF loop.
     cancelAnimationFrame(xfadeAnim)
+    xfade.goal = target
     const start = performance.now()
     const from = xfade.pos
     const tick = (t) => {
@@ -2475,6 +2480,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     param.setTargetAtTime(target, now, tau)
   }
 
+  const hands = {crossfader: softTakeover(), a: softTakeover(), b: softTakeover()}
+  function handTakes(control, next, step, at, goal) {
+    const answer = hands[control](next, step, at, goal)
+    if (answer === "away") emit("handAway", {control})
+    return answer === "takes"
+  }
+
   // Either adjacent MIDI code can be reported by a resting fader. Keep the
   // last applied position so a slow move accumulates past one hardware step.
   function reservedMidiJitter(previous, next, step) {
@@ -2494,7 +2506,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     faderVersion++
     xfadeGlide++
     cancelAnimationFrame(xfadeAnim)
-    xfade.pos = next
+    xfade.pos = xfade.goal = next
     const g2 = xfadeGains(xfade.pos)
     const saved = passage.current()
     if (saved?.kind === "blend" && saved.plan.blendCurve && g2[saved.pair.from] < 0.999) passage.mixChanged()
@@ -2503,6 +2515,22 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     balanceJogMix(g2)
     emit("xfadePos", {pos: xfade.pos, automated: false})
+    if (!handKeepsOutgoing()) handKeeps = null
+    else if (handKeeps !== state.transitionToken) {
+      const token = handKeeps = state.transitionToken
+      after(HAND_KEEPS_S, () => { if (handKeeps === token && handKeepsOutgoing()) undoTransition(true) })
+    }
+  }
+
+  // The DJ closed the incoming record by hand: the outgoing one stays on the floor, as
+  // with X. The wait lets a quick cut back and forth pass as part of the blend.
+  const HAND_KEEPS_S = 0.6
+  let handKeeps = null // the transition whose incoming side the hand is holding closed
+  function handKeepsOutgoing() {
+    const rescue = state.rescue
+    if (!rescue || rescue.done || state.faderVersion === faderVersion) return false
+    return ownsOutgoing(decks[rescue.deck], state.transitionToken) &&
+      xfadeGains(xfade.pos)[otherId(rescue.deck)] < 0.1
   }
 
   // Flip the crossfader gain map (smooth blend ↔ sharp scratch cut) and re-map
@@ -3174,6 +3202,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (!state.lastFireAt || performance.now() - state.lastFireAt > 30_000) {
       return {ok: false, reason: "nothing"}
     }
+    return undoTransition(keepFader)
+  }
+
+  function undoTransition(keepFader) {
     const rescue = state.rescue
     if (!rescue) return {ok: false, reason: "nothing"}
     const rescued = decks[rescue.deck]
@@ -3672,9 +3704,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     },
 
     setRate(deckId, rate, midiStep = 0) {
-      passage.arrive()
       const deck = decks[deckId]
       const next = Math.min(Math.max(rate, 1 - PITCH_RATE_CLAMP), 1 + PITCH_RATE_CLAMP)
+      if (midiStep && !handTakes(deckId, next, midiStep, deck.baseRate)) return
+      passage.arrive()
       if (reservedMidiJitter(deck.baseRate, next, midiStep) || keepQueuedTempo(deck, next)) return
       const retimed = deck.baseRate !== next
       if (retimed) show.cancel(deck)
@@ -3760,6 +3793,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     },
 
     setCrossfader(pos, midiStep) {
+      if (midiStep && !handTakes("crossfader", pos, midiStep, xfade.pos, xfade.goal)) return
       if (Math.abs(pos - xfade.pos) > (midiStep || 0) + Number.EPSILON) show.setArmed(false)
       setCrossfader(pos, midiStep)
     },
