@@ -39,4 +39,11 @@ defmodule Beatgrid.YouTube.Link do
   @spec url({:video | :playlist, String.t()}) :: String.t()
   def url({:video, id}), do: "https://www.youtube.com/watch?v=" <> id
   def url({:playlist, id}), do: "https://www.youtube.com/playlist?list=" <> id
+
+  @doc "The results page for a search, from its words in order; `nil` parts are left out."
+  @spec search_url([String.t() | nil]) :: String.t()
+  def search_url(words) do
+    query = words |> Enum.reject(&is_nil/1) |> Enum.join(" ")
+    "https://www.youtube.com/results?" <> URI.encode_query(search_query: query)
+  end
 end

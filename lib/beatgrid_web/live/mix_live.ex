@@ -9,6 +9,7 @@ defmodule BeatgridWeb.MixLive do
   alias Beatgrid.Library.{GenreFolders, Normalize}
   alias Beatgrid.Mixes
   alias Beatgrid.Mixes.Transition
+  alias Beatgrid.YouTube.Link
   alias BeatgridWeb.MixPresentation
   alias BeatgridWeb.TrackNavigation
   alias Phoenix.LiveView.JS
@@ -2719,7 +2720,7 @@ defmodule BeatgridWeb.MixLive do
     </button>
     <a
       :if={@state == :missing and @candidates == 0}
-      href={youtube_search_url(@seg)}
+      href={Link.search_url([@seg.artist, @seg.title])}
       target="_blank"
       rel="noopener"
       aria-label={"Buscar no YouTube: #{@seg.title} (nova aba)"}
@@ -2864,9 +2865,4 @@ defmodule BeatgridWeb.MixLive do
   defp camelot_label(:compatible), do: "compatível"
   # A distant key is the normal case in a live set, so it stays blank.
   defp camelot_label(_clash_or_unknown), do: nil
-
-  defp youtube_search_url(%{artist: a, title: t}) do
-    q = [a, t] |> Enum.reject(&is_nil/1) |> Enum.join(" ")
-    "https://www.youtube.com/results?search_query=" <> URI.encode(q)
-  end
 end
