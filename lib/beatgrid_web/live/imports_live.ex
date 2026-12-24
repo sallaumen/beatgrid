@@ -1737,7 +1737,12 @@ defmodule BeatgridWeb.ImportsLive do
     repeats = [nil, "", artist, title, "#{artist} - #{title}", "#{title} - #{artist}"]
     original = if source_title not in repeats, do: source_title
 
-    [artist, original] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" · ")
+    # A video title that already carries the artist says it once.
+    named? =
+      original && artist &&
+        String.contains?(String.downcase(original), String.downcase(artist))
+
+    [if(!named?, do: artist), original] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" · ")
   end
 
   defp gold_toggle_title(track, reason) do
