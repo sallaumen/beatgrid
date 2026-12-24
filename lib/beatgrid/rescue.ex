@@ -6,8 +6,9 @@ defmodule Beatgrid.Rescue do
   half-write on a brutal kill) — and restores them from the pre-gain backups
   under `_Backups/Gain`, or brings a dedup-quarantined copy back.
 
-  A restore re-measures loudness and resets the applied gain, so the Painel's
-  apply-gain flow picks the track up naturally afterwards.
+  A restore or an adopted copy resets the applied gain and gets its loudness
+  measured again, so the Painel's apply-gain flow picks the track up naturally
+  afterwards.
   """
 
   alias Beatgrid.Audio.IntegrityChecker
@@ -18,7 +19,7 @@ defmodule Beatgrid.Rescue do
   alias Beatgrid.Operations.Operation
   alias Beatgrid.Rescue.RescueQuery
   alias Beatgrid.Sets
-  alias Beatgrid.Workers.{IntegrityCheckWorker, RestoreBackupsWorker}
+  alias Beatgrid.Workers.{IntegrityCheckWorker, LoudnessWorker, RestoreBackupsWorker}
 
   @adapter Application.compile_env(
              :beatgrid,
@@ -160,9 +161,10 @@ defmodule Beatgrid.Rescue do
 
   @doc """
   Puts a candidate copy in a ghost's place: the file moves to the ghost's path
-  and the ghost's row (notes, markers, set seats) stays. A quarantined twin's
-  set seats move to the ghost and its now fileless row goes away. Nothing is
-  deleted from disk, and the recorded `:adopt` operation moves the file back.
+  and the ghost's row (notes, markers, set seats) stays, without the volume and
+  gain of the lost file. A quarantined twin's set seats move to the ghost and its
+  now fileless row goes away. Nothing is deleted from disk, and the recorded
+  `:adopt` operation moves the file back.
   """
   @spec adopt(Track.t(), :quarantine | :folder, String.t()) ::
           {:ok, Track.t()} | {:error, term()}
@@ -178,15 +180,13 @@ defmodule Beatgrid.Rescue do
   # The rename comes last: every catalogue failure rolls back before a file moves.
   defp publish_adoption(ghost, %{rel: rel, track: twin}) do
     dest = abs_path(ghost.rel_path)
+    bytes = %{content_sha256: FileInfo.sha256(abs_path(rel)), file_size_bytes: file_size(rel)}
 
     with %Track{} = current <- Tracks.lock_at_path(ghost.id, ghost.rel_path),
          false <- File.exists?(dest),
          {:ok, _seats} <- adopt_twin(twin, current),
-         {:ok, adopted} <-
-           Tracks.update(current, %{
-             content_sha256: FileInfo.sha256(abs_path(rel)),
-             file_size_bytes: file_size(rel)
-           }),
+         {:ok, adopted} <- Tracks.update(current, Map.merge(Track.unmeasured(), bytes)),
+         {:ok, _job} <- LoudnessWorker.enqueue(current.id),
          {:ok, _op} <-
            Operations.record(%{
              track_id: current.id,
@@ -233,13 +233,18 @@ defmodule Beatgrid.Rescue do
   """
   @spec release_adopted(Track.t(), String.t()) :: {:ok, Track.t()} | {:error, term()}
   def release_adopted(%Track{} = track, dest_rel) do
+    gone =
+      Track.unmeasured()
+      |> Map.merge(%{content_sha256: nil, file_size_bytes: nil})
+      |> Map.merge(integrity_attrs({:error, :enoent}))
+
     Library.transact_publication(fn ->
       src = abs_path(track.rel_path)
       dest = abs_path(dest_rel)
 
       with %Track{} = current <- Tracks.lock_at_path(track.id, track.rel_path),
            true <- File.exists?(src) and not File.exists?(dest),
-           {:ok, ghost} <- Tracks.update(current, integrity_attrs({:error, :enoent})),
+           {:ok, ghost} <- Tracks.update(current, gone),
            :ok <- File.mkdir_p(Path.dirname(dest)),
            :ok <- File.rename(src, dest) do
         broadcast({:integrity_checked, ghost.id})
@@ -336,17 +341,41 @@ defmodule Beatgrid.Rescue do
   @doc """
   Restores a damaged track's audio from its latest gain backup, then re-checks
   integrity so the census reflects the rescue immediately.
-  """
-  @spec restore_from_backup(Track.t()) :: {:ok, Track.t()} | {:error, term()}
-  def restore_from_backup(%Track{} = track) do
-    case Operations.latest_gain_backup(track.id) do
-      nil ->
-        {:error, :no_backup}
 
-      backup_rel ->
-        with {:ok, restored} <- Loudness.restore_gain_backup(track, backup_rel) do
-          recheck(restored)
-        end
+  The stored verdict can be old, so the file on disk is checked first: a healthy
+  one stays (`:file_healthy`), and a damaged one is not traded for a backup that is
+  damaged too (`:backup_corrupt`). With no file at all, a damaged backup still
+  comes back, marked corrupt. What the checker cannot judge does not block the
+  DJ's request: the replaced file waits in `_Quarantine`.
+  """
+  @spec restore_from_backup(Track.t()) ::
+          {:ok, Track.t()}
+          | {:error, :no_backup | :file_healthy | :backup_corrupt | term()}
+  def restore_from_backup(%Track{} = track) do
+    with rel when is_binary(rel) <- Operations.latest_gain_backup(track.id),
+         :ok <- still_damaged(track),
+         :ok <- improves(rel, track),
+         {:ok, restored} <- Loudness.restore_gain_backup(track, rel) do
+      recheck(restored)
+    else
+      nil -> {:error, :no_backup}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp still_damaged(track) do
+    case check(track) do
+      {:ok, %Track{integrity_status: :ok}} -> {:error, :file_healthy}
+      _damaged_or_unjudged -> :ok
+    end
+  end
+
+  defp improves(backup_rel, track) do
+    with {:error, {:corrupt, _message}} <- @adapter.check(abs_path(backup_rel)),
+         true <- File.exists?(abs_path(track.rel_path)) do
+      {:error, :backup_corrupt}
+    else
+      _playable_unjudged_or_no_file -> :ok
     end
   end
 
@@ -374,21 +403,21 @@ defmodule Beatgrid.Rescue do
   @doc """
   Restores the given tracks from their backups and counts what happened. A
   track is restored only while it is still present in the library and its
-  integrity check still reports a missing or corrupt file.
+  integrity check still reports a missing or corrupt file. One that healed in the
+  meantime counts as neither, and one whose backup is damaged counts as failed.
   """
   @spec restore_from_backups([Ecto.UUID.t()]) :: Beatgrid.Events.restore_result()
   def restore_from_backups(track_ids) do
     results =
       for id <- track_ids,
           %Track{status: :present, integrity_status: status} = track <- [Tracks.get(id)],
-          status in [:missing_file, :corrupt] do
-        restore_from_backup(track)
-      end
+          status in [:missing_file, :corrupt],
+          result = restore_from_backup(track),
+          result != {:error, :file_healthy},
+          do: result
 
-    %{
-      restored: Enum.count(results, &match?({:ok, _}, &1)),
-      failed: Enum.count(results, &(not match?({:ok, _}, &1)))
-    }
+    playable = Enum.count(results, &match?({:ok, %{integrity_status: s}} when s != :corrupt, &1))
+    %{restored: playable, failed: length(results) - playable}
   end
 
   @doc "Broadcast a restore-all result from the background worker (contract: `Beatgrid.Events`)."

@@ -18,7 +18,7 @@ defmodule Beatgrid.RescueTest do
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Rescue
   alias Beatgrid.Sets.RecSetQuery
-  alias Beatgrid.Workers.{IntegrityCheckWorker, RestoreBackupsWorker}
+  alias Beatgrid.Workers.{IntegrityCheckWorker, LoudnessWorker, RestoreBackupsWorker}
 
   defp root, do: Library.library_root()
 
@@ -44,6 +44,17 @@ defmodule Beatgrid.RescueTest do
       })
 
     backup_rel
+  end
+
+  # The verdict follows the bytes at the path, as ffmpeg's does.
+  defp judge_files do
+    stub(IntegrityCheckerMock, :check, fn path ->
+      case File.read(path) do
+        {:ok, "damaged" <> _rest} -> {:error, {:corrupt, "Header missing"}}
+        {:ok, _audio} -> :ok
+        {:error, :enoent} -> {:error, :enoent}
+      end
+    end)
   end
 
   describe "check/1" do
@@ -151,7 +162,7 @@ defmodule Beatgrid.RescueTest do
         {:ok, %{lufs: -16.2, true_peak: -2.0, lra: 5.0}}
       end)
 
-      expect(IntegrityCheckerMock, :check, fn _path -> :ok end)
+      judge_files()
 
       # The explicit restore finishes checking the recovered file even while a set is playing.
       :ok = QuietMode.activate()
@@ -195,7 +206,7 @@ defmodule Beatgrid.RescueTest do
       assert [%{backup_rel: offered}] = Rescue.damaged()
       assert Path.basename(offered) == "newer.mp3"
       expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -16.2, true_peak: -2.0}} end)
-      expect(IntegrityCheckerMock, :check, fn _ -> :ok end)
+      judge_files()
       assert {:ok, restored} = Rescue.restore_from_backup(track)
       assert File.read!(Path.join(root(), restored.rel_path)) == "newer"
     end
@@ -210,7 +221,7 @@ defmodule Beatgrid.RescueTest do
         {:ok, %{lufs: -16.2, true_peak: -2.0, lra: 5.0}}
       end)
 
-      expect(IntegrityCheckerMock, :check, fn _path -> {:error, {:unchecked, :timeout}} end)
+      stub(IntegrityCheckerMock, :check, fn _path -> {:error, {:unchecked, :timeout}} end)
 
       assert {:ok, restored} = Rescue.restore_from_backup(track)
       assert File.read!(Path.join(root(), track.rel_path)) == "original-audio"
@@ -221,6 +232,92 @@ defmodule Beatgrid.RescueTest do
     test "without a backup on disk it refuses instead of guessing" do
       track = insert(:track, status: :present, rel_path: "s.mp3", integrity_status: :corrupt)
       assert {:error, :no_backup} = Rescue.restore_from_backup(track)
+    end
+
+    test "a file put back by hand stays, whatever the old verdict says" do
+      judge_files()
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -16.0, true_peak: -2.0, lra: 4.0}} end)
+
+      for verdict <- [:corrupt, :missing_file] do
+        track = insert(:track, rel_path: "Forró/#{verdict}.mp3", integrity_status: verdict)
+        path = write_file(track.rel_path, "good-replacement")
+        gain_backup!(track, "old-original")
+
+        assert %{restored: 0, failed: 0} = Rescue.restore_from_backups([track.id])
+        assert File.read!(path) == "good-replacement"
+        assert Library.Tracks.get(track.id).integrity_status == :ok
+        assert {:error, :file_healthy} = Rescue.restore_from_backup(track)
+      end
+    end
+
+    test "the damaged file a backup replaces waits in the quarantine folder" do
+      judge_files()
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}} end)
+
+      track =
+        insert(:track,
+          rel_path: "Forró/ruim.mp3",
+          integrity_status: :corrupt,
+          gain_applied_db: 6.0,
+          gain_applied_at: ~U[2026-01-01 00:00:00Z]
+        )
+
+      path = write_file(track.rel_path, "damaged-current")
+      gain_backup!(track, "original-audio")
+
+      assert %{restored: 1, failed: 0} = Rescue.restore_from_backups([track.id])
+      assert File.read!(path) == "original-audio"
+      assert File.read!(Path.join(root(), "_Quarantine/ruim.mp3")) == "damaged-current"
+    end
+
+    test "a backup that is damaged too neither replaces the file nor counts as restored" do
+      judge_files()
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}} end)
+
+      track =
+        insert(:track,
+          rel_path: "Forró/ruim.mp3",
+          integrity_status: :corrupt,
+          gain_applied_db: 6.0,
+          gain_applied_at: ~U[2026-01-01 00:00:00Z]
+        )
+
+      path = write_file(track.rel_path, "damaged-current")
+      gain_backup!(track, "damaged-backup")
+
+      assert %{restored: 0, failed: 1} = Rescue.restore_from_backups([track.id])
+      assert File.read!(path) == "damaged-current"
+      assert Library.Tracks.get(track.id).gain_applied_db == 6.0
+    end
+
+    test "undoing the gain of a damaged track drops the verdict of the replaced file" do
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}} end)
+
+      track =
+        insert(:track,
+          rel_path: "Forró/ruim.mp3",
+          integrity_status: :corrupt,
+          integrity_error: "Header missing"
+        )
+
+      write_file(track.rel_path, "damaged-current")
+      gain_backup!(track, "original-audio")
+
+      gain = Operations.latest_gain_operation(track.id)
+      assert :undone = Operations.undo_operation(gain)
+      assert %{integrity_status: :unchecked, integrity_error: nil} = Library.Tracks.get(track.id)
+      assert File.read!(Path.join(root(), "_Quarantine/ruim.mp3")) == "damaged-current"
+    end
+
+    test "with no file left a damaged backup comes back, but not as a success" do
+      judge_files()
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}} end)
+      track = insert(:track, rel_path: "Forró/sumida.mp3", integrity_status: :missing_file)
+      gain_backup!(track, "damaged-backup")
+
+      assert %{restored: 0, failed: 1} = Rescue.restore_from_backups([track.id])
+      assert File.read!(Path.join(root(), track.rel_path)) == "damaged-backup"
+      assert Library.Tracks.get(track.id).integrity_status == :corrupt
     end
   end
 
@@ -240,7 +337,7 @@ defmodule Beatgrid.RescueTest do
       {:ok, %{lufs: -15.0, true_peak: -1.5, lra: 4.0}}
     end)
 
-    expect(IntegrityCheckerMock, :check, fn _path -> :ok end)
+    judge_files()
 
     :ok = Rescue.subscribe()
     assert {:ok, 1} = Rescue.enqueue_restore_all()
@@ -492,6 +589,50 @@ defmodule Beatgrid.RescueTest do
       assert File.read!(ctx.conflict) == "conflict-audio"
       refute File.exists?(Path.join(root(), adopted.rel_path))
       assert %{integrity_status: :missing_file} = Library.Tracks.get(adopted.id)
+    end
+
+    test "the adopted copy gets its own volume, not the lost file's", ctx do
+      gain_backup!(ctx.ghost, "lost-original")
+
+      {:ok, ghost} =
+        Library.Tracks.update(ctx.ghost, %{
+          loudness_lufs: -14.0,
+          true_peak_dbtp: -2.0,
+          loudness_attempted_at: ~U[2026-01-01 00:00:00Z],
+          original_loudness_lufs: -20.0,
+          gain_applied_db: 6.0,
+          gain_applied_at: ~U[2026-01-01 00:00:00Z]
+        })
+
+      judge_files()
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}} end)
+
+      assert {:ok, adopted} = Rescue.adopt(ghost, :quarantine, ctx.twin.id)
+      assert %{integrity_status: :ok, loudness_lufs: nil, gain_applied_at: nil} = adopted
+      assert %{original_loudness_lufs: nil, gain_applied_db: nil} = adopted
+      assert [job] = all_enqueued(worker: LoudnessWorker)
+      assert :ok = perform_job(LoudnessWorker, job.args)
+      assert [%{id: pending}] = Beatgrid.Loudness.gain_pending()
+      assert pending == ghost.id
+
+      # the lost file's gain can still be undone, and the adopted copy survives it
+      gain = Operations.latest_gain_operation(ghost.id)
+      assert :undone = Operations.undo_operation(gain)
+      assert File.read!(Path.join(root(), ghost.rel_path)) == "lost-original"
+      aside = Path.join("_Quarantine", Path.basename(ghost.rel_path))
+      assert File.read!(Path.join(root(), aside)) == "the-real-audio"
+    end
+
+    test "undoing an adoption takes the copy's size and volume with it", ctx do
+      judge_files()
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}} end)
+
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :quarantine, ctx.twin.id)
+      assert {:ok, _measured} = Beatgrid.Loudness.measure_track(adopted)
+      assert {:ok, ghost} = Rescue.undo_adoption(adopted)
+
+      assert %{integrity_status: :missing_file, loudness_lufs: nil} = ghost
+      assert %{content_sha256: nil, file_size_bytes: nil} = ghost
     end
 
     test "refuses a file that is not one of the ghost's candidates", ctx do

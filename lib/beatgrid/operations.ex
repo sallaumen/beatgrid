@@ -48,6 +48,10 @@ defmodule Beatgrid.Operations do
 
   defdelegate current_gains(track_ids), to: OperationQuery
 
+  @doc "Whether the app wrote or put back the track's genre tag after this operation."
+  @spec tagged_since?(Operation.t()) :: boolean()
+  defdelegate tagged_since?(operation), to: OperationQuery
+
   @doc "Latest quarantine moves that still have an applied operation to undo."
   @spec current_quarantines([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => Operation.t()}
   defdelegate current_quarantines(track_ids), to: OperationQuery

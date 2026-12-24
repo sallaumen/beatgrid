@@ -6,7 +6,7 @@ defmodule Beatgrid.Workers.IntegrityCheckWorker do
   use Oban.Worker,
     queue: :analysis,
     max_attempts: 2,
-    unique: [period: 300, keys: [:track_id], states: :incomplete]
+    unique: [period: :infinity, keys: [:track_id], states: :incomplete]
 
   alias Beatgrid.Library.{Preparation, Tracks}
   alias Beatgrid.Rescue
