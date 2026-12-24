@@ -2412,6 +2412,7 @@ defmodule BeatgridWeb.RecSetLive do
                         return {row, anchor: target.dataset.track, after: belowMiddle(event, row)};
                       },
                       commit: ({anchor, after}, {set, track}) => {
+                        this.tape.dropped();
                         this.pushEvent("drop", {set_id: set, track, anchor, after});
                       }
                     });

@@ -145,7 +145,7 @@ export function mountSetTape(scroll) {
 
   // A new order glides from where each record was on screen, so the eye keeps the one that
   // moved. It starts with the next frame, once the page has brought that record into view.
-  let was = null
+  let was = null, carried = -Infinity
   const rows = () => [...scroll.querySelectorAll("li[data-track]:not([hidden])")]
   const places = () => new Map(rows().map((row, n) => [row.id, {row, n, y: row.offsetTop - scroll.scrollTop}]))
   function glide(before) {
@@ -165,10 +165,12 @@ export function mountSetTape(scroll) {
   refresh()
   return {
     remember() { was = places() },
+    // The hand already carried this record to its place: nothing left to show.
+    dropped() { carried = performance.now() },
     updated() {
       const before = was
       refresh()
-      if (before?.size) requestAnimationFrame(() => glide(before))
+      if (before?.size && performance.now() - carried > 2_000) requestAnimationFrame(() => glide(before))
     },
     destroy() {
       life.abort()
