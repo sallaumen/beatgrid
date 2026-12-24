@@ -207,7 +207,7 @@ defmodule Beatgrid.SoundchartsTest do
       assert unlinked.sc_attempted_at
     end
 
-    test "a title longer than its column is paid once and kept whole in raw" do
+    test "a very long title is paid once and kept whole" do
       title = "Pot-pourri: " <> String.duplicate("Asa Branca / ", 25)
       tracks = insert_pair(:track, tag_title: "Pot-pourri", norm_title: "pot pourri")
       item = %{uuid: "uuid-1", name: "Pot-pourri", credit_name: "Trio", release_date: nil}
@@ -223,7 +223,7 @@ defmodule Beatgrid.SoundchartsTest do
         assert {:ok, song} = Soundcharts.resolve_track(track)
         assert Tracks.get(track.id).soundcharts_song_id == song.id
         assert %{tempo_bpm: 141.57, camelot: "10A", raw: %{"name" => ^title}} = Repo.reload!(song)
-        assert String.starts_with?(title, song.name)
+        assert song.name == title
       end
     end
 
@@ -468,7 +468,7 @@ defmodule Beatgrid.SoundchartsTest do
   end
 
   describe "backfill/0" do
-    test "a cached title longer than its column does not stop the run" do
+    test "a very long cached title does not stop the run" do
       title = String.duplicate("Asa Branca / ", 25)
       raw = %{"uuid" => "long", "name" => title, "duration" => 200}
       long = insert(:soundcharts_song, sc_uuid: "long", raw: raw)
