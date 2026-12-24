@@ -76,7 +76,6 @@ defmodule BeatgridWeb.ReviewLiveTest do
     assert html =~ "Renomeações"
     assert html =~ "Classificação"
     assert html =~ "Auditoria"
-    assert html =~ "Djavan - Sina.mp3"
     assert has_element?(view, "##{suggestion.id} dl dt", "Atual")
     assert has_element?(view, "##{suggestion.id} dl dt", "Proposta")
     assert has_element?(view, "##{suggestion.id} dl dd", "Djavan - Sina.mp3")

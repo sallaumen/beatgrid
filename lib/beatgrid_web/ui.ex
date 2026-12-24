@@ -7,6 +7,7 @@ defmodule BeatgridWeb.UI do
   use Phoenix.Component
 
   alias Beatgrid.Library.{Health, Marker}
+  alias BeatgridWeb.NameDiff
   alias BeatgridWeb.UI.Format
   alias Phoenix.LiveView.JS
 
@@ -1086,14 +1087,20 @@ defmodule BeatgridWeb.UI do
   attr :cover_src, :string, default: nil, doc: "album art URL"
   attr :playing?, :boolean, default: false, doc: "true when this card's track is the current one"
   slot :extra, doc: "optional extra action buttons (e.g. audit-tab actions)"
+  slot :action, doc: "optional quiet action beside Editar"
 
   def suggestion_card(assigns) do
+    {from_parts, to_parts} =
+      if assigns.type == :rename, do: NameDiff.parts(assigns.from, assigns.to), else: {[], []}
+
+    assigns = assign(assigns, from_parts: from_parts, to_parts: to_parts)
+
     ~H"""
     <article
       id={@id}
       aria-labelledby={"review-title-#{@id}"}
       class={[
-        "booth-feedback grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 px-2 py-3 @2xl:grid-cols-[auto_minmax(0,3fr)_minmax(0,4fr)_auto] @2xl:px-3",
+        "booth-feedback grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 px-2 py-2 @2xl:grid-cols-[auto_minmax(0,1fr)_minmax(0,2fr)_auto] @2xl:px-3",
         @selected && "bg-green/5",
         @status == :rejected && "bg-coral/5",
         @playing? && "ring-1 ring-inset ring-primary/50"
@@ -1142,38 +1149,31 @@ defmodule BeatgridWeb.UI do
       </div>
 
       <div class="col-span-full min-w-0 @2xl:col-span-1">
+        <%!-- Stacked in one mono column, the two names line up and the change shows itself. --%>
+        <dl :if={!@editing and @type == :rename} class="font-mono text-body leading-[1.5]">
+          <dt class="sr-only">Atual</dt>
+          <dd class="text-ink-muted [overflow-wrap:anywhere]">
+            <.name_parts parts={@from_parts} changed="text-coral-soft" />
+          </dd>
+          <dt class="sr-only">Proposta</dt>
+          <dd class="text-ink [overflow-wrap:anywhere]">
+            <.name_parts parts={@to_parts} changed="rounded-xs bg-green/12 text-green" />
+          </dd>
+        </dl>
         <dl
-          :if={!@editing}
-          class={[
-            "grid gap-x-3 gap-y-2",
-            if(@type == :classification, do: "grid-cols-2", else: "@md:grid-cols-2")
-          ]}
+          :if={!@editing and @type == :classification}
+          class="flex flex-wrap items-center gap-x-2 gap-y-1"
         >
-          <div class="min-w-0">
-            <dt class="text-caption font-medium text-ink-muted">Atual</dt>
-            <dd class="mt-1 min-w-0 break-words">
-              <%= if @type == :classification do %>
-                <.folder_badge :if={@from_folder} folder={@from_folder} />
-                <span :if={!@from_folder} class="text-body text-ink-secondary">Inbox</span>
-              <% else %>
-                <span class="font-mono text-body text-ink-secondary [overflow-wrap:anywhere]">{@from ||
-                  "—"}</span>
-              <% end %>
-            </dd>
-          </div>
-          <div class="min-w-0">
-            <dt class="flex items-center gap-1 text-caption font-medium text-green">
-              <span class="hero-arrow-right-mini size-3" aria-hidden="true" /> Proposta
-            </dt>
-            <dd class="mt-1 min-w-0 break-words">
-              <%= if @type == :classification do %>
-                <.folder_badge folder={@to} />
-              <% else %>
-                <span class="font-mono text-body font-medium text-ink [overflow-wrap:anywhere]">{@to ||
-                  "—"}</span>
-              <% end %>
-            </dd>
-          </div>
+          <dt class="sr-only">Atual</dt>
+          <dd class="min-w-0">
+            <.folder_badge :if={@from_folder} folder={@from_folder} />
+            <span :if={!@from_folder} class="text-body text-ink-secondary">Inbox</span>
+          </dd>
+          <dt class="flex items-center text-green">
+            <span class="hero-arrow-right-mini size-4" aria-hidden="true" />
+            <span class="sr-only">Proposta</span>
+          </dt>
+          <dd class="min-w-0"><.folder_badge folder={@to} /></dd>
         </dl>
 
         <form
@@ -1220,6 +1220,12 @@ defmodule BeatgridWeb.UI do
             </button>
           </div>
         </form>
+        <p
+          :if={@rationale}
+          class="mt-0.5 text-body-sm text-ink-secondary [overflow-wrap:anywhere]"
+        >
+          <span class="font-semibold text-ink-muted">IA:</span> {@rationale}
+        </p>
       </div>
 
       <p
@@ -1227,12 +1233,6 @@ defmodule BeatgridWeb.UI do
         class="col-span-full text-body text-ink-secondary @2xl:col-start-2 @2xl:col-end-5"
       >
         {@apply_error}
-      </p>
-      <p
-        :if={@rationale}
-        class="col-span-full text-body leading-relaxed text-ink-secondary [overflow-wrap:anywhere] @2xl:col-start-2 @2xl:col-end-5"
-      >
-        <span class="font-semibold text-ink-muted">IA:</span> {@rationale}
       </p>
 
       <div class="col-span-full flex flex-wrap items-center gap-1.5 @2xl:col-span-1 @2xl:col-start-4 @2xl:row-start-1 @2xl:justify-end">
@@ -1256,6 +1256,7 @@ defmodule BeatgridWeb.UI do
           </span>
           {if @selected, do: "Marcada", else: "Marcar"}
         </button>
+        {render_slot(@action)}
         <span
           :if={@status == :rejected}
           class="rounded-md border border-coral/30 bg-coral/10 px-3 py-2 text-center text-body font-semibold text-coral"
@@ -1295,6 +1296,19 @@ defmodule BeatgridWeb.UI do
         {render_slot(@extra)}
       </div>
     </article>
+    """
+  end
+
+  attr :parts, :list, required: true
+  attr :changed, :string, required: true
+
+  defp name_parts(assigns) do
+    ~H"""
+    <span
+      :for={{kind, text} <- @parts}
+      class={["whitespace-pre-wrap", kind == :changed && @changed]}
+      phx-no-format
+    >{text}</span>
     """
   end
 
