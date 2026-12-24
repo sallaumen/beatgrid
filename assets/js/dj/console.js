@@ -152,9 +152,11 @@ export const DjConsole = {
           this.pushEvent("deck_error", {deck, track_id: trackId, was_playing: wasPlaying})
           this.log(`⚠ erro no deck ${deck.toUpperCase()} — pulando a faixa`)
           if (this.online) return
-          if (wasPlaying) this.playReserve(trackId)
+          if (wasPlaying) this.playReserve(trackId, true)
           else if (this.hint?.deck === deck) {
+            this.reserve.drop(trackId)
             this.hint = null
+            this.engine.clearHint()
             this.armReserve()
           }
         },
@@ -603,10 +605,11 @@ export const DjConsole = {
     if (hint) this.armHint(hint)
   },
 
-  // A record ended or failed with nothing armed. As with a server, only Auto goes on alone.
-  playReserve(trackId) {
+  // A record ended or failed with nothing armed. As with a server, only Auto goes on alone after
+  // an ending, and a failure on air is always covered.
+  playReserve(trackId, failed = false) {
     const {auto, activeDeck} = this.engine.snapshot()
-    if (this.online || !auto) return
+    if (this.online || !(auto || failed)) return
     const next = this.reserve.after(trackId)
     if (!next) {
       this.ranDry = {deck: activeDeck || "a", track_id: trackId}
@@ -894,6 +897,11 @@ export const DjConsole = {
     this.lastPlayedId = trackId
     this.played.add(trackId)
     this.pendingLoad = this.ranDry = null
+    if (!this.online) {
+      // Nobody else drops a hint that follows another record: PLAY on the armed deck, or X.
+      if (this.hint?.source_track_id !== trackId) this.hint = null
+      if (this.pendingHint?.source_track_id !== trackId) this.pendingHint = null
+    }
     this.armReserve()
     this.paintReserve()
   },

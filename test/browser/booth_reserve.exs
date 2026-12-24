@@ -18,9 +18,11 @@ BrowserFixture.run(fn url ->
       byte_size(pcm)::little-32, pcm::binary>>
 
   tracks =
-    for name <- ["Primeira", "Segunda", "Terceira", "Quarta"] do
+    for name <- ["Primeira", "Segunda", "Terceira", "Quebrada", "Quarta"] do
       filename = name <> ".wav"
-      File.write!(Path.join(Library.library_root(), filename), wav)
+      # The browser gets this one whole and cannot open it. It comes up with no server to skip it.
+      audio = if name == "Quebrada", do: "not audio", else: wav
+      File.write!(Path.join(Library.library_root(), filename), audio)
 
       Factory.insert(:track,
         rel_path: filename,
@@ -35,6 +37,7 @@ BrowserFixture.run(fn url ->
 
   for track <- tracks, do: {:ok, _} = Sets.append(set, track)
   {:ok, _} = Sets.connect_all(set)
+  playable = Enum.reject(tracks, &(&1.tag_title == "Quebrada"))
 
   {_output, status} =
     System.cmd("node", [Path.join(__DIR__, "booth_reserve.mjs")],
@@ -43,7 +46,7 @@ BrowserFixture.run(fn url ->
       env: [
         {"BEATGRID_FIXTURE_URL", url},
         {"BEATGRID_FIXTURE_SET", set.id},
-        {"BEATGRID_TRACKS", Enum.map_join(tracks, ",", & &1.id)}
+        {"BEATGRID_TRACKS", Enum.map_join(playable, ",", & &1.id)}
       ]
     )
 

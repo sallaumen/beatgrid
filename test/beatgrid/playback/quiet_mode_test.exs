@@ -92,7 +92,7 @@ defmodule Beatgrid.Playback.QuietModeTest do
     refute QuietMode.active?(__MODULE__.Server)
   end
 
-  describe "a connection that falls during a set" do
+  describe "a silence that may not be the end of the music" do
     setup do
       server = __MODULE__.Graceful
 
@@ -120,8 +120,18 @@ defmodule Beatgrid.Playback.QuietModeTest do
       assert QuietMode.active?(server)
 
       assert :ok = QuietMode.deactivate(server)
-      assert_receive {:resume, :all}
+      assert_receive {:resume, :all}, 1_000
       refute QuietMode.active?(server)
+    end
+
+    test "a pause between two records lets no maintenance out", %{server: server} do
+      assert :ok = QuietMode.activate(server)
+      assert_receive {:pause, :all}
+      assert :ok = QuietMode.deactivate(server)
+      assert QuietMode.active?(server)
+      assert :ok = QuietMode.activate(server)
+      refute_receive {:resume, :all}, 250
+      assert QuietMode.active?(server)
     end
 
     test "resumes maintenance when nobody comes back", %{server: server} do
