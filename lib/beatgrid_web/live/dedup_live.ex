@@ -1138,6 +1138,7 @@ defmodule BeatgridWeb.DedupLive do
         different_count: Enum.count(rows, & &1.different?),
         divergence: artist_divergence(members),
         members: members,
+        longest_ms: members |> Enum.map(&(&1.track.duration_ms || 0)) |> Enum.max(fn -> 0 end),
         group_label: group_title(assigns.group, members),
         leaving_tags: if(keeper, do: leaving_tags(members, keeper), else: []),
         timing_warning: timing_message(Dedup.timing_warning(assigns.group)),
@@ -1268,6 +1269,34 @@ defmodule BeatgridWeb.DedupLive do
             </tr>
           </thead>
           <tbody>
+            <%!-- The copies on one time scale: the same recording, a cut one and another
+                  version each look like what they are. --%>
+            <tr :if={@longest_ms > 0} data-copy-waves class="border-t border-white/6">
+              <th
+                scope="row"
+                class="sticky left-0 z-10 whitespace-nowrap bg-surface px-4 py-1.5 text-left text-body-sm font-normal text-ink-muted"
+              >
+                Onda
+              </th>
+              <td
+                :for={member <- @members}
+                class={["px-3 py-1.5", member.track_id == @keeper_id && "bg-green/5"]}
+              >
+                <canvas
+                  :if={(member.track.duration_ms || 0) > 0}
+                  id={"copy-wave-#{@group.id}-#{member.track_id}"}
+                  phx-hook=".CopyWave"
+                  phx-update="ignore"
+                  data-src={
+                    ~p"/audio/#{member.track_id}/waveform?v=#{DateTime.to_unix(member.track.updated_at)}"
+                  }
+                  data-to={@longest_ms / member.track.duration_ms}
+                  aria-hidden="true"
+                  class="block h-9 w-full text-ink-secondary"
+                />
+                <span class="sr-only">Desenho do volume ao longo da gravação</span>
+              </td>
+            </tr>
             <tr
               :for={row <- @rows}
               data-quality={if row.different?, do: "different", else: "equal"}
@@ -1310,6 +1339,25 @@ defmodule BeatgridWeb.DedupLive do
         </table>
       </div>
 
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".CopyWave">
+        import {mountTrackWave} from "@/js/track_wave.js"
+        // Many groups can wait below: a copy is read when its row comes near the screen.
+        export default {
+          mounted() {
+            this.wave = mountTrackWave(this.el, {from: 0, to: Number(this.el.dataset.to)});
+            this.near = new IntersectionObserver(entries => {
+              if (!entries.some(entry => entry.isIntersecting)) return;
+              this.near.disconnect();
+              this.wave.show(this.el.dataset.src);
+            }, {rootMargin: "200px"});
+            this.near.observe(this.el);
+          },
+          destroyed() {
+            this.near.disconnect();
+            this.wave.destroy();
+          },
+        };
+      </script>
       <footer class="flex flex-wrap items-center justify-end gap-2 border-t border-white/6 px-4 py-3">
         <p
           :if={@leaving_tags != []}

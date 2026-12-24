@@ -2161,6 +2161,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const gap = {
       naturalEnding: Boolean(naturalGap),
       fromTrackId: event.fromTrackId,
+      fromMs: event.atMs,
       durationMs: naturalGap ? remainingRestMs(getDeckAudio(from.trackId), timingOf(from), transition.ending_gap_ms) : Math.max(transition.gap_ms ?? 3000, 0),
       deadline: null,
       timer: null,
@@ -3146,6 +3147,15 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     emit("mixApplied", {deck: rescued.id, mix: deckMix(rescued.id)})
   }
 
+  // A breather's last phrase fades to the end of the record. A jump back before it means
+  // the song goes on: undo the phrase, and let the breather wait for its point again.
+  function leaveBreatherTail(deck, ms) {
+    const gap = state.breatherGap
+    if (!gap || gap.deadline !== null || ms >= gap.fromMs || !deck.audible() ||
+        !ownsOutgoing(deck, state.transitionToken)) return
+    restoreOutgoing(deck, decks[otherId(deck.id)], xfade.pos, true)
+  }
+
   function pauseTransport(deck) {
     show.cancel(deck)
     state.cancelEntry?.()
@@ -3547,6 +3557,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     cueTo(deckId, ms) {
       const deck = decks[deckId]
       if (deck.trackId == null) return
+      leaveBreatherTail(deck, ms)
       placePlatter(deck, ms / 1000)
       const pattern = autoScratch[deckId]
       if (scratch[deckId].active && (jog[deckId].held || pattern)) {
