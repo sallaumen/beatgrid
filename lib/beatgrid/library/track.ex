@@ -182,6 +182,27 @@ defmodule Beatgrid.Library.Track do
     }
   end
 
+  @doc """
+  Clears everything read from the audio, for a track whose file becomes another recording:
+  `unmeasured/0` plus length, tempo, key and beats. What the DJ typed is not here.
+  """
+  @spec unread() :: map()
+  def unread do
+    Map.merge(unmeasured(), %{
+      content_sha256: nil,
+      file_size_bytes: nil,
+      bitrate_kbps: nil,
+      sample_rate_hz: nil,
+      channels: nil,
+      duration_ms: nil,
+      quality_issues: [],
+      bpm_detected: nil,
+      camelot_detected: nil,
+      analyzed_at: nil,
+      beat_times_ms: nil
+    })
+  end
+
   @doc "Preserve reviewed credits, source details and manual tag edits when reading a file again."
   @spec preserve_catalogue_fields(map(), t() | nil) :: map()
   def preserve_catalogue_fields(attrs, nil), do: attrs

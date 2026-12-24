@@ -448,6 +448,11 @@ defmodule BeatgridWeb.RescueLiveTest do
         "Forró Roots/Edmilson Sanfoneiro - Agora Vou Dançar.sync-conflict-20260702-073009-OVVAN4O.mp3"
 
       File.write!(root_path(conflict), "conflict")
+
+      stub(Beatgrid.Audio.Mock, :read_metadata, fn _path ->
+        {:ok, %Beatgrid.Audio.Metadata{duration_ms: 200_000}}
+      end)
+
       %{ghost: ghost, twin: twin, conflict: conflict}
     end
 
@@ -475,7 +480,7 @@ defmodule BeatgridWeb.RescueLiveTest do
       |> element("#{card} [data-candidate=quarantine] button[phx-click=adopt]")
       |> render_click()
 
-      assert [only] = Tracks.list_by([])
+      assert [only] = Tracks.list_by(status: :present)
       assert only.id == ctx.ghost.id
       assert only.personal_note == "abre o baile"
       assert File.read!(root_path(ctx.ghost.rel_path)) == "audio"
@@ -487,7 +492,8 @@ defmodule BeatgridWeb.RescueLiveTest do
       assert has_element?(view, "#resolvida-#{ctx.ghost.id}", "Consertada")
 
       view |> element("#resolvida-#{ctx.ghost.id} button", "Desfazer") |> render_click()
-      assert has_element?(view, card, "Solto na quarentena")
+      assert has_element?(view, "#{card} [data-candidate=quarantine]", ctx.twin.rel_path)
+      assert has_element?(view, "#arquivo-#{ctx.twin.id}[data-verdict=fixes]")
       refute File.exists?(root_path(ctx.ghost.rel_path))
       assert File.read!(root_path(ctx.twin.rel_path)) == "audio"
     end
@@ -515,7 +521,7 @@ defmodule BeatgridWeb.RescueLiveTest do
       assert has_element?(view, "#armed-#{ctx.twin.id} dd", ctx.ghost.rel_path)
       view |> element("#armed-#{ctx.twin.id} button[phx-click=unquarantine]") |> render_click()
 
-      assert [only] = Tracks.list_by([])
+      assert [only] = Tracks.list_by(status: :present)
       assert only.id == ctx.ghost.id
       assert only.rel_path == ctx.ghost.rel_path
     end

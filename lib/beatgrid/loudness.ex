@@ -14,7 +14,7 @@ defmodule Beatgrid.Loudness do
   alias Beatgrid.Repo
   alias Beatgrid.Settings
   alias Beatgrid.Tagging
-  alias Beatgrid.Workers.{GainApplyWorker, LoudnessWorker}
+  alias Beatgrid.Workers.{AnalyzeWorker, GainApplyWorker, LoudnessWorker}
 
   @adapter Application.compile_env(
              :beatgrid,
@@ -561,7 +561,8 @@ defmodule Beatgrid.Loudness do
           gain_applied_at: nil
         }
 
-        publish_restoration(track, op.id, attrs, stage, record_restore)
+        facts = if Operations.adopted_since?(op), do: FileInfo.audio_facts(stage)
+        publish_restoration(track, op.id, {facts, attrs}, stage, record_restore)
       end
     after
       File.rm(stage)
@@ -583,13 +584,14 @@ defmodule Beatgrid.Loudness do
 
   # A queued restore can lose its place while copying or measuring. Gain writes
   # lock the same row before recording and publishing their candidate audio.
-  defp publish_restoration(track, expected_id, attrs, stage, record_restore) do
+  defp publish_restoration(track, expected_id, {facts, attrs}, stage, record_restore) do
     Library.transact_publication(fn ->
       with %Track{} = current <-
              Tracks.lock_at_path(track.id, track.rel_path) || {:error, :source_changed},
            true <- current.status == :present || {:error, :track_unavailable},
            true <- current.tag_genre == track.tag_genre || {:error, :source_changed},
            %Operation{id: ^expected_id} <- Operations.latest_gain_operation(current.id),
+           {:ok, current} <- reread(current, facts),
            {:ok, updated} <- Tracks.update(current, Map.merge(attrs, new_verdict(current))),
            {:ok, _} <- record_restore.(),
            :ok <- swap_in(stage, current) do
@@ -599,6 +601,14 @@ defmodule Beatgrid.Loudness do
         _other_gain -> {:error, :gain_changed}
       end
     end)
+  end
+
+  # A copy adopted after this gain left its own length, beats and markers on the row.
+  defp reread(track, nil), do: {:ok, track}
+
+  defp reread(track, facts) do
+    with {:ok, _job} <- AnalyzeWorker.enqueue(track.id, prepare: true),
+         do: Tracks.replace_recording(track, facts)
   end
 
   # "Does not play" was said of the file that just left.

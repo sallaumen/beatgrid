@@ -6,6 +6,10 @@ Application.ensure_all_started(:mox)
 Mox.set_mox_global()
 Mox.stub(IntegrityCheckerMock, :check, fn _path -> :ok end)
 
+Mox.stub(Beatgrid.Audio.Mock, :read_metadata, fn _path ->
+  {:ok, %Beatgrid.Audio.Metadata{duration_ms: 200_000}}
+end)
+
 BrowserFixture.run(fn url ->
   write = fn rel ->
     path = Path.join(Library.library_root(), rel)

@@ -113,6 +113,15 @@ defmodule Beatgrid.Library.FileInfo do
     attributes(filename, metadata, file_size(abs), sha256(abs))
   end
 
+  @doc "What `read/2` learns about the audio itself, without names or tags."
+  @spec audio_facts(String.t()) :: map()
+  def audio_facts(abs) do
+    abs
+    |> read()
+    |> Map.take(~w(content_sha256 file_size_bytes format bitrate_kbps sample_rate_hz channels
+                   duration_ms quality_issues)a)
+  end
+
   @doc "Keeps the scanned file open until its metadata and digest have been accepted or discarded."
   @spec with_scan_file(Path.t(), (map(), File.Stat.t() -> result)) ::
           result | {:ok, :gone} | {:error, Error.t()}

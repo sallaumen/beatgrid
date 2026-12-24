@@ -485,6 +485,16 @@ defmodule Beatgrid.Library.Tracks do
     end
   end
 
+  @doc """
+  Gives the track another recording: `facts` replace everything read from the old file and
+  the automatic markers go. The DJ's markers, phrases, tempo and key stay.
+  """
+  @spec replace_recording(Track.t(), map()) :: {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
+  def replace_recording(track, facts) do
+    with {:ok, track} <- replace_auto_markers(track, []),
+         do: update(track, Map.merge(Track.unread(), facts))
+  end
+
   @doc "Refreshes detected structure while retaining manual structure and confirmed lyric positions."
   @spec replace_auto_markers(Track.t(), [map()] | ([map()] -> [map()])) ::
           {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
