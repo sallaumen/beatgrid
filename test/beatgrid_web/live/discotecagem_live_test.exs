@@ -1535,11 +1535,11 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     render_click(view, "play_set", %{})
     assert_push_event(view, "dj_hint", %{track: %{title: "Dois"}})
 
-    outro = %{"type" => "outro", "ms" => 61_000, "source" => "manual"}
+    outro = %{"type" => "outro", "ms" => 170_000, "source" => "manual"}
     {:ok, _} = Beatgrid.Library.Tracks.update(a, %{cue_points: [outro]})
     render_hook(view, "set_loop", %{"on" => true})
 
-    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 61_000}})
+    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 170_000}})
   end
 
   test "playing reconnect preserves an actual manual preload and never sends the superseded plan first",
