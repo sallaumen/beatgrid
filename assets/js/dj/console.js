@@ -3,7 +3,7 @@ import {mountOutputs} from "./outputs.js"
 import {mountCrossfader} from "./crossfader.js"
 import {paintDeckStatus, paintLoopRegion, paintPitchWait, paintTempoTarget, syncFeedback} from "./deck_status.js"
 import {paintFilter, paintTransitionEcho} from "./effect_feedback.js"
-import {tripVersionPath, tripTransportLabel, tripTransitionLabel} from "./trip_identity.js"
+import {mountTrip} from "./trip_screen.js"
 import {cueChorus} from "./chorus_entry.js"
 import {HOT_CUE_PADS, hotCues} from "./hot_cues.js"
 import {loopLength, mountLoopControls} from "./loop_controls.js"
@@ -17,7 +17,7 @@ import {lyricStepDeck, needleMs, stepLine} from "./lyric_step.js"
 import {wireJogDrag} from "./jog_drag.js"
 import {mountPassageScore} from "./passage_score_view.js"
 import {scorePassage} from "./passage_score.js"
-import {countdownTime, listeningMs, passageClock} from "./passage_clock.js"
+import {boothCountdown} from "./passage_clock.js"
 import {mountShowTimeline, mountShowHistory} from "./show_timeline.js"
 import {createPlacar, effectScorer, passageLance} from "./placar.js"
 import {mountPlacar} from "./placar_view.js"
@@ -27,6 +27,7 @@ import {loadPeaks, mountDeckWave} from "./waveform.js"
 import {mountProfileDraw} from "./fx_profile_panel.js"
 import {gridPhase, mountFxBooth} from "./fx_booth.js"
 import {lineSpans} from "./lyrics_lane.js"
+import {fmt, paintText} from "./paint.js"
 import {foldLyrics, followLyricRow, markLyricsToggle} from "./lyrics_motion.js"
 
 const ACCENTS = {a: "#8b7bf0", b: "#2d9cff"}
@@ -63,14 +64,6 @@ const FX_DECK = {
   b: {filtro: "dj-filter-b", eco: "dj-echofx-b", tom: "dj-tom-b"},
 }
 const byId = (id) => document.getElementById(id)
-const paintText = (element, value) => {
-  if (element && element.textContent !== value) element.textContent = value
-}
-const fmt = (ms) => {
-  if (ms == null || !isFinite(ms)) return "0:00"
-  const t = Math.max(Math.floor(ms / 1000), 0)
-  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`
-}
 
 const SET_LOOP_KEY = "beatgrid:set-loop"
 
@@ -642,33 +635,13 @@ export const DjConsole = {
     this.el.closest("#dj-booth").addEventListener("click", this.onChorusCue)
     this.releaseKeyboard = mountBoothKeyboard(this, byId("dj-rehearse-dialog"))
 
-    // Modo Viagem: mesmo engine, tela limpa — os botões gigantes chamam
-    // as MESMAS ações do teclado (o botão de adiar salta 15s; a tecla W
-    // continua fina, +1s). Delegado no document: o toggle vive em DOM
-    // do LiveView e um patch derrubaria um listener direto.
-    this.onTripClick = (e) => {
-      const trip = byId("dj-trip")
-      if (!trip) return
-      if (e.target.closest("#dj-trip-toggle")) {
-        if (!trip.open) {
-          this.clearToast("dj-toast")
-          trip.showModal()
-        }
-        return
-      }
-      const btn = e.target.closest("[data-trip]")
-      if (!btn) return
-      const act = btn.dataset.trip
-      if (act === "off") trip.close()
-      else if (act === "fire") this.actFire()
-      else if (act === "postpone") this.actPostpone(15_000)
-      else if (act === "cancel") this.actCancel()
-      else if (act === "auto") this.actAuto()
-    }
-    document.addEventListener("click", this.onTripClick)
-    this.tripDialog = byId("dj-trip")
-    this.onTripClose = () => this.clearToast("trip-toast")
-    this.tripDialog.addEventListener("close", this.onTripClose)
+    this.trip = mountTrip({
+      doc: document, engine: this.engine, clearToast: id => this.clearToast(id),
+      actions: {
+        fire: () => this.actFire(), postpone: () => this.actPostpone(15_000),
+        cancel: () => this.actCancel(), auto: () => this.actAuto(),
+      },
+    })
 
     // Loop de pintura: SÓ espelha a UI — o áudio nunca depende dele.
     const masterRms = byId("dj-master-rms")
@@ -694,7 +667,7 @@ export const DjConsole = {
       const handoff = this.handoff.active ? this.engine.snapshot() : null
       if (handoff && !handoff.transitioning) this.handoff.clear()
       this.paintCountdown(handoff)
-      this.paintTrip()
+      this.trip.paint({tracks: this.tracks, hint: this.hint})
       this.paintTransitions()
       this.paintScratchTarget()
       if (this.pendingHint) this.armHint(this.pendingHint)
@@ -753,8 +726,7 @@ export const DjConsole = {
     this.sourceWorkspace.destroy()
     this.queueEdit.destroy()
     this.el.closest("#dj-booth")?.removeEventListener("click", this.onChorusCue)
-    document.removeEventListener("click", this.onTripClick)
-    this.tripDialog.removeEventListener("close", this.onTripClose)
+    this.trip.destroy()
     clearTimeout(this._toastTimer)
     // End a scratch drag in flight and drop the pad's global listener so
     // neither leaks across a LiveView reconnect.
@@ -985,7 +957,7 @@ export const DjConsole = {
     this.showTimeline.paint(snap)
     // Only the scrolling canvas disappears. Keep the overview and lyric
     // navigation on the live platter even while the desk is covered.
-    const showWave = !document.hidden && !this.tripDialog.open && !this.sourceWorkspace.inSources()
+    const showWave = !document.hidden && !this.trip.open && !this.sourceWorkspace.inSources()
     const fireMs = showWave && snap.auto ? this.engine.firePointMs() : null
     const lyricsBand = showWave && ["a", "b"].some(d => this.tracks[d]?.lyrics?.length)
     for (const d of ["a", "b"]) {
@@ -1329,7 +1301,9 @@ export const DjConsole = {
 
   // O mesmo texto vale pro card do mixer e pro overlay da viagem.
   paintCountdown(snapshot) {
-    const {text, color, label, time} = this.countdownState(snapshot)
+    const {text, color, label, time} = boothCountdown({
+      hint: this.hint, engine: this.engine, roomMissing: this.outputs.roomMissing, snapshot,
+    })
     const clock = byId("dj-passage-clock")
     if (clock.hidden !== !time) clock.hidden = !time
     if (time) {
@@ -1345,95 +1319,6 @@ export const DjConsole = {
         el.style.color = color
       }
     }
-  },
-
-  countdownState(snapshot) {
-    const hint = this.hint
-    const passage = this.engine.passage()
-    if (passage) {
-      if (this.outputs.roomMissing) return {text: "Passagem guardada · escolha a saída da pista", color: ""}
-      const clock = passageClock(passage, this.engine.decks[passage.pair.from], this.engine.ctx.state)
-      return {...clock, color: ""}
-    }
-    const snap = snapshot || this.engine.snapshot()
-    // O silêncio do agradecimento vem ANTES de tudo: não há hint nem
-    // deck tocando aqui — e é exatamente isso que a tela deve dizer.
-    if (snap.waitingForNext || (snap.breather?.remainingMs === 0 && !snap.hintReady)) {
-      return {text: "Carregando a próxima faixa…", color: "#ffb020"}
-    }
-    if (snap.breatherTail) return {text: "Fim da faixa · respiro a seguir", color: "#ffb020"}
-    if (snap.breather) {
-      const s = Math.ceil(snap.breather.remainingMs / 1000)
-      return {text: `Respiro · próxima em ${s}s`, color: "#ffb020"}
-    }
-    const active = snap.activeDeck
-    if (!hint || !active || !snap[active].playing) return {text: "—", color: ""}
-    if (!snap.auto) return {text: "manual", color: ""}
-    // Entrada SEQ: não há blend planejado — a faixa toca até o fim e
-    // corta. Dizer QUANDO, em vez de um "—" mudo.
-    if (!hint.transition) {
-      const left = listeningMs(this.engine.decks[active], snap[active].durMs - snap[active].posMs)
-      return {
-        text: left > 0 ? `Corte no fim em ${countdownTime(left)}` : "Corte no fim",
-        color: left <= 10_000 ? "#ffb020" : "",
-      }
-    }
-    // O deck da próxima ainda não está pronto: o AUTO não vai disparar
-    // o blend — avisar em vez de prometer um countdown que não vale.
-    if (!snap.hintReady) return {text: "Carregando o outro deck…", color: "#ffb020"}
-    // A verdade do ENGINE (re-clamp + adiamentos), não o número do
-    // servidor — os dois divergem em arquivos com duração VBR mentirosa.
-    const fireMs = this.engine.firePointMs()
-    if (!Number.isFinite(fireMs)) return {text: "Aguardando o fim", color: ""}
-    const remaining = listeningMs(this.engine.decks[active], fireMs - snap[active].posMs)
-    // Fronteira de respiro: a música vai até o FIM e a pista agradece —
-    // o countdown avisa o caráter da chegada, não só o quando.
-    if (hint.transition["breather"]) {
-      return {
-        text: remaining > 0 ? `Respiro em ${countdownTime(remaining)}` : "Respiro",
-        color: "#ffb020",
-      }
-    }
-    return {
-      text: remaining > 0 ? `em ${countdownTime(remaining)}` : "agora",
-      color: remaining <= 10_000 ? "#ff5d6c" : remaining <= 30_000 ? "#ffb020" : "",
-    }
-  },
-
-  paintTrip() {
-    const trip = byId("dj-trip")
-    if (!trip?.open) return
-    const snap = this.engine.snapshot()
-    const active = snap.activeDeck
-    const track = active && this.tracks[active]
-    const next = this.hint && this.hint.track
-    const candidates = [this.tracks.a, this.tracks.b, next]
-    this.setTripText("trip-transport-label", tripTransportLabel(snap, active && this.engine.decks[active]))
-    this.setTripText("trip-title", track ? track.title : "—")
-    this.setTripText("trip-artist", (track && track.artist) || "")
-    this.setTripText("trip-version", tripVersionPath(track, candidates))
-    this.setTripText(
-      "trip-pos",
-      active && snap[active].durMs
-        ? `${fmt(snap[active].posMs)} / ${fmt(snap[active].durMs)}`
-        : ""
-    )
-    this.setTripText("trip-next", next ? next.title : "Sem próxima armada")
-    this.setTripText("trip-next-artist", (next && next.artist) || "")
-    this.setTripText("trip-next-version", tripVersionPath(next, candidates))
-    this.setTripText("trip-next-transition", tripTransitionLabel(this.hint))
-    const auto = byId("trip-auto")
-    if (auto) {
-      const text = snap.auto ? "AUTO: ligado" : "AUTO: desligado"
-      if (auto.textContent !== text) auto.textContent = text
-      auto.style.color = snap.auto ? "#ffb020" : ""
-    }
-  },
-
-  // textContent num rAF: só escreve quando muda (evita relayout à toa).
-  setTripText(id, text) {
-    const el = byId(id)
-    if (el && el.textContent !== text) el.textContent = text
   },
 
   applyMidi(a) {
