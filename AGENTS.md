@@ -240,6 +240,8 @@ mocks — those two files are the ground truth). The current ports:
     (or lack of one) in the PR or handoff. Highlight urgent findings promptly.
 - `mix test` — full suite (Ecto sandbox; HTTP stubbed; never hits Soundcharts/Anthropic).
 - `mix test path/to/file_test.exs:LINE` — the inner-loop scope.
+- `BOOTH_SESSIONS=100 mix test test/beatgrid_web/live/booth_sessions_test.exs`: random booth
+  sessions, about two minutes. Run it after changing how the booth picks or arms the next record.
 - `docker compose up -d db` — start Postgres for dev/test.
 - `mix setup` — deps.get + ecto.setup + assets.
 

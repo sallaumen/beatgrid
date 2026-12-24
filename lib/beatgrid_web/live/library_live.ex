@@ -523,6 +523,17 @@ defmodule BeatgridWeb.LibraryLive do
 
   def handle_event("set_selected", _params, socket), do: {:noreply, socket}
 
+  def handle_event(
+        "undo_set",
+        _params,
+        %{assigns: %{set_toast: %{undone?: false} = toast}} = socket
+      ) do
+    Enum.each(toast.added, &Sets.remove(toast.set, &1))
+    {:noreply, assign(socket, set_toast: %{toast | undone?: true})}
+  end
+
+  def handle_event("undo_set", _params, socket), do: {:noreply, socket}
+
   def handle_event("dismiss_set_toast", _params, socket),
     do: {:noreply, assign(socket, set_toast: nil)}
 
@@ -762,7 +773,13 @@ defmodule BeatgridWeb.LibraryLive do
     with {:ok, uuid} <- Ecto.UUID.cast(id),
          %{} = set <- Sets.get(uuid),
          {:ok, added} <- Sets.append_many(set, tracks) do
-      toast = %{id: set.id, name: set.name, added: added, already: length(tracks) - added}
+      toast = %{
+        set: set,
+        added: added,
+        already: length(tracks) - length(added),
+        undone?: false
+      }
+
       socket |> assign(set_toast: toast) |> put_selection(MapSet.new())
     else
       _ -> put_flash(socket, :error, "Esse set não existe mais. Escolha outro.")
@@ -2975,14 +2992,26 @@ defmodule BeatgridWeb.LibraryLive do
       class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-primary/30 bg-primary/10 px-3 py-2 lg:px-5"
     >
       <p class="text-body-sm text-ink">
-        {if @toast.added == 0, do: "Nada novo", else: track_count(@toast.added)} em “{@toast.name}”.
-        <span :if={@toast.already > 0} class="text-ink-secondary">
+        {cond do
+          @toast.undone? -> "#{track_count(length(@toast.added))} fora de"
+          @toast.added == [] -> "Nada novo em"
+          true -> "#{track_count(length(@toast.added))} em"
+        end} “{@toast.set.name}”.
+        <span :if={@toast.already > 0 and !@toast.undone?} class="text-ink-secondary">
           {track_count(@toast.already)} já {if @toast.already == 1, do: "estava", else: "estavam"} lá.
         </span>
       </p>
       <div class="flex items-center gap-3">
+        <button
+          :if={@toast.added != [] and !@toast.undone?}
+          type="button"
+          phx-click="undo_set"
+          class="rounded-md border border-primary/40 bg-primary/15 px-2.5 py-1 text-body-sm font-semibold text-primary hover:bg-primary/25"
+        >
+          Desfazer
+        </button>
         <.link
-          navigate={~p"/set/#{@toast.id}"}
+          navigate={~p"/set/#{@toast.set.id}"}
           class="text-body-sm font-semibold text-primary hover:underline"
         >
           Abrir set

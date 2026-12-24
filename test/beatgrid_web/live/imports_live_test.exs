@@ -361,7 +361,16 @@ defmodule BeatgridWeb.ImportsLiveTest do
       raw_tags: %{"youtube_title" => "Gravação do ensaio"}
     )
 
+    insert(:track,
+      status: :present,
+      source_playlist: "youtube",
+      tag_artist: "Nara Serpa",
+      tag_title: "Xote",
+      raw_tags: %{"youtube_title" => "NARA SERPA - Xote (Áudio Oficial)"}
+    )
+
     {:ok, view, _} = live(conn, ~p"/importados")
+    assert has_element?(view, "li p", ~r/^\s*NARA SERPA - Xote \(Áudio Oficial\)\s*$/)
     assert has_element?(view, ~s(a[href="#{url}"][title="Trio - Dois passos"]))
     refute has_element?(view, "li p", "Trio - Dois passos")
     assert has_element?(view, "li p", "Trio · Gravação do ensaio")
