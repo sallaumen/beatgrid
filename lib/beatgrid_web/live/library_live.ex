@@ -3122,6 +3122,10 @@ defmodule BeatgridWeb.LibraryLive do
             type="button"
             phx-click="fix_selected"
             phx-value-action={action}
+            data-confirm={
+              warning = action == "gain" && Loudness.mp3_loss_warning()
+              warning && "Aplicar o ganho em #{track_count(accepts)}? #{warning}"
+            }
             phx-disable-with="Enfileirando…"
             disabled={accepts == 0}
             class="booth-feedback booth-press inline-flex h-8 items-center gap-1.5 rounded-md border border-white/10 bg-input px-2 text-body-sm text-ink-secondary hover:text-ink disabled:text-ink-disabled"

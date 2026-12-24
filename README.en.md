@@ -82,7 +82,7 @@ Navigation labels are in Brazilian Portuguese.
 | Curadoria | Revisão de sugestões | Approve, edit or reject proposed names and classifications. Inspect and undo applied batches. |
 | Curadoria | Duplicatas · Gêneros · Recuperação de arquivos | Compare duplicate files, manage genre folders and recover damaged or quarantined audio in their respective pages. |
 | Sets e palco | Montagem de sets | Use **Editar set** to adjust the running order, duplicate a set or merge two into a new sequence of three-track groups. You can also plan by duration, audition the result and export M3U. **Abrir na cabine** opens the selected set in the booth. |
-| Sets e palco | Retrato da noite | Use **Retrato** in a set or a group to see the whole night drawn from each recording's waveform, play from any point and save a poster with the track list. |
+| Sets e palco | Retrato da noite | Use **Retrato** in a set or a group to see the whole night drawn from each recording's waveform, play from any point and save a poster or copy the track list. |
 | Sets e palco | [Grupos de sets](docs/performance.md#grupos-de-sets) | Use **Escolher grupo** in a set to link originals and arrange blocks. In the booth, **Grupos** lets you start an independent **Nova fila** or use **Retomar** to reopen the last saved queue. Both allow repeated recordings. |
 | Sets e palco | Sets gravados | Study long recordings, identify segments and open extracted tracks. Paid AudD recognition requires confirmation. |
 | Sets e palco | Discotecagem | Mix live with two decks, vinyl, scratch, effects, transitions, headphones and MIDI. Use **Faixas** to browse with the transport in reach. Press `/` to focus search. |

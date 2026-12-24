@@ -4297,6 +4297,34 @@ test("the PA meter releases its listener when the last playing deck pauses and o
   assert.equal(meters.length, 3)
 })
 
+test("the PA meter remembers a slow record's longest echo-out from end to end", async t => {
+  const meters = []
+  globalThis.AudioWorkletNode = class extends AudioNodeStub {
+    constructor(_ctx, name, options) {
+      super()
+      this.history = options?.processorOptions?.historySeconds
+      this.requests = []
+      this.port = {postMessage: value => this.requests.push(value), close() {}}
+      if (name === "beatgrid-passage-meter") meters.push(this)
+    }
+  }
+  t.after(() => { delete globalThis.AudioWorkletNode })
+  const {engine, a} = booth(t, {programScore() {}})
+  engine.setAuto(false)
+  const clock = engine.ctx.currentTime
+  t.after(() => { engine.ctx.currentTime = clock })
+  engine.ctx.currentTime = 10
+  engine.decks.a.bpm = 60
+  engine.loadDeck("b", {id: "two", src: "two", duration_ms: 60_000, bpm: 60})
+  a.dispatchEvent(new Event("playing"))
+  await new Promise(resolve => setImmediate(resolve))
+  engine.setTransitionLength(20)
+  assert.equal(engine.fireManual("echo").ok, true)
+  await new Promise(resolve => setImmediate(resolve))
+  const {start, end} = meters[0].requests.find(request => request?.end)
+  assert.ok(end - start < meters[0].history, `a ${(end - start).toFixed(1)} s window in ${meters[0].history} s of memory`)
+})
+
 for (const type of ["cut", "crossfade", "fade", "echo", "bass_swap", "filter", "lowpass"]) {
   test(`the public reading identifies the actual ${type} only once the receiver accepts playback`, async t => {
     const readings = []

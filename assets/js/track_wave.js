@@ -1,6 +1,7 @@
 // A recording's waveform on a canvas, from the levels the server measures (one byte per
 // slice). Drawn in the canvas's own text color. A file that cannot be read stays blank.
-export function mountTrackWave(canvas) {
+// `view` is the stretch shown, in fractions of the record; what lies outside it is blank.
+export function mountTrackWave(canvas, view = {from: 0, to: 1}) {
   let levels = null, life = null, wanted = null
 
   function draw() {
@@ -14,9 +15,10 @@ export function mountTrackWave(canvas) {
     pen.fillStyle = getComputedStyle(canvas).color
     // One bar every 3 px, the loudest slice it covers, against the record's own peak.
     const bars = Math.floor(w / 3), peak = Math.max(1, ...levels)
+    const slice = n => Math.floor((view.from + n * (view.to - view.from) / bars) * levels.length)
     for (let n = 0; n < bars; n++) {
-      const from = Math.floor(n * levels.length / bars)
-      const to = Math.max(from + 1, Math.floor((n + 1) * levels.length / bars))
+      const from = slice(n), to = Math.max(from + 1, slice(n + 1))
+      if (from < 0 || from >= levels.length) continue
       const tall = Math.max(1, Math.max(...levels.subarray(from, to)) / peak * h)
       pen.fillRect(n * w / bars, (h - tall) / 2, 2, tall)
     }

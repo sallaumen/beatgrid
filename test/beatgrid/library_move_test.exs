@@ -287,6 +287,31 @@ defmodule Beatgrid.LibraryMoveTest do
     end
 
     @tag :tmp_dir
+    test "a player keeps the levelled file when its gain is undone", %{tmp_dir: root} do
+      batch = Uniq.UUID.uuid7()
+      {:ok, track} = Beatgrid.Loudness.apply_gain(movable_track!(root), batch_id: batch)
+      levelled = File.read!(Path.join(root, track.rel_path))
+      size = "#{byte_size(levelled)}"
+
+      Beatgrid.Playback.activate_quiet_mode()
+      assert {:ok, %{undone: 1}} = Operations.undo_batch(batch)
+      track = Tracks.get(track.id)
+      original = File.read!(Path.join(root, track.rel_path))
+      assert original != levelled
+      assert track |> Beatgrid.Loudness.playing_path(size) |> File.read!() == levelled
+
+      for other <- ["#{byte_size(original)}", "../x", nil],
+          do: assert(track |> Beatgrid.Loudness.playing_path(other) |> File.read!() == original)
+
+      # With nothing playing, the next undo clears what was kept.
+      Beatgrid.Playback.deactivate_quiet_mode()
+      again = Uniq.UUID.uuid7()
+      {:ok, _} = Beatgrid.Loudness.apply_gain(track, batch_id: again)
+      assert {:ok, %{undone: 1}} = Operations.undo_batch(again)
+      assert File.ls!(Path.join(root, "_Backups")) == ["Gain"]
+    end
+
+    @tag :tmp_dir
     test "does not come back when its filing was undone before the gain", %{tmp_dir: root} do
       track = movable_track!(root)
       assert {:ok, moved, filing} = Library.move_to_folder(track, "forro")

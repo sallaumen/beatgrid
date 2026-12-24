@@ -2724,7 +2724,7 @@ defmodule BeatgridWeb.RecSetLive do
           phx-value-problem={@problem}
           data-confirm={
             @problem == :gain_pending &&
-              "Aplicar o ganho em #{@shown} faixa(s)? O arquivo é regravado. O original fica em _Backups/Gain e o lote pode ser desfeito em Manutenção."
+              "Aplicar o ganho em #{@shown} faixa(s)? O arquivo é regravado. O original fica em _Backups/Gain e o lote pode ser desfeito em Manutenção. #{Loudness.mp3_loss_warning()}"
           }
           class="booth-feedback rounded-md bg-input px-2.5 py-1 font-semibold text-primary-soft hover:bg-white/8"
         >

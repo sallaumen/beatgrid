@@ -221,9 +221,20 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
         loudness_attempted_at: ~U[2026-01-01 00:00:00Z]
       )
 
+    # `sh` stands for an installed mp3gain. The warning only looks for the executable.
+    config = Application.get_env(:beatgrid, Beatgrid.Audio.GainApplierCli)
+    on_exit(fn -> Application.put_env(:beatgrid, Beatgrid.Audio.GainApplierCli, config || []) end)
+    Application.put_env(:beatgrid, Beatgrid.Audio.GainApplierCli, mp3gain: "sh")
+    {:ok, view, _html} = live(conn, ~p"/manutencao")
+    refute has_element?(view, "#gain-mp3-loss")
+    assert confer(view, "apply_gain") =~ "Ajuste sem perda nos MP3."
+
+    Application.put_env(:beatgrid, Beatgrid.Audio.GainApplierCli, mp3gain: "mp3gain-ausente")
     {:ok, view, html} = live(conn, ~p"/manutencao")
     assert html =~ "Aplicar ganho (1)"
+    assert has_element?(view, "#gain-mp3-loss", "perde um pouco de qualidade")
     html = confer(view, "apply_gain")
+    assert html =~ "instale antes"
     assert html =~ "-20.0"
     assert html =~ "+6.0 dB"
     assert html =~ "_Backups/Gain"
