@@ -34,6 +34,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   alias Beatgrid.Analysis
   alias Beatgrid.BoothQueue
+  alias Beatgrid.BoothQueue.Place
   alias Beatgrid.GroupSessions
   alias Beatgrid.GroupSessions.Session
   alias Beatgrid.Library
@@ -79,13 +80,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
        active_deck: nil,
        playing?: false,
        auto?: true,
-       # Ao fim da última faixa o set recomeça pela primeira. O navegador guarda a
-       # escolha (localStorage) e a reporta no mount e na reconexão.
-       loop_set?: true,
-       pointer_id: nil,
-       predecessors: nil,
-       unseated: %{},
-       failed: MapSet.new(),
+       # A faixa no ar e o lugar dela na fila. `loop`: ao fim da última faixa o set
+       # recomeça pela primeira. O navegador guarda a escolha (localStorage) e a
+       # reporta no mount e na reconexão.
+       place: %Place{},
        room_available?: true,
        # Faixas que já foram ao ar nesta sessão do set (deck_started/transição).
        # Efêmero e por-set: zera ao trocar de set. Marca a Fila e a Biblioteca.
@@ -213,8 +211,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
            lyrics_a: Lyrics.lines(first.track),
            active_deck: "a",
            playing?: true,
-           pointer_id: playback_id(first.track),
-           predecessors: nil,
+           place: Place.open(socket.assigns.place, entries),
            # dj_stop wipes the client's armed hint — a restart must re-push the
            # same hint, so the dedupe cannot compare against the stale assign
            hint: nil
@@ -228,7 +225,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
            set_id: set.id,
            at_ms: default_start(first.track)
          })
-         |> push_hint(Sets.hint_after(entries, playback_id(first.track), nil, loop_opts(socket)))}
+         |> arm_next(entries, first.track)}
     end
   end
 
@@ -277,10 +274,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
   def handle_event(
         "queue_remove",
         %{"set_id" => set_id, "track_id" => id},
-        %{assigns: %{set: %{id: set_id} = set, pointer_id: pointer}} = socket
+        %{assigns: %{set: %{id: set_id} = set, place: %{on_air: on_air}}} = socket
       ) do
     case in_set_entry(socket, id) do
-      %{track: _} when id == pointer ->
+      %{track: _} when id == on_air ->
         {:noreply, put_flash(socket, :error, "A faixa no ar não sai da fila.")}
 
       %{track: track} ->
@@ -416,7 +413,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       when deck in ["a", "b"] do
     # The engine checks the platter when the LOAD arrives. A silent breather
     # still owns the set pointer while its outgoing platter is free.
-    key = BoothQueue.load_key(socket.assigns.entries, socket.assigns.pointer_id, id)
+    key = BoothQueue.load_key(socket.assigns.entries, socket.assigns.place.on_air, id)
 
     with %{} = track <- get_track(key),
          nil <- Health.blocking_problem(track) do
@@ -564,7 +561,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   def handle_event("toggle_loop", _params, socket) do
-    loop = not socket.assigns.loop_set?
+    loop = not socket.assigns.place.loop
     {:noreply, socket |> set_loop(loop) |> push_event("dj_loop", %{on: loop})}
   end
 
@@ -577,7 +574,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
     {:noreply,
      socket
-     |> assign(playing?: false, active_deck: nil, pointer_id: nil, hint: nil, hint_deck: nil)
+     |> assign_silence()
      |> push_event("dj_stop", %{})}
   end
 
@@ -594,7 +591,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         socket
       )
       when deck in ["a", "b"] do
-    socket = socket |> maybe_learn_fire_point(params) |> assign(failed: MapSet.new())
+    socket = socket |> maybe_learn_fire_point(params) |> update(:place, &Place.passed/1)
     {:noreply, follow_started_deck(socket, deck, to_id)}
   end
 
@@ -614,7 +611,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # deck derrubado acabou de silenciar, então o preload o reencontra livre.
   def handle_event("transition_cancelled", %{"track_id" => id, "deck" => deck}, socket)
       when deck in ["a", "b"] do
-    {socket, hint} = adopt_started_deck(socket, deck, id, back_from: socket.assigns.pointer_id)
+    {socket, hint} =
+      adopt_started_deck(socket, deck, id, {:back_from, socket.assigns.place.on_air})
+
     {:noreply, push_hint(socket, hint)}
   end
 
@@ -631,7 +630,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   # A record that is no longer on air (the outgoing side of a passage) ending late
   # must not stop the session: the deck on air still plays under quiet mode.
-  def handle_event("track_ended", %{"track_id" => id}, %{assigns: %{pointer_id: on_air}} = socket)
+  def handle_event(
+        "track_ended",
+        %{"track_id" => id},
+        %{assigns: %{place: %{on_air: on_air}}} = socket
+      )
       when not is_nil(on_air) and on_air != id,
       do: {:noreply, socket}
 
@@ -639,14 +642,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
     Playback.set_now_playing(%{track_id: Session.recording_id(id), set_id: nil})
     Playback.deactivate_quiet_mode()
 
-    {:noreply,
-     assign(socket, playing?: false, active_deck: nil, pointer_id: nil, hint: nil, hint_deck: nil)}
+    {:noreply, assign_silence(socket)}
   end
 
   # Erro de mídia: a faixa é PULADA, nunca derruba o som (regra nunca-mais).
   def handle_event("deck_error", %{"deck" => deck, "track_id" => id} = params, socket)
       when deck in ["a", "b"] do
-    socket = update(socket, :failed, &MapSet.put(&1, id))
+    socket = update(socket, :place, &Place.failed(&1, id))
 
     if deck == socket.assigns.active_deck do
       {:noreply, failed_active_deck(socket, deck, id, error_was_playing(params, socket))}
@@ -665,10 +667,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
     socket =
       socket
       |> reconcile_resync_set(params["set_id"])
+      |> update(:place, &%{&1 | loop: Map.get(params, "loop", &1.loop) != false})
       |> assign(
         auto?: params["auto"] == true,
         played: params["played"] |> List.wrap() |> Enum.filter(&is_binary/1) |> MapSet.new(),
-        loop_set?: Map.get(params, "loop", socket.assigns.loop_set?) != false,
         room_available?:
           Map.get(params, "room_available", socket.assigns.room_available?) != false
       )
@@ -782,7 +784,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp error_was_playing(_params, socket), do: socket.assigns.playing?
 
   defp failed_active_deck(socket, _deck, id, _was_playing)
-       when id != socket.assigns.pointer_id,
+       when id != socket.assigns.place.on_air,
        do: put_flash(socket, :error, "Erro ao carregar a faixa preparada.")
 
   defp failed_active_deck(socket, _deck, _id, false) do
@@ -791,8 +793,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
     socket
     |> put_flash(:error, "Erro na faixa pausada — escolha a próxima antes de tocar.")
-    |> assign(playing?: false, active_deck: nil, pointer_id: nil, predecessors: nil)
     |> push_hint(nil)
+    |> update(:place, &Place.vacate/1)
+    |> assign_silence()
   end
 
   defp failed_active_deck(socket, deck, id, true) do
@@ -811,13 +814,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       Playback.set_now_playing(%{track_id: Session.recording_id(id), set_id: nil})
       Playback.deactivate_quiet_mode()
 
-      assign(socket,
-        playing?: false,
-        active_deck: nil,
-        pointer_id: nil,
-        hint: nil,
-        hint_deck: nil
-      )
+      assign_silence(socket)
     end
   end
 
@@ -847,34 +844,17 @@ defmodule BeatgridWeb.DiscotecagemLive do
     end
   end
 
-  defp next_after_failed(socket, id) do
-    %{set: set, pointer_id: pointer, predecessors: predecessors} = socket.assigns
-
-    if is_list(predecessors) and id == pointer and is_nil(in_set_entry(socket, id)),
-      do: seatless_hint(socket, predecessors),
-      else: set && next_playable(socket, set, id)
-  end
-
-  # Neither a record that already failed since the last passage nor the one on air:
-  # the loop would arm it over itself, or bounce between broken files forever.
-  defp next_playable(%{assigns: %{failed: failed, pointer_id: pointer}} = socket, set, id) do
-    entries =
-      Enum.reject(BoothQueue.entries(set), fn %{track: track} ->
-        key = playback_id(track)
-        key != id and key in failed
-      end)
-
-    hint = Sets.hint_after(entries, id, active_track(socket), loop_opts(socket))
-    if hint && playback_id(hint.track) != pointer, do: hint
-  end
+  defp next_after_failed(socket, id),
+    do: Place.instead_of(socket.assigns.place, id, queue_entries(socket), active_track(socket))
 
   defp restore_paused_session(socket, deck, decks, manual) do
     socket = restore_loaded_decks(socket, decks)
     track = if deck == "a", do: socket.assigns.deck_a, else: socket.assigns.deck_b
 
     if track do
-      hint = Sets.live_hint(socket.assigns.entries, track, nil, loop_opts(socket))
-      socket = assign(socket, active_deck: deck, pointer_id: playback_id(track), playing?: false)
+      place = %{socket.assigns.place | on_air: playback_id(track)}
+      hint = Place.next(%{place | predecessors: nil}, socket.assigns.entries, track)
+      socket = assign(socket, active_deck: deck, place: place, playing?: false)
       restore_resynced_hint(socket, hint, manual, true)
     else
       socket
@@ -901,7 +881,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
           fx_set_profile: BoothQueue.profile(set),
           queue_undo: nil,
           entries: entries,
-          predecessors: nil,
           played: MapSet.new(),
           preflight: nil,
           swapping: nil
@@ -912,13 +891,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
       if track = active_track(socket) do
         Playback.update_now_playing_set(track.id, in_set_entry(socket, playback_id(track)) && id)
         predecessors = BoothQueue.handoff(set, entries, track)
-        hint = Sets.live_hint(entries, track, predecessors, loop_opts(socket))
 
         socket
-        |> assign(predecessors: predecessors, unseated: %{playback_id(track) => predecessors})
-        |> push_hint(hint)
+        |> update(:place, &Place.choose(&1, entries, predecessors))
+        |> arm_next(entries, track)
       else
-        assign(socket, unseated: %{})
+        update(socket, :place, &Place.choose(&1, entries))
       end
     else
       _ ->
@@ -927,20 +905,20 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   defp release_replaced_pause(
-         %{assigns: %{playing?: false, active_deck: deck, pointer_id: id}} = socket,
+         %{assigns: %{playing?: false, active_deck: deck, place: %{on_air: id}}} = socket,
          deck,
          replacement
        )
        when id != replacement do
     Playback.release_now_playing()
-    socket |> assign(active_deck: nil, pointer_id: nil, predecessors: nil) |> push_hint(nil)
+    socket |> push_hint(nil) |> update(:place, &Place.vacate/1) |> assign_silence()
   end
 
   defp release_replaced_pause(socket, _deck, _replacement), do: socket
 
   defp clear_selected_set(socket) do
-    if socket.assigns.pointer_id,
-      do: Playback.update_now_playing_set(Session.recording_id(socket.assigns.pointer_id), nil)
+    if on_air = socket.assigns.place.on_air,
+      do: Playback.update_now_playing_set(Session.recording_id(on_air), nil)
 
     socket
     |> assign(
@@ -949,8 +927,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       recover_client_set?: false,
       queue_undo: nil,
       entries: [],
-      predecessors: nil,
-      unseated: %{},
+      place: Place.choose(socket.assigns.place, []),
       played: MapSet.new(),
       preflight: nil,
       swapping: nil
@@ -959,32 +936,26 @@ defmodule BeatgridWeb.DiscotecagemLive do
     |> push_hint(nil)
   end
 
-  defp loop_opts(socket), do: [loop: socket.assigns.loop_set?]
+  # Nothing sounds: no deck is on air and nothing is armed.
+  defp assign_silence(socket) do
+    socket
+    |> update(:place, &Place.silent/1)
+    |> assign(playing?: false, active_deck: nil, hint: nil, hint_deck: nil)
+  end
+
+  defp queue_entries(%{assigns: %{set: nil}}), do: []
+  defp queue_entries(%{assigns: %{set: set}}), do: BoothQueue.entries(set)
+
+  defp arm_next(socket, entries, outgoing),
+    do: push_hint(socket, Place.next(socket.assigns.place, entries, outgoing))
 
   # Re-reads the next record for the one on air: switching the loop at the last
   # record arms the opener or clears it, like any queue edit.
   defp set_loop(socket, loop) do
-    set = socket.assigns.set
-    entries = if set, do: BoothQueue.entries(set), else: []
-    socket |> assign(loop_set?: loop) |> refresh_queue(entries)
-  end
-
-  defp queue_predecessors(%{pointer_id: nil}, _request_id), do: nil
-
-  defp queue_predecessors(assigns, request_id) do
-    predecessors =
-      case Enum.split_while(assigns.entries, &(playback_id(&1.track) != assigns.pointer_id)) do
-        {_, []} -> assigns.predecessors
-        {before, _} -> Enum.map(Enum.reverse(before), &playback_id(&1.track))
-      end
-
-    # A former predecessor requested as Próxima now belongs ahead of us.
-    # Keeping its old place in playback history would skip it on refresh.
-    if request_id && predecessors, do: List.delete(predecessors, request_id), else: predecessors
+    socket |> update(:place, &%{&1 | loop: loop}) |> refresh_queue(queue_entries(socket))
   end
 
   defp refresh_queue(socket, entries, request_id \\ nil) do
-    predecessors = queue_predecessors(socket.assigns, request_id)
     undo = socket.assigns.queue_undo
     # A duplicate PubSub acknowledgement leaves undo intact. A new order
     # invalidates the saved position, including edits made in another tab.
@@ -993,38 +964,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
         do: assign(socket, queue_undo: nil),
         else: socket
 
-    socket = remember_unseated(socket, entries)
     report = socket.assigns.preflight && Sets.preflight(entries)
     swapping = refresh_swap(socket.assigns.swapping, entries)
 
     socket =
       socket
       |> assign(entries: entries, preflight: report, swapping: swapping)
+      |> update(:place, &Place.edited(&1, entries, request_id))
       |> refresh_health()
 
-    outgoing = active_track(socket)
-
-    if outgoing && playback_id(outgoing) == socket.assigns.pointer_id do
-      hint = Sets.live_hint(entries, outgoing, predecessors, loop_opts(socket))
-      socket |> assign(predecessors: predecessors) |> push_hint(hint)
-    else
-      socket
-    end
-  end
-
-  # Where each record that lost its seat stood, nearest predecessor first. It can
-  # still reach the floor: AUTO was already firing it, or the DJ cancels back to it.
-  defp remember_unseated(socket, entries) do
-    seated = MapSet.new(entries, &playback_id(&1.track))
-    order = Enum.map(socket.assigns.entries, &playback_id(&1.track))
-
-    left =
-      for {id, index} <- Enum.with_index(order), id not in seated, into: %{} do
-        {id, order |> Enum.take(index) |> Enum.reverse()}
-      end
-
-    unseated = socket.assigns.unseated |> Map.merge(left) |> Map.drop(MapSet.to_list(seated))
-    assign(socket, unseated: unseated)
+    if outgoing = active_track(socket), do: arm_next(socket, entries, outgoing), else: socket
   end
 
   defp show_library(socket, nil), do: {:noreply, socket}
@@ -1064,7 +1013,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   # The record on air keeps its seat, and so does one the DJ put on a deck by hand.
   # The armed Próxima can go: the edit re-arms the free deck, as removing it does.
-  defp swappable?(%{pointer_id: id}, id), do: false
+  defp swappable?(%{place: %{on_air: id}}, id), do: false
 
   defp swappable?(%{hint: hint, deck_a: deck_a, deck_b: deck_b}, id) do
     match?(%{delivery_id: ^id}, hint) or id not in [playback_id(deck_a), playback_id(deck_b)]
@@ -1122,12 +1071,15 @@ defmodule BeatgridWeb.DiscotecagemLive do
        when is_binary(id) do
     with {:ok, uuid} <- Ecto.UUID.cast(id),
          %{} = set <- BoothQueue.get(uuid) do
+      entries = BoothQueue.entries(set)
+
       socket
       |> subscribe_once(set.id)
       |> assign(
         set: set,
         fx_set_profile: BoothQueue.profile(set),
-        entries: BoothQueue.entries(set)
+        entries: entries,
+        place: Place.edited(socket.assigns.place, entries)
       )
       |> refresh_health()
       |> push_patch(to: ~p"/discotecagem?set=#{set.id}", replace: true)
@@ -1170,8 +1122,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
       assigns.set,
       track,
       place,
-      assigns.pointer_id,
-      queue_predecessors(assigns, track.id),
+      assigns.place.on_air,
+      Place.predecessors(assigns.place, track.id),
       :booth
     )
   end
@@ -1245,63 +1197,43 @@ defmodule BeatgridWeb.DiscotecagemLive do
     do: assign(socket, deck_b: track, lyrics_b: Lyrics.lines(track))
 
   defp follow_started_deck(socket, deck, id) do
-    {socket, hint} = adopt_started_deck(socket, deck, id)
+    {socket, hint} = adopt_started_deck(socket, deck, id, {:from, socket.assigns.place.on_air})
     push_hint(socket, hint)
   end
 
-  defp adopt_started_deck(socket, deck, id, link \\ nil) do
+  defp adopt_started_deck(socket, deck, id, link) do
     Playback.activate_quiet_mode()
-    link = link || [from: socket.assigns.pointer_id]
-
-    resuming? =
-      not socket.assigns.playing? and socket.assigns.active_deck == deck and
-        socket.assigns.pointer_id == id
+    %{playing?: playing?, active_deck: active_deck, place: place, set: set} = socket.assigns
+    resuming? = not playing? and active_deck == deck and place.on_air == id
 
     socket =
       socket
-      |> assign(active_deck: deck, playing?: true)
+      |> assign(active_deck: deck, playing?: true, place: %{place | on_air: id})
       |> assign_deck_by_id(deck, id)
       |> mark_played(id)
 
-    case in_set_entry(socket, id) do
-      nil ->
-        Playback.set_now_playing(%{track_id: Session.recording_id(id), set_id: nil})
+    set_id = in_set_entry(socket, id) && set.id
+    Playback.set_now_playing(%{track_id: Session.recording_id(id), set_id: set_id})
 
-        {predecessors, hint} =
-          if resuming?,
-            do: {socket.assigns.predecessors, seatless_hint(socket, socket.assigns.predecessors)},
-            else: resume_unseated(assign(socket, pointer_id: id), link)
-
-        {assign(socket, pointer_id: id, predecessors: predecessors), hint}
-
-      _entry ->
-        set = socket.assigns.set
-        Playback.set_now_playing(%{track_id: Session.recording_id(id), set_id: set.id})
-
-        {assign(socket, pointer_id: id, predecessors: nil),
-         BoothQueue.next(set, id, nil, loop_opts(socket))}
-    end
+    entries = queue_entries(socket)
+    outgoing = active_track(socket)
+    place = if resuming?, do: place, else: Place.start(place, id, link, entries, outgoing)
+    {assign(socket, place: place), Place.next(place, entries, outgoing)}
   end
 
   defp restore_playing_session(socket, deck, id, params) do
-    {socket, planned} = recall_armed(socket, id, params["armed"])
-    {socket, hint} = adopt_started_deck(socket, deck, id, back_from: planned)
+    {socket, armed} = recall_armed(socket, id, params["armed"])
+    {socket, hint} = adopt_started_deck(socket, deck, id, {:back_from, armed})
 
     socket
     |> restore_loaded_decks(params["decks"])
     |> restore_resynced_hint(hint, params["manual_hint"], params["has_hint"] == true)
   end
 
-  # A new process does not know where a record without a seat stood. The browser
-  # still holds the next one, armed from that place.
-  defp recall_armed(socket, id, %{"source_track_id" => id, "planned_track_id" => planned}) do
-    order = Enum.map(socket.assigns.entries, &playback_id(&1.track))
-
-    if planned in order and id not in order do
-      before = order |> Enum.take_while(&(&1 != planned)) |> Enum.reverse()
-      {assign(socket, unseated: Map.put(socket.assigns.unseated, id, before)), planned}
-    else
-      {socket, nil}
+  defp recall_armed(socket, id, %{"source_track_id" => id, "planned_track_id" => armed}) do
+    case Place.recall(socket.assigns.place, id, armed) do
+      {:ok, place} -> {assign(socket, place: place), armed}
+      :unknown -> {socket, nil}
     end
   end
 
@@ -1321,7 +1253,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp refresh_marker_hint(
          %{
            assigns: %{
-             pointer_id: source,
+             place: %{on_air: source},
              hint:
                %{source_track_id: source, planned_track_id: target, delivery_id: target} = hint
            }
@@ -1374,7 +1306,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     end
   end
 
-  defp active_track(%{assigns: %{active_deck: deck, pointer_id: id} = assigns})
+  defp active_track(%{assigns: %{active_deck: deck, place: %{on_air: id}} = assigns})
        when deck in ["a", "b"] do
     # The deck keeps the record as it was loaded; its cues may have moved since.
     loaded = if deck == "a", do: assigns.deck_a, else: assigns.deck_b
@@ -1496,7 +1428,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     Map.merge(hint, %{
       planned_track_id: playback_id(hint.track),
       delivery_id: playback_id(hint.track),
-      source_track_id: socket.assigns.pointer_id,
+      source_track_id: socket.assigns.place.on_air,
       set_id: socket.assigns.set && socket.assigns.set.id
     })
   end
@@ -1573,32 +1505,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
        do: hint_boundary(current) == hint_boundary(new)
 
   defp same_hint?(_current, _new), do: false
-
-  defp seatless_hint(%{assigns: %{set: %{} = set}} = socket, predecessors) do
-    if track = active_track(socket),
-      do: Sets.live_hint(BoothQueue.entries(set), track, predecessors, loop_opts(socket))
-  end
-
-  defp seatless_hint(_socket, _predecessors), do: nil
-
-  # The queue goes on from where the record stood only when this start is part of the
-  # set: it follows its predecessor, or takes the floor back from its successor. A
-  # record removed earlier and loaded by hand stays outside the set.
-  defp resume_unseated(socket, [{direction, neighbour}]) do
-    with predecessors when is_list(predecessors) <-
-           socket.assigns.unseated[socket.assigns.pointer_id],
-         hint = seatless_hint(socket, predecessors),
-         expected =
-           if(direction == :from,
-             do: List.first(predecessors),
-             else: hint && playback_id(hint.track)
-           ),
-         true <- neighbour != nil and neighbour == expected do
-      {predecessors, hint}
-    else
-      _outside_the_set -> {nil, nil}
-    end
-  end
 
   # The manual-fire palette: {engine key, button label, one-line description, accent}.
   defp transition_buttons(:classicas) do
@@ -2049,7 +1955,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   # An explicit hardware or screen selection takes precedence over the default.
-  defp active_block(%{set: %Session{}, entries: entries, pointer_id: pointer}) do
+  defp active_block(%{set: %Session{}, entries: entries, place: %{on_air: pointer}}) do
     Enum.find_value(entries, fn e -> if playback_id(e.track) == pointer, do: e.block end)
   end
 
@@ -2071,7 +1977,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp empty_hint_label(%{set: %Session{}, entries: []}), do: "Fila vazia"
   defp empty_hint_label(%{entries: []}), do: "Set sem faixas"
 
-  defp empty_hint_label(%{playing?: true, pointer_id: pointer, entries: entries, set: set}) do
+  defp empty_hint_label(%{playing?: true, place: %{on_air: pointer}, entries: entries, set: set}) do
     source = if match?(%Session{}, set), do: "grupo", else: "set"
 
     cond do
@@ -2325,13 +2231,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 id="dj-set-loop"
                 type="button"
                 phx-click="toggle_loop"
-                aria-pressed={to_string(@loop_set?)}
+                aria-pressed={to_string(@place.loop)}
                 title="Quando a última faixa termina, a fila recomeça pela primeira."
                 class="booth-press inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-body-sm font-medium text-ink-muted hover:bg-white/5 hover:text-ink"
               >
                 <span class={[
                   "size-1.5 rounded-full",
-                  (@loop_set? && "bg-amber") || "bg-ink-faint"
+                  (@place.loop && "bg-amber") || "bg-ink-faint"
                 ]}></span>
                 <.icon name="hero-arrow-path" class="size-3.5" /> {if @group_session,
                   do: "Repetir grupo",
@@ -3135,7 +3041,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <.queue_panel
                 set={@set}
                 entries={@entries}
-                pointer_id={@active_deck && @pointer_id}
+                pointer_id={@active_deck && @place.on_air}
                 playing={@playing?}
                 hint={@hint}
                 hint_position={@hint_position}

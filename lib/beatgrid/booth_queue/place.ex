@@ -1,0 +1,183 @@
+defmodule Beatgrid.BoothQueue.Place do
+  @moduledoc """
+  Where the record on air stands in the booth's queue, and what plays after it.
+
+  The queue changes under a set that is playing: a record moves, loses its seat
+  while it sounds, takes the floor back when the DJ cancels a passage, or fails to
+  load. This value holds the few facts needed to go on from the right place, and
+  every change to them. It knows no deck and no screen: callers pass the queue's
+  current entries and the outgoing record as it is now, so timing follows cues
+  edited since either was loaded.
+
+  Records are named by `Beatgrid.Library.Track.playback_id/1`.
+  """
+
+  import Beatgrid.Library.Track, only: [playback_id: 1]
+
+  alias Beatgrid.Library.Track
+  alias Beatgrid.Sets
+
+  @type key :: String.t()
+  @typedoc "How a record came to the floor: after `key`, or taking it back from `key`."
+  @type link :: {:from, key() | nil} | {:back_from, key() | nil}
+
+  @type t :: %__MODULE__{
+          on_air: key() | nil,
+          order: [key()],
+          predecessors: [key()] | nil,
+          unseated: %{key() => [key()]},
+          failed: MapSet.t(key()),
+          loop: boolean()
+        }
+
+  # `predecessors` runs from the nearest record backwards and is nil when the record
+  # on air never had a seat. `unseated` keeps the same list for each record that
+  # lost its seat, since it can still reach the floor.
+  defstruct on_air: nil,
+            order: [],
+            predecessors: nil,
+            unseated: %{},
+            failed: MapSet.new(),
+            loop: true
+
+  @doc "Another queue was chosen. `predecessors` seats the record already on air, if any."
+  @spec choose(t(), [Sets.entry()], [key()] | nil) :: t()
+  def choose(place, entries, predecessors \\ nil) do
+    unseated = if predecessors, do: %{place.on_air => predecessors}, else: %{}
+    %{place | order: order(entries), predecessors: predecessors, unseated: unseated}
+  end
+
+  @doc "The queue starts from its first record."
+  @spec open(t(), [Sets.entry()]) :: t()
+  def open(place, [first | _] = entries),
+    do: %{place | order: order(entries), on_air: playback_id(first.track), predecessors: nil}
+
+  @doc "The same queue in a new order."
+  @spec edited(t(), [Sets.entry()], key() | nil) :: t()
+  def edited(place, entries, requested \\ nil) do
+    order = order(entries)
+
+    left =
+      for {key, index} <- Enum.with_index(place.order), key not in order, into: %{} do
+        {key, place.order |> Enum.take(index) |> Enum.reverse()}
+      end
+
+    %{
+      place
+      | order: order,
+        predecessors:
+          if(place.on_air, do: predecessors(place, requested), else: place.predecessors),
+        unseated: place.unseated |> Map.merge(left) |> Map.drop(order)
+    }
+  end
+
+  @doc """
+  The records before the one on air. A former predecessor requested as Próxima now
+  belongs ahead of it: keeping its old place would skip it on the next edit.
+  """
+  @spec predecessors(t(), key() | nil) :: [key()] | nil
+  def predecessors(place, requested \\ nil)
+  def predecessors(%{on_air: nil}, _requested), do: nil
+
+  def predecessors(place, requested) do
+    before =
+      case Enum.split_while(place.order, &(&1 != place.on_air)) do
+        {_, []} -> place.predecessors
+        {before, _} -> Enum.reverse(before)
+      end
+
+    if requested && before, do: List.delete(before, requested), else: before
+  end
+
+  @doc """
+  A record reached the floor. One that lost its seat goes on from where it stood
+  only when this start is part of the set: it follows its predecessor, or takes the
+  floor back from its successor. Removed earlier and loaded by hand, it stays outside.
+  """
+  @spec start(t(), key(), link(), [Sets.entry()], Track.t() | nil) :: t()
+  def start(place, key, link, entries, outgoing) do
+    place = %{place | on_air: key, predecessors: nil}
+
+    if key in place.order do
+      place
+    else
+      resumed = %{place | predecessors: place.unseated[key]}
+
+      if resumed.predecessors && follows?(resumed, link, entries, outgoing),
+        do: resumed,
+        else: place
+    end
+  end
+
+  defp follows?(_place, {_direction, nil}, _entries, _outgoing), do: false
+
+  defp follows?(place, {:from, neighbour}, _entries, _outgoing),
+    do: List.first(place.predecessors) == neighbour
+
+  defp follows?(place, {:back_from, neighbour}, entries, outgoing) do
+    hint = next(place, entries, outgoing)
+    hint != nil and playback_id(hint.track) == neighbour
+  end
+
+  @doc """
+  A new process does not know where a record without a seat stood. The browser still
+  holds the next one, `armed` from that place.
+  """
+  @spec recall(t(), key(), key()) :: {:ok, t()} | :unknown
+  def recall(place, key, armed) do
+    if armed in place.order and key not in place.order do
+      before = place.order |> Enum.take_while(&(&1 != armed)) |> Enum.reverse()
+      {:ok, put_in(place.unseated[key], before)}
+    else
+      :unknown
+    end
+  end
+
+  @doc "The booth went quiet. The record may still be resumed, so its place is kept."
+  @spec silent(t()) :: t()
+  def silent(place), do: %{place | on_air: nil}
+
+  @doc "The paused record left its deck: nothing can resume it."
+  @spec vacate(t()) :: t()
+  def vacate(place), do: %{place | on_air: nil, predecessors: nil}
+
+  @doc "A record could not be played. It is skipped until a passage goes through."
+  @spec failed(t(), key()) :: t()
+  def failed(place, key), do: update_in(place.failed, &MapSet.put(&1, key))
+
+  @doc "A passage went through, so every record gets another chance."
+  @spec passed(t()) :: t()
+  def passed(place), do: %{place | failed: MapSet.new()}
+
+  @doc "What plays after the record on air."
+  @spec next(t(), [Sets.entry()], Track.t() | nil) :: map() | nil
+  def next(_place, _entries, nil), do: nil
+
+  def next(place, entries, outgoing),
+    do: Sets.live_hint(entries, outgoing, place.predecessors, loop: place.loop)
+
+  @doc """
+  What plays instead of `key`, which could not be played. Neither a record that
+  already failed nor the one on air: the loop would arm it over itself, or bounce
+  between broken files forever.
+  """
+  @spec instead_of(t(), key(), [Sets.entry()], Track.t() | nil) :: map() | nil
+  def instead_of(place, key, entries, outgoing) do
+    if key == place.on_air and is_list(place.predecessors) and key not in place.order,
+      do: next(place, entries, outgoing),
+      else: skip(place, key, entries, outgoing)
+  end
+
+  defp skip(place, key, entries, outgoing) do
+    playable =
+      Enum.reject(entries, fn %{track: track} ->
+        id = playback_id(track)
+        id != key and id in place.failed
+      end)
+
+    hint = Sets.hint_after(playable, key, outgoing, loop: place.loop)
+    if hint && playback_id(hint.track) != place.on_air, do: hint
+  end
+
+  defp order(entries), do: Enum.map(entries, &playback_id(&1.track))
+end

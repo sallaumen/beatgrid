@@ -1865,7 +1865,8 @@ defmodule BeatgridWeb.RecSetLive do
                     aria-label="Nome do set"
                     aria-invalid={@name_error && "true"}
                     aria-describedby={@name_error && "set-name-error"}
-                    class="w-full rounded-sm bg-transparent text-title font-semibold text-ink"
+                    title={@set.name}
+                    class="w-full text-ellipsis rounded-sm bg-transparent text-title font-semibold text-ink"
                   />
                   <p
                     :if={@name_error}
@@ -1877,30 +1878,6 @@ defmodule BeatgridWeb.RecSetLive do
                   </p>
                 </form>
                 <div class="flex min-w-0 flex-wrap items-center gap-2">
-                  <button
-                    :if={@playback_opener}
-                    phx-click={
-                      JS.dispatch("beatgrid:play",
-                        to: "#player-audio",
-                        detail: %{
-                          src: ~p"/audio/#{@playback_opener.track.id}",
-                          id: @playback_opener.track.id,
-                          at_ms: MusicalOpening.info(@playback_opener.track).start_ms,
-                          preview: false,
-                          set_id: @set.id
-                        }
-                      )
-                    }
-                    class="rounded-md px-3 py-1.5 text-body-sm font-medium text-ink-secondary hover:bg-input hover:text-ink"
-                  >
-                    Ouvir faixas inteiras
-                  </button>
-                  <span
-                    :if={@entries != [] && is_nil(@playback_opener)}
-                    class="text-body-sm text-ink-muted"
-                  >
-                    Nenhuma faixa deste set está disponível para ouvir.
-                  </span>
                   <.link
                     id="set-choose-group"
                     navigate={~p"/grupos?set=#{@set.id}"}
@@ -1916,35 +1893,6 @@ defmodule BeatgridWeb.RecSetLive do
                   >
                     Abrir na cabine
                   </.link>
-                  <span
-                    :if={@entries != [] and @pending_tracks == 0}
-                    id="set-readiness-state"
-                    class="inline-flex items-center gap-1.5 text-body-sm text-green"
-                  >
-                    <span class="size-1.5 rounded-full bg-green" aria-hidden="true" /> pronto
-                  </span>
-                  <button
-                    :if={@pending_tracks > 0}
-                    type="button"
-                    id="set-readiness-state"
-                    phx-click="filter_list"
-                    phx-value-by="pending"
-                    aria-pressed={to_string(@list_filter == :pending)}
-                    title="Mostrar só as faixas com pendência"
-                    class="booth-feedback rounded-sm px-1 py-0.5 font-mono text-body-sm tabular-nums hover:bg-white/5 aria-pressed:bg-white/8"
-                  >
-                    <span class={if @pending.blocking > 0, do: "text-coral", else: "text-ink-muted"}>
-                      {@pending.blocking} {if @pending.blocking == 1,
-                        do: "bloqueia",
-                        else: "bloqueiam"}
-                    </span>
-                    <span class="text-ink-muted">·</span>
-                    <span class={
-                      if @pending.preparation > 0, do: "text-amber", else: "text-ink-muted"
-                    }>
-                      {@pending.preparation} atenção
-                    </span>
-                  </button>
                 </div>
               </header>
 
@@ -1976,6 +1924,57 @@ defmodule BeatgridWeb.RecSetLive do
                   navigate={~p"/importados?lote=#{@set.id}"}
                   class="inline-flex min-h-8 items-center text-body-sm text-primary-soft underline"
                 >Ver importação da playlist</.link>
+                <button
+                  :if={@playback_opener}
+                  phx-click={
+                    JS.dispatch("beatgrid:play",
+                      to: "#player-audio",
+                      detail: %{
+                        src: ~p"/audio/#{@playback_opener.track.id}",
+                        id: @playback_opener.track.id,
+                        at_ms: MusicalOpening.info(@playback_opener.track).start_ms,
+                        preview: false,
+                        set_id: @set.id
+                      }
+                    )
+                  }
+                  class="rounded-md px-3 py-1.5 text-body-sm font-medium text-ink-secondary hover:bg-input hover:text-ink"
+                >
+                  Ouvir faixas inteiras
+                </button>
+                <span
+                  :if={@entries != [] && is_nil(@playback_opener)}
+                  class="text-body-sm text-ink-muted"
+                >
+                  Nenhuma faixa deste set está disponível para ouvir.
+                </span>
+                <span
+                  :if={@entries != [] and @pending_tracks == 0}
+                  id="set-readiness-state"
+                  class="inline-flex items-center gap-1.5 text-body-sm text-green"
+                >
+                  <span class="size-1.5 rounded-full bg-green" aria-hidden="true" /> pronto
+                </span>
+                <button
+                  :if={@pending_tracks > 0}
+                  type="button"
+                  id="set-readiness-state"
+                  phx-click="filter_list"
+                  phx-value-by="pending"
+                  aria-pressed={to_string(@list_filter == :pending)}
+                  title="Mostrar só as faixas com pendência"
+                  class="booth-feedback rounded-sm px-1 py-0.5 font-mono text-body-sm tabular-nums hover:bg-white/5 aria-pressed:bg-white/8"
+                >
+                  <span class={if @pending.blocking > 0, do: "text-coral", else: "text-ink-muted"}>
+                    {@pending.blocking} {if @pending.blocking == 1,
+                      do: "bloqueia",
+                      else: "bloqueiam"}
+                  </span>
+                  <span class="text-ink-muted">·</span>
+                  <span class={if @pending.preparation > 0, do: "text-amber", else: "text-ink-muted"}>
+                    {@pending.preparation} atenção
+                  </span>
+                </button>
                 <SetEditor.tools
                   set={@set}
                   sets={@sets}
@@ -1983,6 +1982,15 @@ defmodule BeatgridWeb.RecSetLive do
                   details={@set_details}
                   busy?={MapSet.member?(@planning_sets, @set.id)}
                 />
+                <.link
+                  :if={@entries != []}
+                  id="set-portrait"
+                  navigate={~p"/set/#{@set.id}/retrato"}
+                  title="Ver a noite inteira desenhada e salvar o pôster com as músicas"
+                  class="group-action text-primary-soft"
+                >
+                  <.icon name="hero-photo" class="size-4" />Retrato
+                </.link>
               </div>
 
               <.toast :if={@toast} toast={@toast} />
@@ -1990,9 +1998,18 @@ defmodule BeatgridWeb.RecSetLive do
 
             <div
               id="set-order-toolbar"
-              class="mt-3 flex flex-wrap items-center justify-between gap-2 pb-2 desk:shrink-0 desk:px-4"
+              class="mt-3 flex flex-wrap items-start gap-x-3 gap-y-2 pb-2 desk:shrink-0 desk:px-4"
             >
-              <h2 class="text-body-lg font-semibold">Ordem das faixas</h2>
+              <h2 class="flex min-h-9 items-center text-body-lg font-semibold">Ordem das faixas</h2>
+              <.readiness_bar
+                :if={@entries != []}
+                set_id={@set.id}
+                counts={@problem_counts}
+                pending={@pending_tracks}
+                filter={@list_filter}
+                shown={@shown && MapSet.size(@shown)}
+                total={@entry_count}
+              />
               <button
                 type="button"
                 id="set-find-track"
@@ -2003,21 +2020,12 @@ defmodule BeatgridWeb.RecSetLive do
                     do: JS.focus(to: "#track-search-input"),
                     else: JS.push("open_track_search")
                 }
-                class="booth-feedback booth-press inline-flex min-h-9 items-center gap-1.5 rounded-md bg-input px-3 py-1.5 text-body-sm font-semibold text-primary-soft hover:bg-white/8"
+                class="booth-feedback booth-press ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-md bg-input px-3 py-1.5 text-body-sm font-semibold text-primary-soft hover:bg-white/8"
               >
                 <span class="hero-magnifying-glass size-4" aria-hidden="true" /> Buscar para adicionar
                 <kbd class="hidden font-mono text-caption text-ink-muted desk:inline">/</kbd>
               </button>
             </div>
-            <.readiness_bar
-              :if={@entries != []}
-              set_id={@set.id}
-              counts={@problem_counts}
-              pending={@pending_tracks}
-              filter={@list_filter}
-              shown={@shown && MapSet.size(@shown)}
-              total={@entry_count}
-            />
             <SetPassages.map
               :if={@entry_count > 1}
               entries={@entries}
@@ -2653,9 +2661,9 @@ defmodule BeatgridWeb.RecSetLive do
     ~H"""
     <div
       id="set-readiness"
-      class="flex flex-wrap items-center gap-1.5 pb-2 text-body-sm desk:shrink-0 desk:px-4"
+      class="order-last flex min-h-9 min-w-0 basis-full flex-wrap content-center items-center gap-1.5 text-body-sm @min-[44rem]:order-none @min-[44rem]:flex-1 @min-[44rem]:basis-0"
     >
-      <span class="text-caption font-semibold text-ink-muted">Prontidão</span>
+      <span class="sr-only">Prontidão</span>
       <span :if={@counts == []} class="inline-flex items-center gap-1.5 text-ink-muted">
         <span class="size-1.5 rounded-full bg-green" aria-hidden="true" />
         nenhuma pendência nas faixas

@@ -42,7 +42,6 @@ defmodule Beatgrid.BoothQueue do
   def entries(%Session{} = session), do: GroupSessions.entries(session)
   def entries(%RecSet{} = set), do: Sets.entries(set)
 
-  def next(set, key, outgoing, opts), do: Sets.hint_after(entries(set), key, outgoing, opts)
   def profile(%Session{fx_profile: value}), do: value
   def profile(%RecSet{} = set), do: Sets.fx_profile(set)
   def save_profile(%Session{} = s, value, :booth), do: GroupSessions.profile(s, value, :booth)
