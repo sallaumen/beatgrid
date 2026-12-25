@@ -127,3 +127,12 @@ test("choosing a position from outside keeps a playing recording playing through
   assert.match(page.audio.src, /from=90000&/)
   assert.equal(page.audio.paused, false)
 })
+
+test("a page update does not erase the position of a paused recording", t => {
+  const {audio, canvas, player, press} = setup(t)
+  press(canvas, "ArrowRight")
+  // LiveView drops the attributes its own markup does not have.
+  delete audio.dataset.positionMs
+  player.update()
+  assert.equal(audio.dataset.positionMs, "15000")
+})
