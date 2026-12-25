@@ -5,7 +5,7 @@ defmodule Beatgrid.Sets.RecSetQuery do
 
   alias Beatgrid.Library.Track
   alias Beatgrid.Repo
-  alias Beatgrid.Sets.{RecSet, SetTrack}
+  alias Beatgrid.Sets.{Decision, RecSet, SetTrack}
 
   @spec list() :: [RecSet.t()]
   def list, do: Repo.all(from s in RecSet, order_by: [desc: s.inserted_at])
@@ -120,7 +120,7 @@ defmodule Beatgrid.Sets.RecSetQuery do
     |> preload(track: :soundcharts_song)
     |> Repo.all()
     |> Enum.map_reduce({1, nil}, fn row, {ordinal, previous} ->
-      transition = SetTrack.bind_legacy_learning(row.transition, previous)
+      transition = Decision.bind_legacy_learning(row.transition, previous)
       entry = %{track: row.track, role: row.role, position: ordinal, transition: transition}
       {entry, {ordinal + 1, row.track_id}}
     end)
