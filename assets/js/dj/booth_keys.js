@@ -15,7 +15,7 @@ export function keyMarks(onAir) {
   const throws = [onAir, other].flatMap(d => ["eco", "salao", "radio", "plateia", "subida", "pingpong"]
     .map((kind, n) => [`#dj-throw-${d}-${kind}`, (d === onAir ? "" : "⇧") + "ESRPUG"[n]]))
   return [
-    ...throws, [".dj-passage-next", "T W X"], ['[phx-click="toggle_auto"]', "A"],
+    ...throws, [".dj-passage-next", "T W X"], ['[data-dj-auto]', "A"],
     [`#dj-pauta-${onAir} .booth-pauta-head`, "N"], [`#dj-pauta-${other} .booth-pauta-head`, "⇧N"],
     ["#dj-xfader", "← →", "below"], ["#dj-source-focus", "/"], ["#dj-night-focus", "M"],
   ]

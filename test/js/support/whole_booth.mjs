@@ -167,7 +167,7 @@ const gestures = {
   },
   breakOnAir: () => breakFile(active()), breakIdle: () => breakFile(active() === "a" ? "b" : "a"),
   lose: id => missing.add(id),
-  click: event => click(document.querySelector(event === "loop" ? "#dj-set-loop" : `[phx-click="${event}"]`)),
+  click: event => click(document.querySelector({auto: "[data-dj-auto]", loop: "#dj-set-loop"}[event] ?? `[phx-click="${event}"]`)),
   cut: () => { online = false; hook.disconnected() }, back: () => { online = true; hook.reconnected() },
   handsOff: () => { silentMs = longestSilenceMs = 0 },
 }

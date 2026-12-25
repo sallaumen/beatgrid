@@ -80,6 +80,11 @@ defmodule Beatgrid.SimulatedConsole do
     })
   end
 
+  def toggle_auto(console) do
+    on = not console.auto?
+    report(%{console | auto?: on}, "set_auto", %{"on" => on})
+  end
+
   def toggle_loop(console) do
     on = not console.loop?
     report(%{console | loop?: on}, "set_loop", %{"on" => on})
@@ -181,7 +186,6 @@ defmodule Beatgrid.SimulatedConsole do
   # ── what the server asks for ─────────────────────────────────────────────────
 
   defp obey(console, "dj_set", %{id: id}), do: %{console | set: id}
-  defp obey(console, "dj_auto", %{on: auto?}), do: %{console | auto?: auto?}
   defp obey(console, "dj_hint_clear", _payload), do: %{console | hint: nil}
 
   defp obey(console, "dj_stop", _payload),

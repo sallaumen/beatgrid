@@ -259,7 +259,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
          )
          |> refresh_night()
          |> push_event("dj_stop", %{})
-         |> push_event("dj_auto", %{on: socket.assigns.auto?})
          |> push_event("dj_load", %{
            deck: "a",
            track: track_payload(first.track),
@@ -597,10 +596,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
     {:noreply, assign(socket, playing?: false)}
   end
 
-  def handle_event("toggle_auto", _params, socket) do
-    auto = not socket.assigns.auto?
-    {:noreply, socket |> assign(auto?: auto) |> push_event("dj_auto", %{on: auto})}
-  end
+  def handle_event("set_auto", %{"on" => on}, socket) when is_boolean(on),
+    do: {:noreply, assign(socket, auto?: on)}
 
   def handle_event("set_loop", %{"on" => loop}, socket) when is_boolean(loop),
     do: {:noreply, set_loop(socket, loop)}
@@ -2013,7 +2010,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               </div>
               <button
                 type="button"
-                phx-click="toggle_auto"
+                data-dj-auto="true"
                 aria-keyshortcuts="A"
                 aria-pressed={to_string(@auto?)}
                 title="Com AUTO ligado, o console dispara as transições na janela marcada."
