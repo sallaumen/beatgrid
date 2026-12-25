@@ -280,6 +280,15 @@ class UpdateTest(unittest.TestCase):
             self.assertIn("20261224180000", app.versions)
             self.assertIn("20261224220000", app.versions)
             self.assertIn("20261225003000", versions)
+            self.assertIn("20261225031000", versions)
+            # Both legacy moves must keep their unknown identity and order.
+            self.assertEqual(app.query(app.database, """
+                SELECT count(*), count(recording_sha256), count(source_sha256), count(recorded_order)
+                FROM operations WHERE kind='move'"""), "2|0|0|0")
+            self.assertEqual(app.query(app.database, """
+                SELECT pg_typeof(recording_sha256), pg_typeof(source_sha256), pg_typeof(recorded_order),
+                       pg_get_serial_sequence('operations', 'recorded_order') IS NOT NULL
+                FROM operations LIMIT 1"""), "text|text|bigint|t")
             self.assertEqual(app.query(app.database, "SELECT title FROM mixes WHERE wave IS NULL"), "Set gravado")
             print("HEALTHY 2 tracks, 1 set, 2 markers and original database retained", flush=True)
         finally:
