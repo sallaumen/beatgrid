@@ -1,3 +1,4 @@
+import {announceOnAir} from "./on_air.js"
 import {createEngine} from "./engine.js"
 import {mountDeckFace} from "./deck_face.js"
 import {mountOutputs} from "./outputs.js"
@@ -523,6 +524,8 @@ export const DjConsole = {
       },
     })
 
+    this.stopAnnouncing = announceOnAir(() => [this.engine.snapshot(), this.tracks])
+
     // Loop de pintura: SÓ espelha a UI — o áudio nunca depende dele.
     const masterRms = byId("dj-master-rms")
     let nextReading = 0
@@ -649,6 +652,7 @@ export const DjConsole = {
 
   destroyed() {
     cancelAnimationFrame(this.raf)
+    this.stopAnnouncing()
     this.reserve.destroy()
     this.booth.removeEventListener("click", this.onOfflineClick, true)
     this.fxBooth?.destroy()

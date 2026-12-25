@@ -7,7 +7,8 @@ const [base, set] = process.argv.slice(2);
 const browser = await webkit.launch();
 try {
   for (const [width, height] of [[1280, 720], [3440, 1300]]) {
-    const page = await browser.newPage({ viewport: { width, height }, acceptDownloads: true });
+    const context = await browser.newContext({ viewport: { width, height }, acceptDownloads: true });
+    const page = await context.newPage();
     page.setDefaultTimeout(15_000);
     // The app's player is a plain media element: nothing may reach a speaker.
     await page.addInitScript(() => {
@@ -56,11 +57,37 @@ try {
     await page.locator('#night-toast').getByText('não tem arquivo que toque').waitFor();
     assert.equal(await page.locator('#player-audio').getAttribute('src'), src);
 
+    // The Telão follows a booth in another window, names a request that is not in the set, and
+    // this window starts no second sound meanwhile.
+    const [first, , third] = await page.locator('.rec').evaluateAll(recs => recs.map(rec => rec.getAttribute('aria-label')));
+    const booth = await context.newPage();
+    await booth.goto(base + '/ajustes');
+    const tell = message => booth.evaluate(message => {
+      window.air ||= new BroadcastChannel('beatgrid:on-air');
+      window.air.postMessage(message);
+    }, message);
+    const title = page.locator('#night-hall-title');
+    await page.locator('#night-hall-open').click();
+    await title.waitFor();
+    const heard = JSON.parse(await page.locator('#night-portrait').getAttribute('data-night')).tracks;
+    await tell({ track: heard[2].id, title: heard[2].title, artist: heard[2].artist, ms: heard[2].ms, at: 3 });
+    await title.getByText(heard[2].title, { exact: true }).waitFor();
+    assert(third.includes(heard[2].title) && !first.includes(heard[2].title));
+    await tell({ track: '00000000-0000-4000-8000-000000000000', title: 'Pedido da pista', artist: 'Convidado', ms: 90_000, at: 1 });
+    await title.getByText('Pedido da pista', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await title.waitFor({ state: 'hidden' });
+    await page.locator('#night-reading').getByText('Acompanhando a cabine').waitFor();
+    assert.equal(await page.locator('#night-play').isVisible(), false);
+    await tell(null);
+    await page.locator('#night-play').waitFor();
+    await booth.close();
+
     const download = page.waitForEvent('download');
     await save.click();
     assert.equal((await download).suggestedFilename(), 'baile-de-sao-joao.png');
     assert.deepEqual(errors, []);
-    await page.close();
+    await context.close();
     console.log('webkit', width, height, 'portrait drawn, played by keyboard, missing file and poster passed');
   }
 } finally {
