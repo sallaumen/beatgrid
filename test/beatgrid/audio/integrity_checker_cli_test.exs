@@ -56,6 +56,13 @@ defmodule Beatgrid.Audio.IntegrityCheckerCliTest do
              {:error, {:corrupt, "Só 1:39 de 3:20 tocam."}}
   end
 
+  test "an understated header reports the decoded length, ignoring padding-sized differences",
+       ctx do
+    assert :ok = decoded(ctx, 200.05)
+    assert {:ok, 205_125} = decoded(ctx, 205.125)
+    assert :ok = decoded(ctx, 205, "[error] Header missing")
+  end
+
   test "a hole in the middle is corrupt and keeps what the decoder said", ctx do
     assert {:error, {:corrupt, message}} =
              decoded(ctx, 198.7, "[mp3float @ 0x1] [error] Header missing")

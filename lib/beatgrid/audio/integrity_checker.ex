@@ -6,6 +6,7 @@ defmodule Beatgrid.Audio.IntegrityChecker do
   """
 
   @doc """
+  Returns `{:ok, decoded_ms}` for a clean decode materially longer than its header.
   Fully decodes the file. `:ok` when the song plays whole; `{:error, :enoent}`
   when the file is gone from disk; `{:error, {:corrupt, message}}` when the decoder
   refuses it or a second or more of the music it declares is missing.
@@ -19,5 +20,7 @@ defmodule Beatgrid.Audio.IntegrityChecker do
   @type unchecked ::
           {:unchecked, :timeout | :tool_missing | :library_unavailable | String.t()}
   @callback check(path :: String.t()) ::
-              :ok | {:error, :enoent | {:corrupt, String.t()} | unchecked()}
+              :ok
+              | {:ok, pos_integer()}
+              | {:error, :enoent | {:corrupt, String.t()} | unchecked()}
 end

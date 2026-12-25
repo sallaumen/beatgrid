@@ -46,11 +46,17 @@ defmodule Beatgrid.Audio.IntegrityCheckerCli do
     decoded = decoded_us(output)
     errors = errors(output)
 
-    if declared - decoded > @missing_us and (errors != "" or length_of_the_song?(output)) do
-      heard = "Só #{clock(decoded)} de #{clock(declared)} tocam."
-      {:error, {:corrupt, String.slice(String.trim("#{heard}\n#{errors}"), 0, 200)}}
-    else
-      :ok
+    cond do
+      declared - decoded > @missing_us and (errors != "" or length_of_the_song?(output)) ->
+        heard = "Só #{clock(decoded)} de #{clock(declared)} tocam."
+        {:error, {:corrupt, String.slice(String.trim("#{heard}\n#{errors}"), 0, 200)}}
+
+      declared > 0 and decoded - declared > @missing_us and errors == "" and
+          String.contains?(output, "progress=end") ->
+        {:ok, div(decoded, 1_000)}
+
+      true ->
+        :ok
     end
   end
 

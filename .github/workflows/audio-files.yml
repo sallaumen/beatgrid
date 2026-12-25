@@ -1,0 +1,60 @@
+name: Audio files
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/audio-files.yml'
+      - 'test/browser/odd_audio.*'
+      - 'lib/beatgrid/audio/**'
+      - 'lib/beatgrid/library/preparation.ex'
+      - 'lib/beatgrid/library.ex'
+      - 'priv/scripts/**'
+      - 'assets/js/dj/engine.js'
+
+permissions:
+  contents: read
+
+jobs:
+  files:
+    name: Eight synthetic files from import to program output
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: priv/scripts/requirements-audio.txt
+      - name: Generate and measure the eight cases
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+          python -m pip install -r priv/scripts/requirements-audio.txt
+          python test/browser/odd_audio.py "$RUNNER_TEMP/signals"
+      - run: bash .github/scripts/test-postgres.sh
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-${{ runner.arch }}-mix-${{ hashFiles('.tool-versions') }}-${{ hashFiles('mix.lock') }}
+      - name: Play the imported set with physical output muted
+        run: |
+          npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright@1.65.1
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps webkit
+          run_mix() {
+            env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 MIX_ENV=test mix "$@"
+          }
+          run_mix deps.get --check-locked
+          run_mix ecto.create --quiet
+          run_mix ecto.migrate --quiet
+          run_mix assets.setup
+          run_mix assets.build
+          run_mix run --no-start test/browser/odd_audio.exs "$RUNNER_TEMP/signals" "$RUNNER_TEMP/pw/node_modules/playwright"
