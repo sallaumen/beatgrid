@@ -1,5 +1,5 @@
-# The two tests that play random nights in the booth use the same seeds on every pull
-# request, so a red check is always about the change. New seeds are played here, where a
+# The tests that play random nights in the booth use the same seeds on every pull request,
+# so a red check is always about the change. New seeds are played here, where a
 # red run is a defect nobody has met yet: the log names the seed and what the DJ did.
 name: Random nights
 
@@ -49,3 +49,34 @@ jobs:
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-mix-${{ hashFiles('.tool-versions') }}-
       - run: mix deps.get --check-locked
       - run: BOOTH_SEED=$FIRST BOOTH_SESSIONS=300 mix test test/beatgrid_web/live/booth_sessions_test.exs
+
+  # The LiveView, the browser console and the engine together. Slower, and it finds what
+  # falls between the other two.
+  whole:
+    name: whole booth (100 nights)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      MIX_ENV: test
+      JSDOM_MODULE: ${{ github.workspace }}/../jsdom/node_modules/jsdom
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start isolated PostgreSQL 16
+        run: bash .github/scripts/test-postgres.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-package-lock --prefix "$GITHUB_WORKSPACE/../jsdom" jsdom@26.1.0
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-${{ runner.arch }}-mix-${{ hashFiles('.tool-versions') }}-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-mix-${{ hashFiles('.tool-versions') }}-
+      - run: mix deps.get --check-locked
+      - run: BOOTH_SEED=$FIRST BOOTH_SESSIONS=100 mix test --only whole_booth test/beatgrid_web/live/whole_booth_test.exs
