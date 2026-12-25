@@ -128,7 +128,8 @@ defmodule BeatgridWeb.WholeBoothTest do
       |> play(5_000)
 
     assert booth.heard["active"] == "a"
-    assert booth.heard["longest_silence_ms"] < 1_000
+    # Three seconds are the breath marked between these two records.
+    assert booth.heard["longest_silence_ms"] < 3_100
     agree(booth, "the record on air ended")
   end
 

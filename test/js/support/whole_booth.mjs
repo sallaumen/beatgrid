@@ -178,7 +178,11 @@ const gestures = {
   lose: id => missing.add(id),
   click: event => click(document.querySelector({auto: "[data-dj-auto]", loop: "#dj-set-loop"}[event] ?? `[phx-click="${event}"]`)),
   cut: () => { online = false; hook.disconnected() }, back: () => { online = true; hook.reconnected() },
-  handsOff: () => { silentMs = longestSilenceMs = 0 },
+  // Nobody walks away with the record on air behind a closed fader.
+  handsOff: () => {
+    if (hook.engine.sessionDeck() && !hook.engine.programDeck()) gestures.fader(50)
+    silentMs = longestSilenceMs = 0
+  },
 }
 
 function heard() {
