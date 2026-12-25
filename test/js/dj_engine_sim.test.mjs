@@ -696,3 +696,32 @@ test("a second deck denied PLAY leaves the sounding record in charge", async t =
   assert.equal(engine.snapshot().activeDeck, "a")
   assert.deepEqual(events, ["one", "two", "one"])
 })
+
+test("a record already open on the deck starts without opening it again, from where the server says", async t => {
+  const {engine, b, run} = await onAir(t)
+  const next = {...{id: "two", src: "two", duration_ms: 60_000, bpm: 120}}
+  let opened = 0
+  const {load} = b
+  b.load = () => { opened++; load.call(b) }
+  engine.setRate("b", 1.04)
+  b.currentTime = 20
+  assert.ok(engine.loadDeck("b", next, {autoplay: true, atMs: 3_000}))
+  await Promise.resolve()
+  run(500)
+  assert.equal(opened, 0)
+  assert.ok(Math.abs(b.currentTime - 3.5) < .05, `${b.currentTime}`)
+  assert.equal(b.playbackRate, 1)
+  assert.equal(engine.programDeck(), "b")
+})
+
+for (const [why, spoil] of [["broke", b => { b.error = {code: 3} }], ["played to its end", b => { b.ended = true }], ["is still opening", b => { b.readyState = 0 }]]) {
+  test(`a record that ${why} is opened again`, async t => {
+    const {engine, b, track} = await onAir(t)
+    let opened = 0
+    const {load} = b
+    b.load = () => { opened++; b.error = null; load.call(b) }
+    spoil(b)
+    engine.loadDeck("b", track("two"), {autoplay: true})
+    assert.equal(opened, 1)
+  })
+}
