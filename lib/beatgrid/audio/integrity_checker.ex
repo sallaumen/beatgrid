@@ -6,9 +6,9 @@ defmodule Beatgrid.Audio.IntegrityChecker do
   """
 
   @doc """
-  Fully decodes the file. `:ok` when every frame decodes; `{:error, :enoent}`
-  when the file is gone from disk; `{:error, {:corrupt, message}}` when the
-  decoder chokes partway.
+  Fully decodes the file. `:ok` when the song plays whole; `{:error, :enoent}`
+  when the file is gone from disk; `{:error, {:corrupt, message}}` when the decoder
+  refuses it or a second or more of the music it declares is missing.
 
   `{:error, {:unchecked, reason}}` is NOT a verdict: the decoder never judged
   the file (`:timeout`, `:tool_missing`, or the run's own failure as text), or
