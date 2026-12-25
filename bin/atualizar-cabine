@@ -74,7 +74,7 @@ class Station:
     def run(self, args, timeout=300, extra=None, start=False):
         process = subprocess.Popen(args, cwd=self.root, env=self.env | (extra or {}),
                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL if start else subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, start_new_session=True)
+                                   stderr=None if self.mode == 'test' else subprocess.DEVNULL, start_new_session=True)
         if start:
             return process
         try:

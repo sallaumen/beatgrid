@@ -56,7 +56,7 @@ class UpdateTest(unittest.TestCase):
         cls.new = command("git", "rev-parse", "HEAD")
         remote = cls.root.parent / "upstream.git"
         command("git", "init", "-q", "--bare", "-b", "main", str(remote))
-        command("git", "push", "--quiet", str(remote), "HEAD:main")
+        command("git", "push", "--quiet", str(remote), "HEAD:refs/heads/main")
         command("git", "clone", "--quiet", str(remote), str(cls.root))
         command("git", "switch", "-C", "main", OLD, cwd=cls.root)
         for rel in ("deps", "_build"):
