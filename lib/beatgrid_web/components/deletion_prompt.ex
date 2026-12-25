@@ -8,7 +8,7 @@ defmodule BeatgridWeb.DeletionPrompt do
 
   def error_message(reason) when reason in [:source_missing, :source_changed],
     do:
-      "Nada foi apagado: o arquivo ou a faixa mudou enquanto isso. Para tirar da biblioteca sem apagar, mova a faixa para a quarentena."
+      "Nada foi apagado: o arquivo ou a faixa mudou desde a última conferência. Para tirar da biblioteca sem apagar, mova a faixa para a quarentena."
 
   def error_message(_reason), do: "Não foi possível apagar a faixa."
 
