@@ -111,6 +111,27 @@ defmodule BeatgridWeb.WholeBoothTest do
     agree(booth, "the record on air failed")
   end
 
+  test "a record that ends over one hidden by the fader is followed at once", %{conn: conn} do
+    :rand.seed(:exsss, {1, 0, 0})
+    on_exit(&Playback.deactivate_quiet_mode/0)
+
+    booth =
+      conn
+      |> open_booth(1)
+      |> server("play_set", %{})
+      |> play(3_000)
+      |> hand("play", "idle")
+      |> hand("fader", 100)
+      |> play(500)
+      |> hand("cueAt", 59_500)
+      |> hand("handsOff", nil)
+      |> play(5_000)
+
+    assert booth.heard["active"] == "a"
+    assert booth.heard["longest_silence_ms"] < 1_000
+    agree(booth, "the record on air ended")
+  end
+
   defp open_booth(conn, seed) do
     tracks = for n <- 1..7, do: track(n)
     sets = for name <- ["S1", "S2"], do: set(name, tracks)

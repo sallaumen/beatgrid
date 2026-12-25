@@ -1441,6 +1441,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     const hint = state.hint
     const other = decks[otherId(deck.id)]
+    // Not the one a passage out of this record is bringing in: its fader is still opening.
+    if (state.autoOn && other.audible() && !deckHeld(other.id) && !ownsOutgoing(deck, state.transitionToken) && !comesBack(other)) {
+      other.pause()
+    }
     if (state.autoOn && hint) {
       const breather = hint.transition?.breather
       const naturalGap = hint.transition?.finish_at_end && hint.transition.ending_gap_ms > 0
