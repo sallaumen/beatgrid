@@ -43,6 +43,10 @@ class Bench(Station):
             self.archive.write_bytes(self.archive.read_bytes()[:128])
         if name == "boot" and self.fault == "lost_mark":
             self.query(self.database, "UPDATE tracks SET cue_points = '{}'")
+        if name == "migrate" and self.fault == "rating_only":
+            self.query(self.database, "UPDATE tracks SET rating = 9")
+        if name == "boot" and self.fault == "after_boot":
+            self.query(self.database, "UPDATE tracks SET rating = 5")
         if name == "migrate" and self.fault == "late_write":
             self.query(self.database, "UPDATE tracks SET personal_note = 'late edit'")
 
@@ -111,15 +115,21 @@ class UpdateTest(unittest.TestCase):
         self.check_old(app)
 
     def test_b_rollback(self):
-        for name in PHASES + ["truncated", "lost_mark", "late_write"]:
+        for name in PHASES + ["truncated", "lost_mark", "late_write", "after_boot", "rating_only"]:
             with self.subTest(name=name):
                 app = self.instance(name)
-                self.assertFalse(app.update())
-                phase = {"truncated":"backup", "lost_mark":"boot", "late_write":"migrate"}.get(name, name)
+                try:
+                    self.assertFalse(app.update())
+                finally:
+                    app.stop()
+                phase = {"truncated":"backup", "lost_mark":"boot", "late_write":"migrate", "rating_only":"migrate", "after_boot":"boot"}.get(name, name)
                 self.assertEqual(app.events, PHASES[:PHASES.index(phase)+1])
                 if name == "late_write":
                     self.assertEqual(app.query(app.database, "SELECT count(*) FROM tracks WHERE personal_note='late edit'"), "2")
                     app.query(app.database, "UPDATE tracks SET personal_note=NULL")
+                if name == "rating_only":
+                    self.assertEqual(app.query(app.database, "SELECT count(*) FROM tracks WHERE rating=9"), "2")
+                    app.query(app.database, "UPDATE tracks SET rating=NULL")
                 self.check_old(app)
                 print("ROLLBACK OK", name, flush=True)
 
