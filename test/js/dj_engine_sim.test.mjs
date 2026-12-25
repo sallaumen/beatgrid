@@ -696,3 +696,25 @@ test("a second deck denied PLAY leaves the sounding record in charge", async t =
   assert.equal(engine.snapshot().activeDeck, "a")
   assert.deepEqual(events, ["one", "two", "one"])
 })
+
+test("the next record waiting for a deck does not call off the DJ's drop between two playing records", async t => {
+  const started = []
+  const {engine, run, track} = await onAir(t, 9, {transitionStarted: e => started.push([e.type, e.toTrackId])})
+  let paint
+  t.mock.method(globalThis, "requestAnimationFrame", fn => { paint = fn; return 1 })
+  assert.ok(engine.fireManual("fade").ok)
+  await Promise.resolve()
+  run(1300)
+  paint(performance.now())
+  assert.equal(engine.fireManual("brake").to, "a")
+  await Promise.resolve()
+  // console.js asks again on every frame until the deck is free.
+  for (let i = 0; i < 30; i++) {
+    engine.armHint({track: track("three"), source_track_id: engine.decks[engine.snapshot().activeDeck].trackId})
+    run(100)
+    await Promise.resolve()
+    paint(performance.now())
+  }
+  assert.deepEqual(started, [["fade", "two"], ["brake", "one"]])
+  assert.equal(engine.programDeck(), "a")
+})

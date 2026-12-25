@@ -1622,6 +1622,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       return
     }
     const wasPlaying = to.audible()
+    state.dropBetween = delayed && wasPlaying
     const entryMs = to._cued || wasPlaying || toMs == null ? to.platterTime() * 1000 : toMs
     state.pendingEntry = to.id
     if (run === cut) return receiveEntry(from, to, toMs, cue => cut(from, to, cue, event))
@@ -3358,8 +3359,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         return idle // a repeated lookahead cannot revoke a start already requested
       }
       // With both records playing, the next one waits for the outgoing deck: only an
-      // entry reserved on the deck this hint loads has to give way.
-      if (state.pendingEntry === idle) state.cancelEntry?.()
+      // entry reserved on the deck this hint loads has to give way. The console asks on
+      // every frame, so a drop between the two would never land if it gave way as well.
+      if (state.pendingEntry === idle && !state.dropBetween) state.cancelEntry?.()
       // A jog-held, auto-scratching or scratch-DROP-owned deck is IN THE DJ'S
       // HANDS — loading over it would make the release play a different track
       // than the one scratching. The scratch[].active case is the palette
