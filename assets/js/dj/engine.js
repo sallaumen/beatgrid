@@ -3542,6 +3542,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       deck.cueState = null
       if (!latchPreview && (deck.audible() || deck.playPending)) {
         pauseTransport(deck)
+      } else if (deck.el.error && !getDeckAudio(deck.trackId)) {
+        // Its file failed while it was silent: nothing will ever start, so nobody may believe it did.
+        emit("deckError", {deck: deckId, trackId: deck.trackId, wasPlaying: false})
       } else if (deck.trackId) {
         // Release transition automation and resume at the DJ's live mixer settings.
         interruptTransition({keepPassage: true})

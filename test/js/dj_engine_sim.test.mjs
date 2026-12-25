@@ -457,3 +457,24 @@ test("a loop turned on after the set ended does not hold the deck of the finishe
   assert.equal(engine.sessionDeck(), null, "nothing sounds")
   assert.ok(engine.loadDeck("a", track("three")), "its deck takes another record")
 })
+
+for (const sounding of [false, true]) {
+  test(`PLAY on a record whose file already failed says so and takes no floor, ${sounding ? "over another record" : "in silence"}`, async t => {
+    const said = [], hear = name => e => said.push([name, e.trackId])
+    const {engine, run, b, track} = await engineRig(t, {deckStarted: hear("started"), deckError: hear("failed")})
+    if (sounding) {
+      engine.loadDeck("a", track("one"), {autoplay: true})
+      await Promise.resolve()
+    }
+    b.load = () => Object.assign(b, {readyState: 0, duration: NaN, currentTime: 0, error: null})
+    engine.loadDeck("b", track("lost"))
+    b.error = {code: 4}
+    b.dispatchEvent(new Event("error"))
+    said.length = 0
+    engine.playPause("b")
+    run(500)
+    assert.deepEqual(said, [["failed", "lost"]])
+    assert.equal(engine.sessionDeck(), sounding ? "a" : null)
+    assert.ok(engine.loadDeck("b", track("three")), "its deck takes another record")
+  })
+}
