@@ -1513,6 +1513,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   })
 
   function fireTransition(from, to, transition, mode, origin, setId, paddedEnd = false) {
+    const gesture = show.cancel()
     const token = interruptTransition()
     const type = transition["type"] || "cut"
     const breather = transition["breather"] === true
@@ -1551,8 +1552,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     settleTransitionParams(from)
     settleTransitionParams(to)
     // After the settle: an effect's release back to rest is a scheduled ramp too, and
-    // the settle would pin the outgoing dry or filter where the effect held it.
-    const releasedDry = from.fx.holds("dry")
+    // the settle would pin the outgoing dry or filter where the effect held it. The Show's
+    // was scheduled before it, so it goes again.
+    gesture?.release(ctx.currentTime)
+    const releasedDry = from.fx.holds("dry") || gesture?.event.kind === "beat_tuck"
     from.fx.reset()
     to.fx.reset()
     neutralizeIncoming(to, type)

@@ -259,8 +259,9 @@ for (const type of ["crossfade", "lowpass", "echo"]) {
   })
 }
 // A record that comes back quieter at its chorus: Show answers it with the beat_tuck, on the dry.
-async function showOnAir(t, id, chorusMs) {
-  const pcm = Float32Array.from({length: 60_000}, (_, i) => i < chorusMs ? .3 : .1)
+// At the same level it gets the bass_lift, on the bass shelf.
+async function showArmed(t, id, chorusMs, kind = "beat_tuck") {
+  const pcm = Float32Array.from({length: 60_000}, (_, i) => i < chorusMs || kind === "bass_lift" ? .3 : .1)
   t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))
   await loadPeaks(id, id, {decodeAudioData: async () => ({duration: 60, sampleRate: 1000, length: pcm.length,
     numberOfChannels: 1, getChannelData: () => pcm})})
@@ -272,7 +273,12 @@ async function showOnAir(t, id, chorusMs) {
   a.currentTime = 27.5
   run(1)
   engine.setShowArmed(true)
-  assert.deepEqual(engine.snapshot().score.events.map(e => [e.kind, e.endMs]), [["beat_tuck", chorusMs]])
+  assert.deepEqual(engine.snapshot().score.events.map(e => [e.kind, e.endMs]), [[kind, chorusMs]])
+  return {...rig, settled}
+}
+
+async function showOnAir(t, id, chorusMs) {
+  const rig = await showArmed(t, id, chorusMs), {engine, settled, a, run} = rig
   assert.equal(engine.oneClickFx("a", "repete", {}).ok, true)
   const {plan, endMs} = rig.reports.at(-1)
   // Plays to `untilMs` and tells how open the dry got while the loop's copy sounded.
@@ -301,6 +307,43 @@ test("a Show gesture a knob interrupts does not reopen the dry a Repete has take
   assert.deepEqual(settled, ["interrupted"])
   const peak = loudest(endMs - 10)
   assert.ok(peak < .01, `the record came back at ${peak.toFixed(2)} over its own loop`)
+})
+
+// Plays into the Show's gesture and fires a change by hand while it holds the outgoing record.
+async function changeUnderShow(t, kind, type) {
+  const rig = await showArmed(t, `show-${kind}-${type}`, 31_500, kind), {engine, track, a, run, settled} = rig
+  engine.loadDeck("b", track("two"))
+  const {dry, bass} = engine.decks.a
+  while (a.currentTime < 31.5 && dry.gain.value > .72 && bass.gain.value > -5.9) run(5)
+  assert.ok(dry.gain.value < .72 || bass.gain.value < -5.9, "the gesture holds the record")
+  assert.equal(engine.fireManual(type).ok, true)
+  await Promise.resolve()
+  assert.deepEqual(settled, ["interrupted"])
+  return rig
+}
+
+for (const kind of ["beat_tuck", "bass_lift"]) {
+  test(`a crossfade fired during the Show's ${kind} gives the outgoing record its level and bass back`, async t => {
+    const {engine, run} = await changeUnderShow(t, kind, "crossfade"), {dry, bass} = engine.decks.a
+    run(500)
+    assert.equal(engine.decks.a.audible(), true, "the outgoing record still plays into the crossfade")
+    assert.ok(Math.abs(dry.gain.value - 1) < .01, `outgoing dry is ${dry.gain.value.toFixed(2)} half a second into the crossfade`)
+    assert.ok(Math.abs(bass.gain.value) < .01, `outgoing bass is ${bass.gain.value.toFixed(1)} dB half a second into the crossfade`)
+  })
+}
+
+test("an echo-out fired during the Show's beat_tuck dissolves the dry from its whole level", async t => {
+  const {engine, run} = await changeUnderShow(t, "beat_tuck", "echo"), {dry} = engine.decks.a
+  run(20)
+  let previous = dry.gain.value, steepest = 0
+  assert.ok(Math.abs(previous - 1) < .01, `dry is ${previous.toFixed(2)} while the last phrase is thrown`)
+  for (let ms = 0; ms < 3_000; ms += 5) {
+    run(5)
+    steepest = Math.max(steepest, previous - dry.gain.value)
+    previous = dry.gain.value
+  }
+  assert.ok(previous < .01, "the dry has dissolved into the wash")
+  assert.ok(steepest < .05, `the dry fell ${steepest.toFixed(2)} within 5 ms: a cut, not a dissolve`)
 })
 
 test("changing the crossfader curve during a blend lets the blend finish", async t => {
