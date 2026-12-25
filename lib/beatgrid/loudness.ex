@@ -465,10 +465,11 @@ defmodule Beatgrid.Loudness do
     end
   end
 
-  # The encoder may apply a larger discrete step than the requested gain.
+  # Plan boosts for -1 dBTP. The encoder may use some of this margin
+  # (MP3Gain uses 1.5 dB steps). Only reject an overshoot of full scale.
   defp check_boost(gain, nil) when gain > 0, do: {:error, :loudness_not_measured}
 
-  defp check_boost(gain, peak) when gain > 0 and peak > @ceiling_dbtp,
+  defp check_boost(gain, peak) when gain > 0 and peak > 0.0,
     do: {:error, :peak_above_ceiling}
 
   defp check_boost(_gain, _peak), do: :ok
