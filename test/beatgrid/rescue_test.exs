@@ -602,6 +602,12 @@ defmodule Beatgrid.RescueTest do
       assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
       assert adopted.duration_ms == 180_000
       assert Library.Tracks.get(adopted.id).duration_ms == 180_000
+
+      # Exercise the scan contract with the digest published by adoption.
+      assert {:ok, %{failed: [], scanned: 1}} = Library.Scanner.scan(root())
+      scanned = Library.Tracks.get(adopted.id)
+      assert scanned.duration_ms == 180_000
+      assert scanned.content_sha256 == Library.FileInfo.sha256(ctx.dest)
       assert File.read!(ctx.dest) == "fresh copy"
       assert {:ok, _} = Rescue.undo_adoption(adopted)
       assert File.read!(ctx.path) == "fresh copy"
