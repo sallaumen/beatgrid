@@ -358,13 +358,13 @@ defmodule Beatgrid.Mixes do
 
   @doc """
   Puts back the rows a merge or split replaced. Refused when the rows it produced
-  were edited or replaced since, so an undo never discards later work.
+  were edited, replaced or used to start a new DJ part at the split point.
   """
   @spec undo_segment_edit(Mix.t(), segment_undo()) ::
           {:ok, non_neg_integer()} | {:error, Error.t() | Ecto.Changeset.t()}
   def undo_segment_edit(%Mix{id: mix_id}, %{remove: produced, restore: originals}) do
     with_locked_mix(mix_id, fn _mix ->
-      with :ok <- unchanged_since(mix_id, produced),
+      with :ok <- validate_undo(mix_id, produced),
            ids = Enum.map(produced, & &1.id),
            {_deleted, nil} <- Repo.delete_all(from s in Segment, where: s.id in ^ids),
            {:ok, count} <- reinsert_segments(originals) do
@@ -374,13 +374,18 @@ defmodule Beatgrid.Mixes do
     end)
   end
 
-  defp unchanged_since(mix_id, produced) do
+  defp validate_undo(mix_id, produced) do
     current = Map.new(MixQuery.lock_segments_by_start(mix_id), &{&1.id, &1})
 
     if Enum.all?(produced, &(stamp(current[&1.id]) == &1)),
-      do: :ok,
+      do: check_undo_boundary(produced, current),
       else: {:error, Error.new(:segment_changed, "The segments changed after this edit")}
   end
+
+  # Undoing a split joins the two halves. The second start disappears, just
+  # as it would in a direct merge. Undoing a merge only adds a start.
+  defp check_undo_boundary([_first, second], current), do: refuse_dj_boundary(current[second.id])
+  defp check_undo_boundary([_merged], _current), do: :ok
 
   defp reinsert_segments(originals) do
     fields = Segment.__schema__(:fields) -- [:id, :inserted_at, :updated_at]
