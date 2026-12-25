@@ -26,6 +26,7 @@ STEPS = {
 CHANGES = {
     "store_text_without_a_length_limit": "permite nomes, créditos e caminhos longos",
     "forget_when_files_were_checked": "a Vistoria vai conferir novamente os arquivos",
+    "add_wave_to_mixes": "permite guardar a forma de onda de um set gravado",
 }
 
 
@@ -131,8 +132,14 @@ class Station:
                 "O banco tem uma tabela que não consigo conferir.")
         checks = []
         for name in tables:
-            # The only intentional data change in this upgrade.
-            row = "(to_jsonb(t) - 'integrity_checked_at')" if name == "tracks" else "to_jsonb(t)"
+            row = "to_jsonb(t)"
+            if name == "tracks":
+                row = "(to_jsonb(t) - 'integrity_checked_at')"
+            elif name == "mixes":
+                # The optional waveform column expands old rows with NULL.
+                # Keep every stored waveform, including an empty binary.
+                row = """(CASE WHEN to_jsonb(t)->>'wave' IS NULL
+                              THEN to_jsonb(t) - 'wave' ELSE to_jsonb(t) END)"""
             checks.append(f"""SELECT '{name}', count(*), sum(hashtextextended({row}::text, 0))
                                FROM public."{name}" t""")
         return self.query(db, " UNION ALL ".join(checks) + " ORDER BY 1")

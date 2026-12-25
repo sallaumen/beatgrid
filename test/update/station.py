@@ -104,6 +104,20 @@ class UpdateTest(unittest.TestCase):
         self.assertFalse((self.root / "priv/static/assets").exists())
         app.idle()
 
+    def test_a_additive_wave(self):
+        app = self.instance()
+        app.inspect()
+        app.backup()
+        app.restore()
+        # Rehearse the optional waveform expansion even when its migration
+        # has not landed on the target branch yet. Only touch the restore.
+        app.query(app.copy, "ALTER TABLE mixes ADD COLUMN wave bytea")
+        self.assertEqual(app.snapshot(app.copy), self.baseline)
+        app.query(app.copy, "UPDATE mixes SET wave=decode('00010203', 'hex')")
+        self.assertNotEqual(app.snapshot(app.copy), self.baseline)
+        self.check_old(app)
+        print("WAVE OK null expansion and subsequent payload change", flush=True)
+
     def test_a_guards(self):
         app = self.instance()
         (self.root / "README.md").write_text("uncommitted")
@@ -151,7 +165,10 @@ class UpdateTest(unittest.TestCase):
             self.assertEqual(app.oid(app.previous), self.old_id)
             self.assertEqual(app.snapshot(app.database), self.baseline)
             self.assertEqual(app.query(app.database, "SELECT count(integrity_checked_at) FROM tracks"), "0")
-            self.assertEqual(app.query(app.database, "SELECT count(*) FROM schema_migrations WHERE version>=20261224180000"), "2")
+            versions = app.query(app.database, "SELECT version FROM schema_migrations").splitlines()
+            self.assertEqual(sorted(versions), sorted(app.versions))
+            if "20261225003000" in versions:
+                self.assertEqual(app.query(app.database, "SELECT title FROM mixes WHERE wave IS NULL"), "Set gravado")
             app.health()
             self.assertTrue(app.archive.is_file())
             self.assertTrue((app.run_dir / "ready.live").is_file())
