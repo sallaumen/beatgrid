@@ -1,7 +1,7 @@
 defmodule Beatgrid.Imports.SpotifySetPreviewTest do
   use Beatgrid.DataCase, async: false
   import Beatgrid.Factory
-  alias Beatgrid.Imports.SpotifySetPreview
+  alias Beatgrid.Imports.{SpotifyMatches, SpotifySetPreview}
   alias Beatgrid.Library.Normalize
   alias Beatgrid.YouTube.DownloaderMock
   setup :isolate_library_root
@@ -76,6 +76,76 @@ defmodule Beatgrid.Imports.SpotifySetPreviewTest do
 
     assert {:error, _} = SpotifySetPreview.select([missing], %{"0" => "ccccccccccc"})
     assert {:error, _} = SpotifySetPreview.select([absent], %{})
+  end
+
+  @tag :tmp_dir
+  test "a local suggestion that has disappeared no longer offers a second link field" do
+    expect(DownloaderMock, :list_entries, fn "ytsearch3:Trio Feira" ->
+      {:ok, [%{id: "aaaaaaaaaaa", title: "Feira"}]}
+    end)
+
+    song = %{artist: "Trio", title: "Feira", library_review: true, library_id: nil}
+    assert [row] = SpotifySetPreview.prepare([song])
+    refute row[:library_review]
+    assert [%{id: "aaaaaaaaaaa"}] = row.versions
+  end
+
+  @tag :tmp_dir
+  test "a pasted video survives a new local credit match, with or without search results",
+       %{tmp_dir: root} do
+    row = %{artist: "Trio", title: "Nova", library_id: nil, versions: []}
+    suggested = %{row | versions: [%{id: "bbbbbbbbbbb", title: "Nova"}]}
+    url = "https://youtu.be/aaaaaaaaaaa"
+    File.write!(Path.join(root, "studio.mp3"), "local")
+
+    insert(:track,
+      rel_path: "studio.mp3",
+      tag_artist: "Trio",
+      norm_artist: "trio",
+      tag_title: "Nova",
+      norm_title: "nova"
+    )
+
+    assert {:ok, [%{id: "aaaaaaaaaaa", explicit_link?: true}]} =
+             SpotifySetPreview.select([row], %{"0" => url})
+
+    assert {:ok, [%{id: "aaaaaaaaaaa", explicit_link?: true}]} =
+             SpotifySetPreview.select([suggested], %{"0" => "link"}, %{"0" => url})
+
+    for {choice, link} <- [{"link", ""}, {"link", "invalid"}, {"bbbbbbbbbbb", url}] do
+      assert {:error, _} = SpotifySetPreview.select([suggested], %{"0" => choice}, %{"0" => link})
+    end
+  end
+
+  @tag :tmp_dir
+  test "only the exact video can replace an explicit link when a title looks like credits",
+       %{tmp_dir: root} do
+    video = %{id: "aaaaaaaaaaa", title: "Trio - Nova"}
+    explicit = Map.put(video, :explicit_link?, true)
+    File.write!(Path.join(root, "studio.mp3"), "local")
+
+    studio =
+      insert(:track,
+        rel_path: "studio.mp3",
+        tag_artist: "Trio",
+        norm_artist: "trio",
+        tag_title: "Nova",
+        norm_title: "nova"
+      )
+
+    assert SpotifyMatches.videos([video]) == %{video.id => studio.id}
+    assert SpotifyMatches.videos([video, explicit]) == %{}
+
+    File.write!(Path.join(root, "live.mp3"), "live")
+
+    same =
+      insert(:track,
+        rel_path: "live.mp3",
+        source_playlist: "youtube",
+        raw_tags: %{"youtube_url" => "https://youtu.be/aaaaaaaaaaa"}
+      )
+
+    assert SpotifyMatches.videos([explicit]) == %{video.id => same.id}
   end
 
   @tag :tmp_dir

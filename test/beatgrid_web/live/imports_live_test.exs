@@ -727,6 +727,40 @@ defmodule BeatgridWeb.ImportsLiveTest do
     refute has_element?(reloaded, "#prepare-playlist-set")
   end
 
+  test "the DJ can request a specific video instead of any of the suggested versions", %{
+    conn: conn
+  } do
+    expect(Beatgrid.Spotify.PlaylistMock, :fetch, fn _ ->
+      {:ok, %{title: "Feira", tracks: [%{artist: "Trio", title: "Nova"}]}}
+    end)
+
+    expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn "ytsearch3:Trio Nova" ->
+      {:ok, [%{id: "aaaaaaaaaaa", title: "Nova ao vivo"}]}
+    end)
+
+    {:ok, view, _} = live(conn, ~p"/importados")
+
+    view
+    |> form("#link-preview", %{urls: "spotify:playlist:2qq0JHZ3xzT6YNlVAWIr73"})
+    |> render_submit()
+
+    render_async(view)
+    view |> element("#prepare-playlist-set") |> render_click()
+    render_async(view)
+    assert has_element?(view, "#set-version-0 option[value=link]", "Usar outro link")
+    refute_enqueued(worker: DownloadWorker)
+
+    view
+    |> form("#playlist-set-versions", %{
+      versions: %{"0" => "link"},
+      alternatives: %{"0" => "https://youtu.be/bbbbbbbbbbb"}
+    })
+    |> render_submit()
+
+    assert_patch(view)
+    assert [%{args: %{"video_id" => "bbbbbbbbbbb"}}] = all_enqueued(worker: DownloadWorker)
+  end
+
   test "leaving version review preserves the playlist filter and invalidates the confirmation",
        %{conn: conn} do
     expect(Beatgrid.Spotify.PlaylistMock, :fetch, fn _ ->

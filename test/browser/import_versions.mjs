@@ -89,6 +89,23 @@ async function closeSetReceipt(browser, first) {
   assert.equal(await page.locator('#spotify-tracks li').count(), 1);
   await page.keyboard.press('Enter');
 
+  const versions = page.locator('#set-version-0');
+  const alternate = page.locator('#set-alternative-0');
+  await versions.selectOption('link');
+  await versions.focus();
+  await page.keyboard.press('Tab');
+  assert.ok(await alternate.evaluate(el => el === document.activeElement && el.required));
+  assert.ok(await alternate.evaluate(el => {
+    const field = el.getBoundingClientRect();
+    const clip = el.form.getBoundingClientRect();
+    const css = getComputedStyle(el);
+    const ring = parseFloat(css.outlineOffset) + parseFloat(css.outlineWidth);
+    return field.left - clip.left >= ring && clip.right - field.right >= ring;
+  }), 'The scrollable review leaves the focus ring visible');
+  await alternate.fill('https://youtu.be/aaaaaaaaaaa');
+  await versions.selectOption('eeeeeeeeeee');
+  assert.ok(await alternate.isHidden());
+  assert.ok(await alternate.isDisabled());
   await page.getByRole('button', { name: 'Criar set e baixar as que faltam' }).click();
   const receipt = page.locator('#playlist-set-receipt');
   await receipt.getByText('Set do baile').waitFor();
