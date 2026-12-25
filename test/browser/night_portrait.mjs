@@ -92,6 +92,33 @@ try {
     await page.locator('#night-play').waitFor();
     await booth.close();
 
+    // A plan by itself is never evidence of a broadcast. The review re-reads
+    // local entries on each open, even with the portrait already mounted.
+    const after = page.locator('#night-after-open');
+    await after.click();
+    await page.locator('#night-after-empty').waitFor();
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => {
+      const first = {id: 'a', title: 'Saída'}, second = {id: 'b', title: 'Chegada'};
+      const other = {id: 'c', title: 'Pedido <b>da pista</b>'};
+      localStorage.setItem('beatgrid:after:v1:test', JSON.stringify({
+        at: 1, name: 'Ensaio', plan: [first, second],
+        plays: [{...first, at: 1}, {...other, at: 2}],
+        scores: [{at: 3, points: -4, where: 'Saída → Pedido', reason: 'Silêncio'}],
+      }));
+    });
+    await after.press('Enter');
+    await page.locator('#night-after-review').getByText('Silêncio').waitFor();
+    await page.locator('#night-after-diff').press('Enter');
+    assert.equal(await page.locator('#night-after-plays li:visible').count(), 1);
+    assert.match(await page.locator('#night-after-plays').innerText(), /Pedido <b>da pista<\/b>/);
+    assert.match(await page.locator('#night-after-missing').innerText(), /Chegada/);
+    page.once('dialog', d => d.accept());
+    await page.locator('#night-after-forget').click();
+    await page.locator('#night-after-empty').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'night-after-open');
+
     const download = page.waitForEvent('download');
     await save.click();
     assert.equal((await download).suggestedFilename(), 'baile-de-sao-joao.png');

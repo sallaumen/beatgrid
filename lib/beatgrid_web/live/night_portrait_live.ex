@@ -146,6 +146,7 @@ defmodule BeatgridWeb.NightPortraitLive do
             <.link navigate={@source.back} class="night-back">
               <.icon name="hero-arrow-left-mini" class="size-4" /> {@source.origin}
             </.link>
+            <.after_party />
             <h1 id="night-name"></h1>
             <p id="night-stats" class="mono"></p>
           </div>
@@ -288,7 +289,12 @@ defmodule BeatgridWeb.NightPortraitLive do
         <section id="night-hall" aria-label="Telão" hidden></section>
         <div id="night-toast" role="status"></div>
       </div>
-      <div :if={@empty?} class="mx-auto max-w-[36rem] px-6 py-16">
+      <div
+        :if={@empty?}
+        id="night-empty"
+        phx-hook="NightPortrait"
+        class="mx-auto max-w-[36rem] px-6 py-16"
+      >
         <h1 class="text-[22px] font-semibold">{@source.name}</h1>
         <p class="mt-2 text-body text-ink-secondary">
           O retrato nasce das ondas das faixas, e aqui ainda não há nenhuma.
@@ -299,8 +305,68 @@ defmodule BeatgridWeb.NightPortraitLive do
         >
           {if @live_action == :group, do: "Voltar ao grupo", else: "Montar o set"}
         </.link>
+        <.after_party />
       </div>
     </.app_shell>
+    """
+  end
+
+  defp after_party(assigns) do
+    ~H"""
+    <button id="night-after-open" type="button" aria-haspopup="dialog" aria-controls="night-after">
+      Depois da festa
+    </button>
+    <dialog id="night-after" aria-labelledby="night-after-title">
+      <div class="after-heading">
+        <h2 id="night-after-title">Depois da festa</h2>
+        <select aria-label="Registro da cabine" id="night-after-select"></select>
+        <form method="dialog"><button>Fechar <kbd>Esc</kbd></button></form>
+      </div>
+      <p id="night-after-empty">
+        Ainda não há registro neste navegador. Toque na cabine e volte aqui.
+        A lista começa quando uma faixa assume a saída principal.
+      </p>
+      <div id="night-after-report" hidden>
+        <div class="after-columns">
+          <section tabindex="0" aria-label="Ordem observada na cabine">
+            <div class="after-label">
+              <h3 id="night-after-count"></h3>
+              <span id="night-after-order">Fila inicial → pista</span>
+            </div>
+            <button
+              type="button"
+              id="night-after-diff"
+              aria-pressed="false"
+              aria-controls="night-after-plays"
+            ></button>
+            <ol id="night-after-plays"></ol>
+            <div id="night-after-missing">
+              <h3>Na fila inicial, sem registro na pista</h3>
+              <ol></ol>
+            </div>
+          </section>
+          <section tabindex="0" aria-label="Passagens com pontos no Placar">
+            <h3 class="after-review">Para rever</h3>
+            <ol id="night-after-review"></ol>
+            <h3 class="after-repeat">Para repetir</h3>
+            <ol id="night-after-repeat"></ol>
+            <p>Só entram as passagens que ganharam ou perderam pontos no Placar.</p>
+          </section>
+        </div>
+        <div class="after-actions">
+          <div>
+            <strong id="night-after-limit"></strong>
+            <p>
+              A cabine registra o deck à frente na saída principal. Entradas rápidas podem escapar.
+            </p>
+            <p>Fila na primeira entrada · Até seis registros neste navegador.</p>
+          </div>
+          <span id="night-after-note" role="status"></span>
+          <button type="button" id="night-after-copy">Copiar resumo</button>
+          <button type="button" id="night-after-forget">Apagar registro</button>
+        </div>
+      </div>
+    </dialog>
     """
   end
 end
