@@ -364,6 +364,7 @@ class Deck {
     const token = ++this.loadToken
     this.waitForTrackEnd = false
     this.trackId = track.id
+    this.src = track.src
     this.showTrack = {id: track.id, bpm: track.bpm, markers: track.markers}
     this.title = track.title
     this.bpm = Number.isFinite(track.bpm) && track.bpm > 0 ? track.bpm : null
@@ -1316,7 +1317,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (deck.entry) return
       show.cancel(deck)
       // The server went away before the rest of the file arrived. The decoded copy has all of it.
-      if (!deck.el.seeking) deck.takeCachedRecord({rate: deck.playbackRate, vinyl: deck.vinylMode})
+      if (!deck.el.seeking && state.pendingEntry !== deck.id) deck.takeCachedRecord({rate: deck.playbackRate, vinyl: deck.vinylMode})
     })
     listen("canplay", () => retryReadyHint(deck))
     listen("durationchange", () => {
@@ -1330,7 +1331,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     deck.recordError = () => {
       // A failed backup cannot skip a recording that is still on either bus.
       if (deck.trackId == null || deck.entry) return
-      const copy = deck.wantsPlayback && !deck.playPending && !deck.stopBrake && getDeckAudio(deck.trackId)
+      // A record that never got to sound has no head to go on from: its entry is refused.
+      const copy = deck.wantsPlayback && !deck.playPending && !deck.stopBrake &&
+        state.pendingEntry !== deck.id && getDeckAudio(deck.trackId)
       if (copy && deck.el.currentTime < copy.duration - 0.05) {
         try {
           deck.playDecoded(copy, deck.el.currentTime, {rate: deck.baseRate, vinyl: deck.vinylMode})
@@ -3290,7 +3293,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const cueMs = hint.transition?.to_ms ?? transportCue(hint.track)
       // WebKit can leave a paused decoded platter's backup at HAVE_CURRENT_DATA.
       // Refresh it once on reuse, retaining the canplay gate and any new DJ cue.
-      const stalled = deck.resumeFromRecording && !deck._cued && !deck.ready()
+      // A new address, such as the browser's own copy, is worth taking while this one loads.
+      const stalled = (deck.resumeFromRecording || deck.src !== hint.track.src) && !deck._cued && !deck.ready()
       if (deck.trackId !== hint.track.id || deck.el.error || deck.el.ended || stalled) {
         resetDeck(deck)
         deck.load(hint.track, atMs, cueMs)

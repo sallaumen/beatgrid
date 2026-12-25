@@ -677,6 +677,60 @@ defmodule Beatgrid.ReviewTest do
     end
 
     @tag :tmp_dir
+    test "a proposal whose file is away waits with its reason and applies later", %{tmp_dir: root} do
+      {track, move} = applied_classification(root)
+      File.write!(Path.join(root, "_Inbox/old.mp3"), "audio")
+      other = insert(:track, rel_path: "_Inbox/old.mp3", filename: "old.mp3")
+
+      rename =
+        Repo.insert!(%RenameSuggestion{
+          track_id: other.id,
+          from_rel_path: other.rel_path,
+          from_filename: "old.mp3",
+          to_filename: "new.mp3"
+        })
+
+      {:ok, _} = Review.edit(rename, "Nome que o DJ digitou.mp3")
+      ids = [rename.id, move.id]
+      paths = for name <- ["old.mp3", "song.mp3"], do: Path.join(root, "_Inbox/#{name}")
+      for path <- paths, do: File.rename!(path, path <> ".away")
+
+      assert {:ok, %{applied: 0, failed: 2}} = Review.apply_selected(ids)
+
+      assert [%{status: :pending, error: rename_error, to_filename: name}] =
+               Review.queue_renames()
+
+      assert [%{status: :pending, error: move_error}] = Review.queue_classifications()
+      assert name == "Nome que o DJ digitou.mp3"
+      for error <- [rename_error, move_error], do: assert(error =~ "O arquivo não está na pasta")
+
+      for path <- paths, do: File.rename!(path <> ".away", path)
+      assert {:ok, %{applied: 2, failed: 0}} = Review.apply_selected(ids)
+      assert Tracks.get(other.id).filename == name
+      assert Tracks.get(track.id).rel_path == "MPB/song.mp3"
+      assert [nil, nil] = [NameSync.get(rename.id).error, Organization.get(move.id).error]
+    end
+
+    @tag :tmp_dir
+    test "a typed name the disk cannot hold goes back to the card", %{tmp_dir: root} do
+      File.write!(Path.join(root, "_Inbox/old.mp3"), "audio")
+      track = insert(:track, rel_path: "_Inbox/old.mp3", filename: "old.mp3")
+
+      rename =
+        Repo.insert!(%RenameSuggestion{
+          track_id: track.id,
+          from_rel_path: track.rel_path,
+          from_filename: "old.mp3",
+          to_filename: "new.mp3"
+        })
+
+      {:ok, _} = Review.edit(rename, "Trio/Xote.mp3")
+      assert {:ok, %{failed: 1}} = Review.apply_selected([rename.id])
+      assert [%{status: :pending, error: error}] = Review.queue_renames()
+      assert error =~ "barra"
+    end
+
+    @tag :tmp_dir
     test "undoing an old classification keeps a later move and a later name", %{tmp_dir: root} do
       insert(:genre_folder, key: "forro_novo", display_name: "Forró Novo", dir_name: "Forró Novo")
       {track, _} = applied_classification(root)

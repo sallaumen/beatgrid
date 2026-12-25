@@ -1,15 +1,13 @@
 // The recordings themselves in the library's rows, all on one ruler: three minutes are as wide
 // on every row and the same loudness is as tall, so a short, a long, a quiet and a loud record
 // tell themselves apart before any of them plays.
+import {levelsOf, loudness, mountWaveReader} from "./wave_reader.js"
+
 export const RULER_MS = 300_000
 
 const BAR = 3 // px, two of them drawn
-const LOUD = 210 // a level only the most compressed masters pass
 const LABELS = 44 // px of height from which the marks carry their names
-const READERS = 2 // each reading decodes a whole recording on the server
 const NAMES = {intro: "Entrada", outro: "Saída", vocal: "Voz"}
-
-const read = new Map() // levels already on this page, by address; null when there is no sound
 
 const clock = ms => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`
 
@@ -17,19 +15,17 @@ const clock = ms => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) %
 export function silhouette(levels, ms, width) {
   const end = Math.floor(Math.min(1, ms / RULER_MS) * width / BAR)
   const slice = n => n * BAR * RULER_MS / (ms * width) * levels.length
-  return Array.from({length: end}, (_, n) => {
-    const from = Math.min(levels.length - 1, Math.floor(slice(n)))
-    const to = Math.max(from + 1, Math.floor(slice(n + 1)))
-    return Math.min(1, Math.max(...levels.subarray(from, to)) / LOUD) ** .6
-  })
+  return Array.from({length: end}, (_, n) => loudness(levels, slice(n), slice(n + 1)))
 }
 
 export function mountLibraryWaves(table, pane) {
   const audio = document.getElementById("player-audio")
   const cells = new Map() // element → {canvas, hover}
-  const near = new Set()
   const life = new AbortController()
-  let reading = 0
+  const reader = mountWaveReader(pane, (el, heard) => {
+    draw(el)
+    if (heard) el.classList.add("lib-wave-in")
+  })
 
   const current = () => audio?.getAttribute("src")
   const plays = el => Boolean(current()?.startsWith(el.dataset.src))
@@ -45,7 +41,7 @@ export function mountLibraryWaves(table, pane) {
     const ms = Number(el.dataset.ms), marks = JSON.parse(el.dataset.marks)
     const x = at => at / RULER_MS * w, end = Math.min(w, x(ms))
     const open = h > LABELS, top = open ? 16 : 0
-    const levels = read.get(el.dataset.levels)
+    const levels = levelsOf(el)
 
     pen.fillStyle = color
     // No sound to show: the length alone, broken.
@@ -103,47 +99,22 @@ export function mountLibraryWaves(table, pane) {
     }
   }
 
-  async function next() {
-    if (reading >= READERS) return
-    const el = [...near].find(cell => read.get(cell.dataset.levels) === undefined && !cells.get(cell)?.reading)
-    if (!el) return
-    const address = el.dataset.levels, cell = cells.get(el)
-    reading++
-    cell.reading = true
-    next()
-    try {
-      const answer = await fetch(address, {signal: life.signal})
-      read.set(address, answer.ok ? new Uint8Array(await answer.arrayBuffer()) : null)
-      draw(el)
-      if (answer.ok) el.classList.add("lib-wave-in")
-    } catch { near.delete(el) } finally {
-      reading--
-      cell.reading = false
-      if (!life.signal.aborted) next()
-    }
-  }
-
-  const sight = new IntersectionObserver(entries => {
-    for (const {target, isIntersecting} of entries) isIntersecting ? near.add(target) : near.delete(target)
-    next()
-  }, {root: pane, rootMargin: "200px"})
   const size = new ResizeObserver(entries => entries.forEach(({target}) => draw(target)))
 
   function refresh() {
     for (const el of cells.keys()) if (!el.isConnected) {
-      sight.unobserve(el)
+      reader.forget(el)
       size.unobserve(el)
-      near.delete(el)
       cells.delete(el)
     }
     for (const el of table.querySelectorAll(".lib-wave")) {
       if (!cells.has(el)) {
         cells.set(el, {canvas: el.appendChild(document.createElement("canvas")), hover: null})
-        sight.observe(el)
+        reader.watch(el)
         size.observe(el)
       } else draw(el)
     }
-    next()
+    reader.next()
   }
 
   const on = (target, type, run, capture = false) => target.addEventListener(type, run, {capture, signal: life.signal})
@@ -159,7 +130,7 @@ export function mountLibraryWaves(table, pane) {
   on(table, "pointerout", event => { const el = cellAt(event); if (el) hover(el, null) })
   on(table, "click", event => {
     const el = cellAt(event)
-    if (!el || !read.get(el.dataset.levels)) return
+    if (!el || !levelsOf(el)) return
     const at = event.offsetX / el.clientWidth * RULER_MS
     if (at < Number(el.dataset.ms)) play(el, at)
   })
@@ -168,9 +139,6 @@ export function mountLibraryWaves(table, pane) {
     const {src} = el.dataset
     audio.dispatchEvent(new CustomEvent("beatgrid:play", {detail: {src, id: src.split("/").pop(), at_ms: Math.round(at)}}))
   }
-
-  // A reading cut by the page's own exit shows as an error in WebKit: end it first.
-  on(window, "beforeunload", () => life.abort())
 
   let last = null
   function follow() {
@@ -193,7 +161,7 @@ export function mountLibraryWaves(table, pane) {
     },
     destroy() {
       life.abort()
-      sight.disconnect()
+      reader.destroy()
       size.disconnect()
     },
   }

@@ -5999,6 +5999,35 @@ for (const loss of ["waiting", "error"]) {
   })
 }
 
+test("a record whose file fails before its first sound is refused, not left behind the fader", async t => {
+  const errors = []
+  const {engine, b, hint, a} = await scratchBooth(t, ["one", "two"], 2, {deckError: e => errors.push(e)})
+  let refuse
+  b.play = () => { b.paused = false; return new Promise((_, reject) => { refuse = reject }) }
+  hint({type: "cut", from_ms: 48_000})
+  a.at(48)
+  assert.ok(refuse, "the entry is waiting for its first frame")
+  b.error = {code: 2}
+  b.dispatchEvent(new Event("error"))
+  refuse(new Error("network"))
+  await Promise.resolve()
+  assert.deepEqual(errors, [{deck: "b", trackId: "two", wasPlaying: false}])
+  assert.equal(engine.decks.b.audible(), false)
+  assert.equal(engine.audibleDeck(), "a")
+})
+
+test("a record still loading takes the new address of its audio", t => {
+  const {engine, b, hint} = booth(t)
+  hint(null)
+  b.readyState = 0
+  const next = {track: {id: "two", src: "blob:two", duration_ms: 60_000}, transition: null}
+  assert.equal(engine.armHint(next), "b")
+  assert.equal(b.src, "blob:two")
+  b.readyState = 3
+  engine.armHint({...next, track: {...next.track, src: "/audio/two"}})
+  assert.equal(b.src, "blob:two", "a record that is ready is not loaded again")
+})
+
 test("sequential AUTO still advances once at the end of a recording with a dead backup", async t => {
   const errors = []
   const {engine, a, hint, advances} = await scratchBooth(t, "one", 2, {deckError: e => errors.push(e)})

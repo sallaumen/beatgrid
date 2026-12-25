@@ -26,7 +26,7 @@ defmodule Beatgrid.Sets.VocalPreview do
   end
 
   def show_active?,
-    do: not is_nil(Playback.now_playing().track_id) or Playback.quiet_mode_active?()
+    do: not is_nil(Playback.now_playing().track_id) or Playback.sounding?()
 
   def resolve(set, previous, incoming, side, mode)
       when side in ["out", "in"] and mode in ["context", "cue"] do

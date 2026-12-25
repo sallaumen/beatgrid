@@ -38,6 +38,28 @@ defmodule BeatgridWeb.SetRunningOrderTest do
     refute has_element?(view, heading.(3), "Intenção")
   end
 
+  test "the tape carries, tears or rests between two records", %{conn: conn} do
+    {:ok, set} = Sets.create("Fita da noite")
+
+    tracks =
+      for bpm <- [100.0, 102.0, 130.0, 104.0],
+          do: insert(:track, bpm_manual: bpm, duration_ms: 180_000)
+
+    for track <- tracks do
+      {:ok, _} = Sets.append_quiet(set, track, nil, %{"enabled" => true, "type" => "cut"})
+    end
+
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+    [first, calm, jump, rest] = Enum.map(tracks, &"#set-tape-#{&1.id}")
+
+    refute has_element?(view, "#{first}[data-seam]")
+    assert has_element?(view, ~s(#{calm}[data-seam="calm"][data-bpm="102"]))
+    assert has_element?(view, ~s(#{jump}[data-seam="jump"]))
+    # The fourth opens the second trio: the floor rests, whatever the jump.
+    assert has_element?(view, ~s(#{rest}[data-seam="rest"]))
+    assert has_element?(view, ~s(#set-order-toolbar ~ div [data-set-row][style="--minutes:3.0"]))
+  end
+
   test "the arc draws each track's energy without opening anything", %{conn: conn} do
     {:ok, set} = Sets.create("Arco da noite")
     quiet = insert(:track, soundcharts_song: build(:soundcharts_song, energy: 0.2))

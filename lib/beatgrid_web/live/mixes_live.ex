@@ -28,6 +28,7 @@ defmodule BeatgridWeb.MixesLive do
   def handle_params(params, _uri, socket) do
     {:noreply,
      assign(socket,
+       wanted_query: MixPresentation.wanted_query(params),
        review_only?: params["revisao"] == "sem_titulo",
        tab: if(params["aba"] == "buscar", do: :wanted, else: :recordings)
      )}
@@ -67,6 +68,13 @@ defmodule BeatgridWeb.MixesLive do
     end
   end
 
+  def handle_event("search_wanted", %{"query" => query}, socket) when is_binary(query) do
+    {:noreply, push_patch(socket, to: MixPresentation.wanted_path(query), replace: true)}
+  end
+
+  def handle_event("clear_wanted", _, socket),
+    do: {:noreply, push_patch(socket, to: MixPresentation.wanted_path(""), replace: true)}
+
   def handle_event("search", %{"query" => query}, socket),
     do: {:noreply, assign(socket, query: query)}
 
@@ -101,6 +109,8 @@ defmodule BeatgridWeb.MixesLive do
         {mix.id, Enum.count(mix.segments, &MixPresentation.untitled?/1)}
       end)
 
+    wanted? = assigns.tab == :wanted
+    tracks = if wanted?, do: search_wanted(assigns.wanted, assigns.wanted_query), else: []
     matches = search_mixes(assigns.mixes, assigns.query)
 
     visible =
@@ -109,6 +119,9 @@ defmodule BeatgridWeb.MixesLive do
     assigns =
       assign(assigns,
         visible_mixes: visible,
+        wanted?: wanted?,
+        tracks: tracks,
+        search: if(wanted?, do: assigns.wanted_query, else: assigns.query),
         pending: pending,
         review_count: Enum.count(matches, &(pending[&1.id] > 0)),
         repeated_titles:
@@ -181,6 +194,7 @@ defmodule BeatgridWeb.MixesLive do
 
         <section
           id="recorded-mixes"
+          phx-hook=".RecordingKeys"
           class="desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
         >
           <div
@@ -188,36 +202,56 @@ defmodule BeatgridWeb.MixesLive do
             class="flex shrink-0 flex-wrap items-center justify-between gap-3"
           >
             <h2 class="text-[18px] font-semibold">
-              Gravações
-              <span class="ml-1 font-mono text-body font-normal text-ink-muted" aria-hidden="true">{length(
-                @visible_mixes
-              )}/{length(@mixes)}</span>
-              <span class="sr-only">{length(@visible_mixes)} de {length(@mixes)} gravações</span>
+              <%= if @wanted? do %>
+                Faixas para buscar
+                <span aria-live="polite" class="ml-1 font-mono text-body font-normal text-ink-muted">
+                  {length(@tracks)} de {counted(length(@wanted), "faixa", "faixas")}
+                </span>
+              <% else %>
+                Gravações
+                <span class="ml-1 font-mono text-body font-normal text-ink-muted" aria-hidden="true">{length(
+                  @visible_mixes
+                )}/{length(@mixes)}</span>
+                <span class="sr-only">{length(@visible_mixes)} de {length(@mixes)} gravações</span>
+              <% end %>
             </h2>
+            <span
+              :if={@wanted? && @tracks != []}
+              class="hidden text-body-sm text-ink-muted desk:inline"
+            >
+              ↓ Ir às faixas · ↑ ↓ Percorrer · ← → Ações · Esc Voltar à busca
+            </span>
             <form
-              :if={@mixes != [] and @tab == :recordings}
+              :if={@mixes != []}
               id="mix-search"
-              phx-change="search"
-              phx-submit="search"
+              phx-change={if @wanted?, do: "search_wanted", else: "search"}
+              phx-submit={if @wanted?, do: "search_wanted", else: "search"}
               class="flex min-w-0 items-center gap-2"
             >
-              <label for="mix-query" class="sr-only">Buscar gravações por título ou DJ</label>
+              <label for="mix-query" class="sr-only">{if @wanted?,
+                do: "Buscar faixa, artista, DJ ou gravação",
+                else: "Buscar gravações por título ou DJ"}</label>
               <input
                 id="mix-query"
+                data-results-for={@search}
                 name="query"
                 type="search"
-                value={@query}
+                value={@search}
                 phx-debounce="150"
-                placeholder="Título ou DJ"
-                class="w-full min-w-0 rounded-md border border-white/10 bg-input px-3 py-2 text-body sm:w-56"
+                placeholder={if @wanted?, do: "Faixa, artista, DJ ou gravação", else: "Título ou DJ"}
+                class="w-full min-w-0 rounded-md border border-white/10 bg-input px-3 py-2 text-body sm:w-64"
               />
               <button
-                :if={@query != ""}
+                :if={@search != ""}
                 type="button"
                 id="mix-search-clear"
-                phx-click={JS.focus() |> JS.push("clear_search")}
+                phx-click={
+                  JS.focus() |> JS.push(if @wanted?, do: "clear_wanted", else: "clear_search")
+                }
                 phx-remove={JS.focus(to: "#mix-search:has(#mix-search-clear:focus) #mix-query")}
-                aria-label="Limpar busca de gravações"
+                aria-label={
+                  if @wanted?, do: "Limpar busca de faixas", else: "Limpar busca de gravações"
+                }
                 class="booth-feedback booth-press inline-flex min-h-8 items-center rounded-sm px-1 text-body-sm text-ink-secondary hover:text-ink"
               >Limpar</button>
             </form>
@@ -251,7 +285,12 @@ defmodule BeatgridWeb.MixesLive do
               Para buscar <span class="font-mono tabular-nums">{length(@wanted)}</span>
             </.link>
           </nav>
-          <.wanted_list :if={@tab == :wanted} wanted={@wanted} />
+          <.wanted_list
+            :if={@wanted?}
+            wanted={@tracks}
+            query={@wanted_query}
+            repeated_titles={@repeated_titles}
+          />
           <div
             :if={@tab == :recordings}
             id="recordings-scroll"
@@ -381,6 +420,43 @@ defmodule BeatgridWeb.MixesLive do
           </div>
         </section>
       </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".RecordingKeys">
+        export default {
+          mounted() {
+            this.onKey = event => {
+              if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.isComposing) return;
+              const key = event.key;
+              if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Escape"].includes(key)) return;
+              const input = this.el.querySelector("#mix-query");
+              if (!input || input.value !== input.dataset.resultsFor) return;
+              const row = event.target.closest("#wanted-tracks li");
+              // Never make an external search the default when a recording has no audio.
+              const primary = item => item?.querySelector("a:not([target])") || item;
+              let target;
+              if (event.target === input && key === "ArrowDown") {
+                target = primary(this.el.querySelector("#wanted-tracks li"));
+              } else if (!row) {
+                return;
+              } else if (key === "Escape") {
+                target = input;
+              } else if (key === "ArrowLeft" || key === "ArrowRight") {
+                const links = Array.from(row.querySelectorAll("a"));
+                target = links[links.indexOf(event.target) + (key === "ArrowLeft" ? -1 : 1)];
+              } else {
+                const rows = Array.from(this.el.querySelectorAll("#wanted-tracks li"));
+                const index = rows.indexOf(row) + (key === "ArrowUp" ? -1 : 1);
+                target = index < 0 ? input : primary(rows[index]);
+              }
+              if (target) {
+                event.preventDefault();
+                target.focus();
+              }
+            };
+            this.el.addEventListener("keydown", this.onKey);
+          },
+          destroyed() { this.el.removeEventListener("keydown", this.onKey); }
+        }
+      </script>
     </.app_shell>
     """
   end
@@ -470,85 +546,154 @@ defmodule BeatgridWeb.MixesLive do
     """
   end
 
-  attr :wanted, :list, required: true
+  defp search_wanted(tracks, ""), do: tracks
 
-  # The shopping list a study of recorded sets produces.
+  defp search_wanted(tracks, query) do
+    terms = query |> Normalize.normalize() |> String.split()
+
+    Enum.filter(tracks, fn track ->
+      mix = track.mix
+
+      text =
+        Enum.join([track.title, track.artist, mix.title, mix.dj, mix.source_url], " ")
+        |> Normalize.normalize()
+
+      Enum.all?(terms, &String.contains?(text, &1))
+    end)
+  end
+
+  defp segment_path(id, query, params) do
+    params = if query == "", do: params, else: Map.put(params, "q", query)
+    ~p"/sets-online/#{id}?#{params}"
+  end
+
+  attr :wanted, :list, required: true
+  attr :query, :string, required: true
+  attr :repeated_titles, :any, required: true
+
   defp wanted_list(assigns) do
+    # The query already orders recordings newest first, then by track position.
+    groups = Enum.chunk_by(assigns.wanted, & &1.mix_id)
+    assigns = assign(assigns, groups: groups)
+
     ~H"""
     <div
       id="wanted-scroll"
       role="region"
       aria-label="Faixas para buscar"
       tabindex="0"
-      class="@container desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-contain desk:pb-2"
+      class="@container desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-contain desk:pb-2 desk:scroll-pt-16"
     >
       <p :if={@wanted == []} role="status" class="mt-3 text-body text-ink-muted">
-        Nenhuma faixa com nome fora da biblioteca. Dê nome às faixas de uma gravação para montar esta lista.
+        {if @query == "",
+          do:
+            "Nenhuma faixa com nome fora da biblioteca. Dê nome às faixas de uma gravação para montar esta lista.",
+          else: "Nenhuma faixa corresponde à busca."}
       </p>
-      <ul
-        :if={@wanted != []}
-        id="wanted-tracks"
-        class="mt-3 divide-y divide-white/8 border-y border-white/8 @min-[52rem]:grid @min-[52rem]:grid-cols-[minmax(10rem,1.2fr)_minmax(8rem,1fr)_4.5rem_4.5rem_auto] @min-[52rem]:gap-x-4"
-      >
-        <li
-          aria-hidden="true"
-          class="sticky top-0 z-10 hidden bg-base py-2 text-caption text-ink-muted @min-[52rem]:col-span-full @min-[52rem]:grid @min-[52rem]:grid-cols-subgrid"
-        >
-          <span>Faixa</span>
-          <span>Gravação</span>
-          <span>Início</span>
-          <span>Nome</span>
-          <span class="text-right">Ação</span>
-        </li>
-        <li
-          :for={segment <- @wanted}
-          id={"wanted-#{segment.id}"}
-          class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 @min-[52rem]:col-span-full @min-[52rem]:grid @min-[52rem]:grid-cols-subgrid"
-        >
-          <p class="min-w-0 basis-full [overflow-wrap:anywhere]">
-            <span class="text-body-lg font-semibold text-ink">{segment.title}</span>
-            <span :if={segment.artist not in [nil, ""]} class="text-body-sm text-ink-muted">
-              · {segment.artist}
-            </span>
-          </p>
-          <p class="min-w-0 text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
-            {segment.mix.title || segment.mix.source_url}
-          </p>
-          <span class="font-mono text-body-sm tabular-nums text-ink-secondary">
-            {MixPresentation.format_clock(segment.start_ms)}
-          </span>
-          <span class="text-body-sm text-ink-muted">
-            <span class="sr-only">Nome: </span>{source_name(segment.name_source)}
-          </span>
-          <div class="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-body-sm @min-[52rem]:ml-0">
+      <div :if={@wanted != []} id="wanted-tracks">
+        <section :for={[first | _] = tracks <- @groups} id={"wanted-mix-#{first.mix_id}"} class="mt-3">
+          <% mix = first.mix %>
+          <% playable = MixPresentation.playable?(mix) %>
+          <header class="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-y border-white/10 bg-surface px-2 py-2 desk:sticky desk:top-0 desk:z-10">
+            <h3 class="min-w-0 text-body-lg font-semibold [overflow-wrap:anywhere]">
+              {mix.title || mix.source_url}
+              <span
+                :if={MapSet.member?(@repeated_titles, mix.title)}
+                class="font-mono text-body-sm font-normal text-ink-muted"
+              >{source_tag(mix)}</span>
+            </h3>
+            <span :if={mix.dj} class="text-body text-ink-secondary [overflow-wrap:anywhere]">{mix.dj}</span>
+            <span class="font-mono text-body-sm text-ink-muted">{counted(
+              length(tracks),
+              "faixa",
+              "faixas"
+            )}</span>
+            <span :if={!playable} class="text-body-sm text-amber">Sem áudio</span>
             <.link
-              navigate={~p"/sets-online/#{segment.mix_id}?t=#{segment.start_ms}"}
-              aria-label={"Ouvir #{segment.title} no set, em #{MixPresentation.format_clock(segment.start_ms)}"}
-              class="text-primary-soft underline"
+              navigate={segment_path(mix.id, @query, %{"aba" => "buscar"})}
+              aria-label={"Abrir gravação de #{mix.title || mix.source_url}"}
+              class="ml-auto text-body-sm font-medium text-primary-soft hover:underline"
             >
-              Ouvir no set
+              Abrir gravação
             </.link>
-            <a
-              href={Link.search_url([segment.artist, segment.title])}
-              target="_blank"
-              rel="noopener"
-              aria-label={"Buscar no YouTube: #{segment.title} (nova aba)"}
-              class="text-ink-muted underline decoration-white/20 hover:text-ink"
+          </header>
+          <ol class="divide-y divide-white/6">
+            <li
+              :for={segment <- tracks}
+              id={"wanted-#{segment.id}"}
+              tabindex={if not playable, do: "-1"}
+              class="group/track flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1.5 hover:bg-white/5 focus-within:bg-white/5 @min-[50rem]:grid @min-[50rem]:grid-cols-[4.25rem_7rem_minmax(12rem,1fr)_5rem_15rem]"
             >
-              YouTube
-            </a>
-            <.link
-              :if={segment.mix.audio_path && is_nil(segment.mix.audio_deleted_at)}
-              navigate={~p"/sets-online/#{segment.mix_id}?recortar=#{segment.id}"}
-              aria-label={"Recortar #{segment.title} da gravação"}
-              class="booth-feedback inline-flex items-center gap-1 rounded-md border border-white/10 px-2 py-0.5 text-ink-secondary hover:text-ink"
-            >
-              <span class="hero-scissors size-3.5" aria-hidden="true" /> Recortar
-            </.link>
-          </div>
-        </li>
-      </ul>
+              <span class="font-mono text-body-sm tabular-nums text-ink-secondary">
+                {MixPresentation.format_clock(segment.start_ms)}
+              </span>
+              <.interval segment={segment} duration={mix.duration_ms} />
+              <p class="min-w-0 basis-full [overflow-wrap:anywhere]">
+                <span class="sr-only">{mix.title || mix.source_url} · </span>
+                <span class="text-body-lg font-semibold text-ink">{segment.title}</span>
+                <span :if={segment.artist not in [nil, ""]} class="text-body text-ink-muted">
+                  · {segment.artist}
+                </span>
+              </p>
+              <span class="text-body-sm text-ink-muted">
+                <span class="sr-only">Nome: </span>{source_name(segment.name_source)}
+              </span>
+              <div class="ml-auto flex flex-wrap items-center justify-end gap-x-3 text-body-sm">
+                <.link
+                  :if={playable}
+                  navigate={segment_path(segment.mix_id, @query, %{"t" => segment.start_ms})}
+                  aria-label={"Ouvir #{segment.title} no set, em #{MixPresentation.format_clock(segment.start_ms)}"}
+                  class="inline-flex min-h-7 items-center text-primary-soft underline"
+                >Ouvir no set</.link>
+                <a
+                  href={Link.search_url([segment.artist, segment.title])}
+                  target="_blank"
+                  rel="noopener"
+                  aria-label={"Buscar no YouTube: #{segment.title} (nova aba)"}
+                  class="inline-flex min-h-7 items-center text-ink-muted underline decoration-white/20 hover:text-ink"
+                >YouTube</a>
+                <.link
+                  :if={playable}
+                  navigate={segment_path(segment.mix_id, @query, %{"recortar" => segment.id})}
+                  aria-label={"Recortar #{segment.title} da gravação"}
+                  class="booth-feedback inline-flex min-h-7 items-center gap-1 rounded-md border border-white/10 px-2 py-0.5 text-ink-secondary hover:text-ink"
+                >
+                  <span class="hero-scissors size-3.5" aria-hidden="true" /> Recortar
+                </.link>
+              </div>
+            </li>
+          </ol>
+        </section>
+      </div>
     </div>
+    """
+  end
+
+  attr :segment, :map, required: true
+  attr :duration, :integer, required: true
+
+  defp interval(assigns) do
+    %{start_ms: start, end_ms: stop} = assigns.segment
+    duration = assigns.duration
+
+    span =
+      if is_integer(duration) and is_integer(start) and is_integer(stop) and
+           start >= 0 and start < stop and stop <= duration do
+        "left:#{100 * start / duration}%;width:#{100 * (stop - start) / duration}%"
+      end
+
+    assigns = assign(assigns, span: span)
+
+    ~H"""
+    <span aria-hidden="true" class="w-28">
+      <span :if={@span} class="relative block h-1 bg-pill">
+        <span
+          data-interval
+          style={@span}
+          class="absolute inset-y-0 min-w-px bg-primary-soft motion-safe:transition-transform motion-safe:duration-(--motion-feedback) motion-safe:ease-(--motion-standard) group-hover/track:scale-y-200 group-focus-within/track:scale-y-200"
+        ></span>
+      </span>
+    </span>
     """
   end
 

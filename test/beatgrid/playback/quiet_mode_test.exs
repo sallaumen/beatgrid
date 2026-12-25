@@ -92,6 +92,79 @@ defmodule Beatgrid.Playback.QuietModeTest do
     refute QuietMode.active?(__MODULE__.Server)
   end
 
+  describe "a silence that may not be the end of the music" do
+    setup do
+      server = __MODULE__.Graceful
+
+      start_supervised!(
+        {QuietMode, name: server, controller: Controller, scope: :all, grace_ms: 150},
+        id: :graceful
+      )
+
+      %{server: server}
+    end
+
+    defp lost_player(server) do
+      player = Task.async(fn -> QuietMode.activate(server) end)
+      assert Task.await(player) == :ok
+      assert_receive {:pause, :all}
+    end
+
+    test "keeps maintenance paused until the booth is back", %{server: server} do
+      lost_player(server)
+      refute_receive {:resume, :all}, 50
+      assert QuietMode.active?(server)
+      assert QuietMode.sounding?(server), "the record may go on in the browser"
+
+      assert :ok = QuietMode.activate(server)
+      refute_receive {:resume, :all}, 250
+      assert QuietMode.active?(server)
+
+      assert :ok = QuietMode.deactivate(server)
+      assert_receive {:resume, :all}, 1_000
+      refute QuietMode.active?(server)
+    end
+
+    test "a pause between two records lets no maintenance out", %{server: server} do
+      assert :ok = QuietMode.activate(server)
+      assert_receive {:pause, :all}
+      assert QuietMode.sounding?(server)
+      assert :ok = QuietMode.deactivate(server)
+      assert QuietMode.active?(server)
+      refute QuietMode.sounding?(server), "the DJ paused: a preview may play"
+      assert :ok = QuietMode.activate(server)
+      refute_receive {:resume, :all}, 250
+      assert QuietMode.active?(server)
+    end
+
+    test "a page the DJ left is silent at once", %{server: server} do
+      {_page, ref} =
+        spawn_monitor(fn ->
+          QuietMode.activate(server)
+          exit({:shutdown, :left})
+        end)
+
+      assert_receive {:DOWN, ^ref, :process, _, _}
+      # The server gets its own notice of the same exit.
+      assert Enum.any?(1..30, fn _ -> not QuietMode.sounding?(server) end)
+      assert QuietMode.active?(server)
+    end
+
+    test "resumes maintenance when nobody comes back", %{server: server} do
+      lost_player(server)
+      assert_receive {:resume, :all}, 1_000
+      refute QuietMode.active?(server)
+    end
+
+    test "an app that just started waits for the booth too", %{server: server} do
+      assert :ok = QuietMode.hold(server)
+      assert_receive {:pause, :all}
+      refute QuietMode.sounding?(server)
+      assert :ok = QuietMode.activate(server)
+      refute_receive {:resume, :all}, 250
+    end
+  end
+
   test "a re-activation follows the newest activator" do
     first = spawn(fn -> forever(fn -> QuietMode.activate(__MODULE__.Server) end) end)
     assert_receive {:pause, :all}

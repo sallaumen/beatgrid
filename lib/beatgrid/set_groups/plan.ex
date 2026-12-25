@@ -22,6 +22,62 @@ defmodule Beatgrid.SetGroups.Plan do
     })
   end
 
+  @doc "Each return to the same library ID, closest first. Both plays are excluded from the gap."
+  @spec repetitions([map()]) :: [map()]
+  def repetitions(blocks) do
+    initial = %{seen: %{}, rows: [], index: 0, ms: 0, unknown: 0}
+
+    blocks
+    |> Enum.with_index(1)
+    |> Enum.reduce(initial, &visit_block/2)
+    |> Map.fetch!(:rows)
+    |> Enum.sort_by(&{&1.between, &1.to.index})
+  end
+
+  defp visit_block({block, number}, cursor) do
+    block.tracks
+    |> Enum.with_index(1)
+    |> Enum.reduce(cursor, fn {track, position}, acc ->
+      location = %{
+        block_id: block.id,
+        set_id: block.set_id,
+        name: block.name,
+        number: number,
+        position: position,
+        index: acc.index
+      }
+
+      visit_track(track, location, acc)
+    end)
+  end
+
+  # Store the clock after each occurrence and compare it with the clock just
+  # before the next one. A missing duration only invalidates gaps spanning it.
+  defp visit_track(track, location, cursor) do
+    rows =
+      case cursor.seen[track.id] do
+        nil ->
+          cursor.rows
+
+        last ->
+          gap = %{
+            track: track,
+            from: last.location,
+            to: location,
+            between: location.index - last.location.index - 1,
+            duration_ms: if(last.unknown == cursor.unknown, do: cursor.ms - last.ms)
+          }
+
+          [gap | cursor.rows]
+      end
+
+    known = track.status == :present and is_integer(track.duration_ms) and track.duration_ms > 0
+    ms = cursor.ms + if(known, do: track.duration_ms, else: 0)
+    unknown = cursor.unknown + if(known, do: 0, else: 1)
+    seen = Map.put(cursor.seen, track.id, %{location: location, ms: ms, unknown: unknown})
+    %{cursor | seen: seen, rows: rows, index: cursor.index + 1, ms: ms, unknown: unknown}
+  end
+
   defp block(ref, sources, overrides) do
     {name, rows} = Map.get(sources, ref["set_id"], {ref["name"], []})
 
