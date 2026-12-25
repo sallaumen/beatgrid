@@ -50,7 +50,7 @@ defmodule BeatgridWeb.TrackDeletionTest do
       view |> element(prepare) |> render_click()
       refute has_element?(view, "[role=alertdialog]")
       assert render(view) =~ "Confira o arquivo antes de apagar."
-      assert render(view) =~ "refaça a varredura da biblioteca"
+      assert render(view) =~ "mova a faixa para a quarentena"
       assert File.read!(path) == "BBBB"
       assert Tracks.get(track.id)
     end
