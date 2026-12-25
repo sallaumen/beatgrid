@@ -563,6 +563,25 @@ defmodule Beatgrid.Sets.PlannerTest do
     refute Enum.any?(planned, &(&1.tag_title =~ "Asa Branca"))
   end
 
+  test "a style the DJ marked enters even when the preset excludes it", %{set: set} do
+    for i <- 1..5, folder <- ["forro_roots", "mpb"] do
+      track(tag_artist: "#{folder} #{i}", tag_title: "#{folder} #{i}", genre_folder: folder)
+    end
+
+    for mark <- ["primary", "secondary"] do
+      {:ok, _} =
+        plan(set, %{
+          "mode" => "tracks",
+          "track_count" => "10",
+          "preset" => "roots_to_forro_mpb",
+          "style_tier" => %{"forro_roots" => "primary", "mpb" => mark}
+        })
+
+      assert Enum.frequencies_by(Sets.tracks(set), & &1.genre_folder) ==
+               %{"forro_roots" => 5, "mpb" => 5}
+    end
+  end
+
   test "allow_styles pins the pool to the whitelisted folders", %{set: set} do
     track(tag_artist: "MPB One", genre_folder: "mpb")
 

@@ -450,10 +450,11 @@ defmodule Beatgrid.Sets.Planner do
     ] ++ pool_opts(config, preset, reference)
   end
 
-  # Library mode: the whole library, gated by the style whitelist/exclusions.
+  # Library mode: the whole library, gated by the style whitelist/exclusions. A
+  # preset is a starting point: a style the DJ marked is no longer excluded by it.
   defp pool_opts(config, preset, nil) do
-    [exclude_styles: Enum.uniq(preset.exclude_styles ++ config.exclude_styles)] ++
-      style_opts(config)
+    unmarked = preset.exclude_styles -- (config.allow_styles ++ config.secondary_styles)
+    [exclude_styles: Enum.uniq(unmarked ++ config.exclude_styles)] ++ style_opts(config)
   end
 
   # Reference mode: the pool IS the reference set, PLUS any marked style pulled
