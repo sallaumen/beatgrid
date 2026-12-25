@@ -136,6 +136,20 @@ try {
   const opening = await playing(page, first)
   assert.equal(opening.deck, "a")
 
+  const audio = await page.locator("#dj-audio-a").elementHandle()
+  await page.keyboard.press("m")
+  const map = page.locator("#dj-night")
+  await map.waitFor()
+  await page.locator('#dj-queue-list[data-night-ready="true"]').waitFor({state: "attached"})
+  const during = await playing(page, first, opening.at + 0.1)
+  await page.keyboard.press("k")
+  await page.keyboard.press("Tab")
+  assert.ok(await map.locator("[data-selected]").evaluate(el => el === document.activeElement))
+  await page.keyboard.press("m")
+  await map.waitFor({state: "hidden"})
+  await playing(page, first, during.at + 0.1)
+  assert.ok(await audio.evaluate(el => el === document.querySelector("#dj-audio-a")))
+
   const paints = deck => page.locator(`#dj-wave-${deck}`).evaluate(async canvas => {
     const ctx = canvas.getContext("2d")
     const clear = ctx.clearRect

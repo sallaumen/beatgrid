@@ -5,6 +5,7 @@ defmodule Beatgrid.Backup.RestoreTest do
   import Mox
 
   alias Beatgrid.{Backup, Cli, Repo, Sets}
+  alias Beatgrid.Imports.PlaylistMatches
   alias Beatgrid.Library.Tracks
   alias Ecto.Adapters.SQL.Sandbox
 
@@ -14,10 +15,16 @@ defmodule Beatgrid.Backup.RestoreTest do
   end
 
   @tag :tmp_dir
-  test "a real archive rebuilds an ordered set and its links to surviving files in an empty database",
-       %{tmp_dir: root} = context do
+  test "an independent copy restores the library after losing both the database and the music disk",
+       %{tmp_dir: tmp} do
     assert System.get_env("RUNNER_ENVIRONMENT") == "github-hosted"
-    Beatgrid.DataCase.isolate_library_root(context)
+    root = Path.join(tmp, "mounted")
+    source = Path.join(tmp, "first disk")
+    external = Path.join(tmp, "cópia externa")
+    replacement = Path.join(tmp, "new disk")
+    File.mkdir!(source)
+    File.ln_s!(source, root)
+    Beatgrid.DataCase.isolate_library_root(%{tmp_dir: root})
     stub_with(Backup.DumperMock, Backup.DumperCli)
     cfg = Repo.config()
     assert cfg[:hostname] == "localhost" and cfg[:port] == 5434
@@ -34,7 +41,8 @@ defmodule Beatgrid.Backup.RestoreTest do
           entries = Sets.entries(set)
           assert Enum.map(entries, & &1.track.filename) == ["Zabumba.wav", "Ação.wav"]
           assert {:ok, archive} = Backup.dump()
-          {archive, entries}
+          File.cp_r!(source, external)
+          {Path.join(external, Path.relative_to(archive, root)), entries}
         after
           Sets.delete(set)
           Enum.each(tracks, &Repo.delete!/1)
@@ -43,7 +51,27 @@ defmodule Beatgrid.Backup.RestoreTest do
       assert is_nil(Sets.get(set.id))
       assert Enum.all?(tracks, &is_nil(Tracks.get(&1.id)))
 
-      restore_into_empty_database(cfg, archive, fn ->
+      # Disconnect only our temporary mount. The fixture files stay on the first disk.
+      assert {:ok, ^source} = File.read_link(root)
+      File.rm!(root)
+      refute File.exists?(root)
+      Beatgrid.DataCase.isolate_library_root(%{tmp_dir: replacement})
+      assert is_nil(Backup.latest())
+      assert File.regular?(archive)
+
+      recover_files = fn ->
+        for track <- tracks do
+          recovered = Tracks.get(track.id)
+          assert recovered
+          refute PlaylistMatches.audio_present?(recovered)
+        end
+
+        File.cp_r!(external, replacement)
+        assert %{path: copy} = Backup.latest()
+        assert File.read!(copy) == File.read!(archive)
+      end
+
+      restore_into_empty_database(cfg, archive, recover_files, fn ->
         assert Sets.get(set.id).name == set.name
         recovered = Sets.entries(set)
         assert recovered == entries
@@ -52,12 +80,13 @@ defmodule Beatgrid.Backup.RestoreTest do
         assert restored == originals
 
         for track <- restored do
-          bytes = File.read!(Path.join(root, track.rel_path))
+          assert PlaylistMatches.audio_present?(track)
+          bytes = File.read!(Path.join(replacement, track.rel_path))
           assert digest(bytes) == track.content_sha256
         end
 
         IO.puts(
-          "Verified pg_restore into an empty database, three file hashes and ordered set entries"
+          "Verified pg_restore, empty replacement disk, three recovered file hashes and ordered set entries"
         )
       end)
     end)
@@ -97,7 +126,7 @@ defmodule Beatgrid.Backup.RestoreTest do
 
   defp digest(bytes), do: :crypto.hash(:sha256, bytes) |> Base.encode16(case: :lower)
 
-  defp restore_into_empty_database(cfg, archive, check) do
+  defp restore_into_empty_database(cfg, archive, recover_files, check) do
     target = "beatgrid_test_restore_#{System.unique_integer([:positive])}"
     Repo.query!("CREATE DATABASE " <> target)
 
@@ -116,6 +145,7 @@ defmodule Beatgrid.Backup.RestoreTest do
 
       try do
         assert Repo.query!("SELECT current_database()").rows == [[target]]
+        recover_files.()
         check.()
 
         # Introduce a dependency absent from the archive. The cleanup phase

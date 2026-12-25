@@ -348,8 +348,8 @@ export const DjConsole = {
       onChange: () => this.paintReserve(),
     })
     this.handleEvent("dj_reserve", ({hints}) => this.reserve.set(hints))
-    // The two transport buttons the server answers. The resync reports what they did.
-    this.onOfflineClick = event => {
+    this.onTransportClick = event => {
+      if (event.target.closest?.("#dj-set-loop")) return this.actLoop()
       const command = !this.online && event.target.closest?.("[phx-click]")?.getAttribute("phx-click")
       if (command !== "toggle_auto" && command !== "stop_all") return
       event.preventDefault()
@@ -358,7 +358,7 @@ export const DjConsole = {
       else this.actAuto()
     }
     this.booth = this.el.closest("#dj-booth")
-    this.booth.addEventListener("click", this.onOfflineClick, true)
+    this.booth.addEventListener("click", this.onTransportClick, true)
     this.handleEvent("dj_hint", (hint) => this.armHint(hint))
     this.handleEvent("dj_hint_clear", () => {
       this.session.clearHints()
@@ -373,12 +373,6 @@ export const DjConsole = {
         this._autoKeyAt = null
         this.toast(on ? "AUTO ligado" : "AUTO desligado")
       }
-    })
-    this.handleEvent("dj_loop", ({on}) => {
-      try {
-        this.loopStorage?.setItem(SET_LOOP_KEY, on ? "on" : "off")
-      } catch { /* refused storage: the choice lasts this page */ }
-      this.log(on ? "repetir set ligado" : "repetir set desligado")
     })
     this.handleEvent("dj_stop", () => this.stopBooth())
 
@@ -492,7 +486,10 @@ export const DjConsole = {
     this.onKeptBooth = () => this.notice("A cabine está tocando. Pause os decks para voltar à página anterior.")
     window.addEventListener("beatgrid:kept-booth", this.onKeptBooth)
 
-    this.sourceWorkspace = mountSourceWorkspace(this.el.closest("#dj-booth"))
+    this.sourceWorkspace = mountSourceWorkspace(this.el.closest("#dj-booth"), {
+      engine, session: this.session, push: (name, args) => this.pushEvent(name, args),
+      connected: () => this.online && this.liveSocket.isConnected(),
+    })
     this.controller = mountController({
       doc: document, win: window, engine, knobs: this.knobs, fireButtons: this.fireBtns, workspace: this.sourceWorkspace,
       desk: {sync: d => this.faces[d].sync(), pitch: (d, v, step) => this.faces[d].pitch(v, step), length: s => this.applyLen(s)},
@@ -648,13 +645,14 @@ export const DjConsole = {
       loop: this.storedLoop(),
     })
     this.session.reported()
+    this.sourceWorkspace?.refreshNight?.()
   },
 
   destroyed() {
     cancelAnimationFrame(this.raf)
     this.stopAnnouncing()
     this.reserve.destroy()
-    this.booth.removeEventListener("click", this.onOfflineClick, true)
+    this.booth.removeEventListener("click", this.onTransportClick, true)
     this.fxBooth?.destroy()
     this.placar?.destroy()
     for (const pauta of Object.values(this.pautas || {})) pauta.destroy()
@@ -732,12 +730,27 @@ export const DjConsole = {
     if (!this.engine.cancelTransition().ok) this.notice("nada para cancelar")
   },
 
-  storedLoop() {
+  actLoop() {
+    if (!this.online) return
+    const on = !this.storedLoop()
+    this.loopOn = on
     try {
-      return this.loopStorage?.getItem(SET_LOOP_KEY) !== "off"
-    } catch {
-      return true
+      this.loopStorage?.setItem(SET_LOOP_KEY, on ? "on" : "off")
+    } catch { /* refused storage: the choice lasts this page */ }
+    this.log(on ? "repetir set ligado" : "repetir set desligado")
+    this.pushEvent("set_loop", {on})
+  },
+
+  storedLoop() {
+    // After mount, invert what this page showed, even if another tab wrote a new default.
+    if (this.loopOn == null) {
+      try {
+        this.loopOn = this.loopStorage?.getItem(SET_LOOP_KEY) !== "off"
+      } catch {
+        this.loopOn = true
+      }
     }
+    return this.loopOn
   },
 
   actAuto() {
@@ -897,7 +910,7 @@ export const DjConsole = {
     this.showTimeline.paint(snap)
     // Only the scrolling canvas disappears. Keep the overview and lyric
     // navigation on the live platter even while the desk is covered.
-    const showWave = !document.hidden && !this.trip.open && !this.sourceWorkspace.inSources()
+    const showWave = !document.hidden && !this.trip.open && !this.sourceWorkspace.inSources() && !this.sourceWorkspace.inNight()
     const fireMs = showWave && snap.auto ? this.engine.firePointMs() : null
     const lyricsBand = showWave && ["a", "b"].some(d => this.tracks[d]?.lyrics?.length)
     for (const d of ["a", "b"]) {

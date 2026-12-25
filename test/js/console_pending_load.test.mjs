@@ -179,3 +179,44 @@ test("the Próxima card names what the reserve armed, not what the server last w
   delete nodes["dj-next-card"]
   hook.nameNext("a", {track: {title: "Baião"}})
 })
+
+test("the A key without a server both logs and announces the new AUTO setting", () => {
+  const {hook, auto} = offline()
+  const history = [], notices = []
+  Object.assign(hook, {notice: DjConsole.notice, log: msg => history.push(msg), toast: msg => notices.push(msg)})
+  hook.actAuto()
+  assert.equal(auto(), false)
+  assert.deepEqual(history, ["AUTO desligado"])
+  assert.deepEqual(notices, history)
+})
+
+test("repeat remembers each click for this page when the browser refuses storage", () => {
+  const sent = [], history = [], {hook} = booth()
+  const refused = () => { throw new Error("storage disabled") }
+  Object.assign(hook, {loopStorage: {getItem: refused, setItem: refused},
+    log: msg => history.push(msg), pushEvent: (...message) => sent.push(message)})
+  hook.actLoop()
+  assert.equal(hook.storedLoop(), false)
+  hook.online = false
+  hook.actLoop()
+  assert.equal(hook.storedLoop(), false)
+  hook.online = true
+  hook.actLoop()
+  assert.equal(hook.storedLoop(), true)
+  assert.deepEqual(sent, [["set_loop", {on: false}], ["set_loop", {on: true}]])
+  assert.deepEqual(history, ["repetir set desligado", "repetir set ligado"])
+})
+
+test("the first repeat click inverts the value this page reported, even if another tab wrote since", () => {
+  const {hook} = booth(), sent = []
+  let saved = "on"
+  Object.assign(hook, {
+    loopStorage: {getItem: () => saved, setItem: (_, value) => { saved = value }},
+    log() {}, pushEvent: (...event) => sent.push(event),
+  })
+  assert.equal(hook.storedLoop(), true)
+  saved = "off"
+  hook.actLoop()
+  assert.deepEqual(sent, [["set_loop", {on: false}]])
+  assert.equal(saved, "off")
+})

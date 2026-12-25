@@ -4,11 +4,10 @@ defmodule BeatgridWeb.WholeBoothTest do
   engine, joined by this test instead of a socket. A DJ does anything at any moment: plays,
   passes, cancels, scrubs, loads by hand, edits the queue here and in another tab, loses files
   and the connection. After each gesture both halves must agree. Then the hands go off the desk
-  and the set must go on alone for four minutes.
+  and the set must go on alone, sometimes without a server.
 
   `BoothSessionsTest` and `dj_engine_sessions.test.mjs` are faster and say more about one half.
-  This one finds what falls between them. It needs Node and jsdom, so only
-  `.github/workflows/nights.yml` plays it. To replay a night:
+  This one finds what falls between them. It needs Node and jsdom, so CI runs it separately from the default suite. To replay a night:
 
       npm install --prefix /tmp/jsdom jsdom@26.1.0
       JSDOM_MODULE=/tmp/jsdom/node_modules/jsdom BOOTH_SEED=203 \\
@@ -19,8 +18,9 @@ defmodule BeatgridWeb.WholeBoothTest do
   import Beatgrid.Factory
   import Phoenix.LiveViewTest
 
+  alias Beatgrid.{GroupSessions, Playback, SetGroups, Sets}
+  alias Beatgrid.GroupSessions.Session
   alias Beatgrid.Library.{Track, Tracks}
-  alias Beatgrid.{Playback, Sets}
 
   @moduletag :whole_booth
   @moduletag timeout: :infinity
@@ -49,7 +49,9 @@ defmodule BeatgridWeb.WholeBoothTest do
   defp open_booth(conn, seed) do
     tracks = for n <- 1..7, do: track(n)
     sets = for name <- ["S1", "S2"], do: set(name, tracks)
-    path = ~p"/discotecagem?set=#{hd(sets).id}"
+    queues = Enum.map([group_queue(sets) | sets], & &1.id)
+    first = pick(queues)
+    path = ~p"/discotecagem?set=#{first}"
     page = Path.join(System.tmp_dir!(), "whole-booth-#{System.unique_integer([:positive])}.html")
     File.write!(page, conn |> get(path) |> html_response(200))
     on_exit(fn -> File.rm(page) end)
@@ -68,17 +70,26 @@ defmodule BeatgridWeb.WholeBoothTest do
       view: view,
       browser: browser,
       heard: nil,
-      set_id: hd(sets).id,
-      sets: Enum.map(sets, & &1.id),
+      set_id: first,
+      sets: queues,
       tracks: Enum.map(tracks, & &1.id),
       lost: [],
       cut?: false,
+      at_cut: nil,
       names: Map.new(tracks, &{&1.id, &1.tag_title}),
       seed: seed,
       log: []
     }
     |> hear()
     |> settle()
+  end
+
+  # A night of three blocks: the first set comes back at the end, so its records have two places.
+  defp group_queue([first, second]) do
+    {:ok, group} = SetGroups.create("Noite", :planner)
+    for set <- [first, second, first], do: SetGroups.link(group.id, set.id, 30, :planner)
+    {:ok, session} = GroupSessions.start(group.id, :booth)
+    session
   end
 
   defp track(n) do
@@ -124,7 +135,7 @@ defmodule BeatgridWeb.WholeBoothTest do
   defp gestures(booth) do
     # Known and left alone: PLAY over a sounding record, on a file that is still opening and never
     # will, leaves the page naming the lost record until the next one starts. The room hears nothing.
-    lost? = booth.heard[idle(booth)] in booth.lost
+    lost? = Session.recording_id(booth.heard[idle(booth)]) in booth.lost
 
     hand =
       for {name, value} <- hands(), {name, value, lost?} != {"play", "idle", true} do
@@ -132,7 +143,9 @@ defmodule BeatgridWeb.WholeBoothTest do
       end
 
     wait = {"wait", & &1}
-    hand ++ [wait, wait, wait] ++ if(booth.view, do: at_the_server(booth), else: without_server())
+
+    hand ++
+      [wait, wait, wait] ++ if(booth.view, do: at_the_server(booth), else: without_server(booth))
   end
 
   defp hands do
@@ -154,10 +167,16 @@ defmodule BeatgridWeb.WholeBoothTest do
     ]
   end
 
-  defp without_server do
+  defp without_server(booth) do
     back = {"back", &back/1}
     clicks = for event <- ["toggle_auto", "stop_all"], do: {event, &hand(&1, "click", event)}
-    [back, back, back, back | clicks]
+    row = pick(booth.tracks)
+
+    edit =
+      {"another tab removes #{name(booth, row)}",
+       &elsewhere(&1, fn -> remove(booth.set_id, row) end)}
+
+    [back, back, back, back, edit | clicks]
   end
 
   defp at_the_server(booth) do
@@ -178,7 +197,7 @@ defmodule BeatgridWeb.WholeBoothTest do
       {"eject_deck", %{"deck" => idle}},
       {"toggle_auto", %{}},
       {"toggle_auto", %{}},
-      {"toggle_loop", %{}},
+      {"loop", %{}},
       {"play_set", %{}},
       {"stop_all", %{}},
       {"select_set", %{"set_id" => pick(booth.sets)}}
@@ -186,7 +205,7 @@ defmodule BeatgridWeb.WholeBoothTest do
 
     for(
       {event, params} <- events,
-      do: {"#{event} #{name(booth, params["track_id"])}", &server(&1, event, params)}
+      do: {"#{event} #{name(booth, params["track_id"])}", &gesture(&1, event, params)}
     ) ++
       [
         {"another tab removes #{name(booth, row)}",
@@ -195,9 +214,13 @@ defmodule BeatgridWeb.WholeBoothTest do
         {"the file of #{name(booth, id)} is lost", &lose(&1, id)},
         {"cut", &cut/1},
         {"cut", &cut/1},
+        {"cut, remove the rest and return", &remove_rest/1},
         {"cut and back", &(&1 |> cut() |> play(500) |> back())}
       ]
   end
+
+  defp gesture(booth, "loop", _params), do: hand(booth, "click", "loop")
+  defp gesture(booth, event, params), do: server(booth, event, params)
 
   defp idle(booth), do: if(booth.heard["active"] == "a", do: "b", else: "a")
 
@@ -206,8 +229,24 @@ defmodule BeatgridWeb.WholeBoothTest do
     booth
   end
 
+  defp remove_rest(booth) do
+    booth = cut(booth)
+
+    if set = Sets.get(booth.set_id) do
+      for %{track: track} <- Sets.entries(set),
+          track.id != Session.recording_id(booth.heard["on_air"]) do
+        :ok = Sets.remove(set, track)
+      end
+    end
+
+    back(booth)
+  end
+
   defp remove(nil, _id), do: :ok
-  defp remove(set_id, id), do: Sets.remove(Sets.get(set_id), Tracks.get(id))
+
+  defp remove(set_id, id) do
+    if set = Sets.get(set_id), do: Sets.remove(set, Tracks.get(Session.recording_id(id)))
+  end
 
   defp move_exit(id),
     do: id |> Tracks.get() |> Tracks.add_marker(30_000 + 1000 * :rand.uniform(25), nil, "outro")
@@ -231,15 +270,27 @@ defmodule BeatgridWeb.WholeBoothTest do
     booth
   end
 
-  # With no server there is nothing to compare, and during a passage the news is on its way.
-  defp facts(%{view: nil}), do: []
+  # During a passage the news is still on its way.
   defp facts(%{heard: %{"passing" => true}}), do: []
 
-  # A process that died keeps its claim for a minute, in case the page comes back.
-  defp facts(%{heard: %{"playing" => false}, cut?: true}), do: []
+  defp facts(%{view: nil, heard: %{"playing" => true} = heard, at_cut: at_cut}) do
+    # Only a new floor owner was chosen offline. A hint inherited at the cut
+    # can already be stale after PLAY on the idle deck (seed 7008).
+    cond do
+      is_nil(heard["next"]) -> [{"unarmed reserve", nil, heard["reserve"]}]
+      heard["on_air"] != at_cut -> [{"offline handoff", heard["on_air"], heard["follows"]}]
+      true -> []
+    end
+  end
 
-  defp facts(%{heard: %{"playing" => false}}),
-    do: [{"quiet mode", Playback.quiet_mode_active?(), false}]
+  defp facts(%{view: nil}), do: []
+
+  defp facts(%{heard: %{"playing" => false}} = booth) do
+    armed = assigns(booth).place.armed
+    # A dead process keeps its quiet claim for a minute, but never an extra hint.
+    quiet = if booth.cut?, do: [], else: [{"quiet mode", Playback.quiet_mode_active?(), false}]
+    [{"next", armed && armed.delivery_id, booth.heard["next"]} | quiet]
+  end
 
   defp facts(%{heard: heard} = booth) do
     %{place: place, auto?: auto?} = assigns(booth)
@@ -248,6 +299,7 @@ defmodule BeatgridWeb.WholeBoothTest do
       {"on air", place.on_air, heard["on_air"]},
       {"next", place.armed && place.armed.delivery_id, heard["next"]},
       {"auto", auto?, heard["auto"]},
+      {"loop", place.loop, heard["loop"]},
       {"quiet mode", Playback.quiet_mode_active?(), true}
     ]
   end
@@ -255,12 +307,33 @@ defmodule BeatgridWeb.WholeBoothTest do
   # Hands off, Auto and the loop on, something playing: the set must go on alone.
   defp hands_off(booth) do
     booth = if booth.view, do: booth, else: back(booth)
+    set = assigns(booth).set
+    booth = replenish(booth, set && Sets.get(set.id))
     booth = if assigns(booth).auto?, do: booth, else: server(booth, "toggle_auto", %{})
-    booth = if assigns(booth).place.loop, do: booth, else: server(booth, "toggle_loop", %{})
+    booth = if assigns(booth).place.loop, do: booth, else: hand(booth, "click", "loop")
     booth = play(booth, 30_000)
     booth = if booth.heard["playing"], do: booth, else: server(booth, "play_set", %{})
     booth = play(booth, 1_000)
-    if can_go_on?(booth), do: goes_on(booth)
+
+    if can_go_on?(booth) do
+      # The reserve only covers six passages.
+      if rem(booth.seed, 3) == 0, do: goes_on(cut(booth), 36, 3), else: goes_on(booth, 52, 4)
+    end
+  end
+
+  defp replenish(booth, nil), do: booth
+
+  defp replenish(booth, set) do
+    open = Enum.map(assigns(booth).entries, & &1.track.id) -- booth.lost
+    missing = max(2 - length(open), 0)
+    additions = (booth.tracks -- booth.lost) -- open
+
+    if missing > 0 do
+      {:ok, _} = Sets.append_many(set, Enum.map(Enum.take(additions, missing), &Tracks.get/1))
+      settle(booth)
+    else
+      booth
+    end
   end
 
   # A record from outside the set plays and ends there; so does a set with one file left.
@@ -273,17 +346,17 @@ defmodule BeatgridWeb.WholeBoothTest do
     length(open) > 1 && place.armed && place.armed.delivery_id in open
   end
 
-  defp goes_on(booth) do
+  defp goes_on(booth, ticks, minimum) do
     {on_air, booth} =
-      Enum.map_reduce(1..52, hand(booth, "handsOff", nil), fn _, booth ->
+      Enum.map_reduce(1..ticks, hand(booth, "handsOff", nil), fn _, booth ->
         booth = booth |> play(5_000) |> agree("hands off")
         {booth.heard["on_air"], booth}
       end)
 
-    on_air = Enum.dedup(on_air)
+    on_air = on_air |> Enum.reject(&is_nil/1) |> Enum.dedup()
     silence = booth.heard["longest_silence_ms"]
 
-    if length(on_air) < 4,
+    if length(on_air) < minimum,
       do: report(booth, "the set stopped: #{Enum.map_join(on_air, " ", &name(booth, &1))}")
 
     if silence > @longest_silence_ms, do: report(booth, "the room was silent for #{silence} ms")
@@ -305,7 +378,11 @@ defmodule BeatgridWeb.WholeBoothTest do
     "#{gesture} → on air #{name(booth, heard["on_air"])}, #{deck.("a")} #{deck.("b")}, next #{name(booth, heard["next"])}#{lost}"
   end
 
-  defp name(booth, id), do: Map.get(booth.names, id, inspect(id))
+  defp name(booth, key) do
+    id = Session.recording_id(key)
+    title = Map.get(booth.names, id, inspect(id))
+    if id == key, do: title, else: title <> "--" <> String.slice(key, -4, 4)
+  end
 
   # ── the socket ───────────────────────────────────────────────────────────────
 
@@ -321,10 +398,18 @@ defmodule BeatgridWeb.WholeBoothTest do
 
   defp cut(booth) do
     set = assigns(booth).set
+    at_cut = booth.heard["on_air"]
     booth = tell(booth, ["do", "cut"])
     GenServer.stop(booth.view.pid)
     pushed()
-    %{booth | view: nil, cut?: true, set_id: if(set, do: set.id, else: booth.set_id)}
+
+    %{
+      booth
+      | view: nil,
+        cut?: true,
+        at_cut: at_cut,
+        set_id: if(set, do: set.id, else: booth.set_id)
+    }
   end
 
   defp back(booth) do

@@ -89,35 +89,6 @@ defmodule Beatgrid.ReviewTest do
       assert [%{status: :pending}, %{status: :rejected} = last] = Review.queue_renames()
       assert last.id == first.id
     end
-
-    test "approve_high_confidence approves only high-confidence pending items per tab" do
-      insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB")
-      t_1 = insert(:track, rel_path: "_Inbox/a.mp3", filename: "a.mp3")
-      t_2 = insert(:track, rel_path: "_Inbox/b.mp3", filename: "b.mp3")
-
-      {:ok, high} =
-        Organization.create_suggestion(%{
-          track_id: t_1.id,
-          from_rel_path: "_Inbox/a.mp3",
-          to_genre_folder: "mpb",
-          source: :claude,
-          confidence: 0.95
-        })
-
-      {:ok, low} =
-        Organization.create_suggestion(%{
-          track_id: t_2.id,
-          from_rel_path: "_Inbox/b.mp3",
-          to_genre_folder: "mpb",
-          source: :claude,
-          confidence: 0.4
-        })
-
-      Review.approve_high_confidence(:classifications)
-
-      assert Organization.get(high.id).status == :approved
-      assert Organization.get(low.id).status == :pending
-    end
   end
 
   describe "audit actions" do

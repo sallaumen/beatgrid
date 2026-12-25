@@ -131,11 +131,6 @@ defmodule BeatgridWeb.UI.Format do
     end
   end
 
-  @doc "Color for a loudness jump (LU) between consecutive set tracks (bigger = hotter)."
-  def loudness_delta_class(delta) when abs(delta) >= 6, do: "text-coral"
-  def loudness_delta_class(delta) when abs(delta) >= 3, do: "text-amber"
-  def loudness_delta_class(_delta), do: "text-ink-faint"
-
   @doc "Contagem de views pra exibição (pt-BR): 2,3 mi · 12 mil · 950 · — quando nil."
   def format_views(nil), do: "—"
   def format_views(v) when v >= 1_000_000, do: "#{br(Float.round(v / 1_000_000, 1))} mi"

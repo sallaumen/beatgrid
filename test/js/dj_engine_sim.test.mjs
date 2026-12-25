@@ -478,3 +478,21 @@ for (const sounding of [false, true]) {
     assert.ok(engine.loadDeck("b", track("three")), "its deck takes another record")
   })
 }
+
+test("AUTO off releases a natural rest synchronously and reports its end only once", async t => {
+  const ends = []
+  const {engine, run, a, b, track} = await onAir(t, 59, {trackEnded: e => ends.push(e.trackId)})
+  engine.setAuto(true)
+  engine.armHint({track: track("two"), transition: {type: "cut", finish_at_end: true, ending_gap_ms: 500}})
+  a.currentTime = a.duration
+  a.ended = a.paused = true
+  a.dispatchEvent(new Event("ended"))
+  run(200)
+  assert.equal(engine.snapshot().breather.fromTrackId, "one")
+  assert.deepEqual(ends, [])
+  engine.setAuto(false)
+  assert.deepEqual(ends, ["one"], "the console must notify the server before calling setAuto")
+  run(600)
+  assert.deepEqual(ends, ["one"])
+  assert.ok(b.paused)
+})

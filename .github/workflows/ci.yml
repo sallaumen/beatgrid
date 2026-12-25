@@ -79,6 +79,11 @@ jobs:
           python-version: '3.11'
           cache: pip
           cache-dependency-path: priv/scripts/requirements-audio.txt
+      - name: Enable file decoding and listening-sheet comparisons
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+          command -v ffmpeg
+          command -v ffprobe
       - run: python -m pip install -r priv/scripts/requirements-audio.txt
       - run: python -m unittest discover -s priv/scripts -p '*_test.py' -v
 
@@ -158,6 +163,9 @@ jobs:
           npm install --no-save --no-package-lock --prefix "$GITHUB_WORKSPACE/../playwright" "playwright@$PLAYWRIGHT_VERSION"
           "$GITHUB_WORKSPACE/../playwright/node_modules/.bin/playwright" install --with-deps --only-shell webkit chromium
 
+      - name: Mark a synthetic recording in offline WebKit
+        run: node test/browser/listening_check.mjs
+
       # set_timeline.exs generates its fixture audio with ffmpeg.
       - name: Install ffmpeg
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
@@ -165,6 +173,14 @@ jobs:
       - run: mix deps.get --check-locked
       - run: mix compile --warnings-as-errors
       - run: mix ecto.create --quiet && mix ecto.migrate --quiet
+
+      - name: Play eight fixed nights on the whole booth
+        env:
+          JSDOM_MODULE: ${{ github.workspace }}/../jsdom/node_modules/jsdom
+        run: |
+          npm install --no-save --no-package-lock --prefix "$GITHUB_WORKSPACE/../jsdom" jsdom@26.1.0
+          BOOTH_SEED=1 BOOTH_SESSIONS=8 mix test --only whole_booth test/beatgrid_web/live/whole_booth_test.exs
+
       - run: mix assets.setup && mix assets.build
 
       - name: Download a request while a set plays in WebKit

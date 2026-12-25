@@ -19,6 +19,8 @@ A regra que evita quase todo defeito: cada fato tem um dono, e o outro lado só 
 - **O navegador manda no que se ouve e no que a mão toca:** qual deck está no ar, o que está carregado, faders, AUTO, repetição do set, saída da sala.
 - **O servidor manda no set:** a ordem, a próxima música, quais arquivos falharam, o ponto de saída que o DJ ensinou.
 
+Cada aba lê a preferência de **Repetir set** ao abrir. Com conexão, o clique inverte o valor dessa aba, guarda a preferência quando possível e manda `set_loop`. Sem conexão, o botão não altera a escolha. Ao voltar, a aba informa o valor que manteve.
+
 O navegador **conta** o que houve (`deck_started`, `transition_started`, `deck_error`). O servidor **responde** com uma ordem (`dj_hint` arma a próxima, `dj_load` carrega, `dj_stop` para).
 
 ## De uma música para a outra
@@ -64,6 +66,6 @@ ENGINE_SESSIONS=300 node --test test/js/dj_engine_sessions.test.mjs
 
 O primeiro confere se servidor e navegador concordam sobre o que está no ar e o que vem depois. O segundo confere que a sala nunca fica muda por engano e que uma música sozinha no ar toca inteira, sem resto de efeito. Quando um falha, ele mostra a semente e os últimos gestos. No CI de cada PR as noites são sempre as mesmas; de madrugada, `.github/workflows/nights.yml` toca noites inéditas.
 
-Um terceiro, `whole_booth_test.exs`, junta servidor, console e motor de verdade na mesma noite e acha o que cai entre eles. É mais lento, precisa de Node e jsdom, e roda só de madrugada (o próprio arquivo diz como repetir uma noite).
+Um terceiro, `whole_booth_test.exs`, junta servidor, console e motor de verdade na mesma noite e acha o que cai entre eles. Em cada PR, ele toca as noites 1 a 8. De madrugada, toca 100 noites novas. O próprio arquivo explica como repetir uma noite com Node e jsdom.
 
 Nenhum deles ouve o som. Mudança de timbre, volume ou eco pede ouvido, na cabine.

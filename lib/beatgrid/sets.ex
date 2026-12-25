@@ -23,6 +23,7 @@ defmodule Beatgrid.Sets do
   alias Beatgrid.Sets.{
     AutomaticEnding,
     Breather,
+    Decision,
     Fit,
     M3u,
     PlanConfig,
@@ -30,6 +31,7 @@ defmodule Beatgrid.Sets do
     Presets,
     RecSet,
     RecSetQuery,
+    Seam,
     SetTrack,
     TrackConnection,
     TransitionChooser,
@@ -39,11 +41,11 @@ defmodule Beatgrid.Sets do
   }
 
   @fx_profiles ~w(classic roots voice pulse space psy)
-  @transition_types ~w(cut fade crossfade echo filter bass_swap brake lowpass scratch_cut spinback chirp transform scribble)
+  @transition_types Decision.transition_types()
 
-  @doc "The transition-type vocabulary, in UI order — screens mirror the engine."
+  @doc "The transition-type vocabulary in UI order."
   @spec transition_types() :: [String.t()]
-  def transition_types, do: @transition_types
+  defdelegate transition_types(), to: Decision
 
   # Respiro do salão (a regra do forró, não do rádio): a cada N músicas a
   # fronteira NÃO emenda — a que sai toca até o fim de verdade, o tratamento
@@ -636,6 +638,16 @@ defmodule Beatgrid.Sets do
   end
 
   @doc """
+  Preview each candidate against one reference, including the outgoing side
+  alone under the reference ID. Library rows have their songs preloaded.
+  """
+  @spec seams(Track.t(), [Track.t()]) :: %{Ecto.UUID.t() => Seam.t() | nil}
+  def seams(reference, tracks) do
+    lines = Lyrics.lines_for([reference.id | Enum.map(tracks, & &1.id)])
+    Seam.page(reference, tracks, lines)
+  end
+
+  @doc """
   Whether the voices cross at each boundary of `entries`, keyed by the incoming
   track, for the transition the booth would run today.
   """
@@ -1001,9 +1013,6 @@ defmodule Beatgrid.Sets do
     end
   end
 
-  # What a seat keeps when another recording takes it: the DJ's choices, not measurements.
-  @seat_choices ~w(enabled type breather trio)
-
   @doc """
   Hands the seat of `old` to `new`, another recording, at the same position.
   The seat keeps its section role, the pause and trio choices, and a transition
@@ -1041,7 +1050,7 @@ defmodule Beatgrid.Sets do
   end
 
   defp replace_seat(set, [seat | rest], position, new_id) do
-    decision = seat.transition && Map.take(seat.transition, @seat_choices)
+    decision = Decision.replace_recording(seat.transition)
 
     with :ok <- bind_successor_learning(List.first(rest), seat.track_id),
          swapped = SetTrack.changeset(seat, %{track_id: new_id, transition: decision}),
@@ -1056,7 +1065,7 @@ defmodule Beatgrid.Sets do
     pairs = set |> entries() |> Enum.chunk_every(2, 1, :discard)
     pair = Enum.find(pairs, fn [_prev, next] -> next.track.id == seat.track_id end)
 
-    case {keep_decision?(saved), pair} do
+    case {Decision.keep_decision?(saved), pair} do
       {false, [prev, next]} -> suggest_pair(set, prev, next)
       _kept_or_opener -> {:ok, seat}
     end
@@ -1067,7 +1076,7 @@ defmodule Beatgrid.Sets do
   # A legacy exit time lives on the next seat, even when only the outgoing
   # recording changes. Preserve it for a later return to the original pair.
   defp bind_successor_learning(%{transition: %{"learned_from_ms" => _}} = next, from_id) do
-    decision = SetTrack.bind_legacy_learning(next.transition, from_id)
+    decision = Decision.bind_legacy_learning(next.transition, from_id)
     with {:ok, _} <- Repo.update(SetTrack.changeset(next, %{transition: decision})), do: :ok
   end
 
@@ -1235,7 +1244,7 @@ defmodule Beatgrid.Sets do
             role: row.role,
             position: position,
             transition:
-              SetTrack.bind_legacy_learning(row.transition, previous && previous.track_id)
+              Decision.bind_legacy_learning(row.transition, previous && previous.track_id)
           }
         end
 
@@ -1447,7 +1456,7 @@ defmodule Beatgrid.Sets do
   defp apply_order_edit(rows, index, {:remove, track}) do
     {row, rest} = remove_row(rows, index)
     previous_id = if index > 0, do: Enum.at(rows, index - 1).track_id
-    transition = SetTrack.bind_legacy_learning(row.transition, previous_id)
+    transition = Decision.bind_legacy_learning(row.transition, previous_id)
     entry = %{track: track, role: row.role, position: index + 1, transition: transition}
 
     {:ok, %{entry: entry, order: Enum.map(rest, & &1.track_id)}}
@@ -1485,8 +1494,8 @@ defmodule Beatgrid.Sets do
 
         decision =
           row.transition
-          |> SetTrack.bind_legacy_learning(from_id)
-          |> update_trio(trios, track_id)
+          |> Decision.bind_legacy_learning(from_id)
+          |> Decision.update_trio(trios, track_id)
 
         row
         |> SetTrack.changeset(%{position: pos, role: role, transition: decision})
@@ -1507,7 +1516,7 @@ defmodule Beatgrid.Sets do
   # The tempo and key that chose a suggestion belong to one pair. Behind another
   # recording it is chosen again; what the DJ picked or taught rides along.
   defp suggest_new_pair(prev, %{transition: %{"enabled" => true} = saved} = row, position) do
-    if keep_decision?(saved) do
+    if Decision.keep_decision?(saved) do
       {:ok, row}
     else
       [from, to] = Repo.preload([prev, row], track: :soundcharts_song)
@@ -1516,15 +1525,6 @@ defmodule Beatgrid.Sets do
   end
 
   defp suggest_new_pair(_prev, row, _position), do: {:ok, row}
-
-  defp update_trio(decision, nil, _track_id), do: decision
-
-  defp update_trio(decision, trios, track_id) do
-    case trios[track_id] do
-      nil -> decision && Map.delete(decision, "trio")
-      intent -> Map.put(decision || %{}, "trio", intent)
-    end
-  end
 
   defp move_index(:top, _index, _last), do: 0
   defp move_index(:bottom, _index, last), do: last
@@ -1713,8 +1713,7 @@ defmodule Beatgrid.Sets do
 
   # Like a type change, a pair edit keeps the DJ's pause override and trio intent.
   defp save_connection(row, attrs) do
-    saved = Map.take(row.transition || %{}, ["breather", "trio"])
-    decision = Map.merge(saved, normalize_transition(attrs))
+    decision = Decision.connect(row.transition, attrs)
     row |> SetTrack.changeset(%{transition: decision}) |> Repo.update()
   end
 
@@ -1724,11 +1723,7 @@ defmodule Beatgrid.Sets do
         {:ok, :unchanged}
 
       ^previous ->
-        decision =
-          saved
-          |> Map.take(["breather", "trio"])
-          |> Map.put("type", type)
-          |> normalize_transition()
+        decision = Decision.change_type(saved, type)
 
         with {:ok, _} <- row |> SetTrack.changeset(%{transition: decision}) |> Repo.update(),
              do: {:ok, :changed}
@@ -1835,7 +1830,7 @@ defmodule Beatgrid.Sets do
     pairs = set |> entries() |> Enum.chunk_every(2, 1, :discard)
 
     Enum.each(pairs, fn [prev, next] ->
-      unless keep_decision?(next.transition || %{}),
+      unless Decision.keep_decision?(next.transition || %{}),
         do: {:ok, _} = suggest_pair(set, prev, next)
     end)
 
@@ -1847,12 +1842,6 @@ defmodule Beatgrid.Sets do
     suggestion = suggest_transition(prev.track, next.track, next.position)
     connect_quiet(set, next.track, Map.merge(suggestion, choices))
   end
-
-  # Existing rows distinguish hand-picked effects from suggestions by their absent reason.
-  defp keep_decision?(%{"enabled" => false}), do: true
-  defp keep_decision?(%{"learned_from_ms" => ms}) when is_integer(ms), do: true
-  defp keep_decision?(%{"enabled" => true} = saved), do: is_nil(saved["reason"])
-  defp keep_decision?(_), do: false
 
   @doc """
   Marks/unmarks this entry's incoming boundary as a respiro, keeping the rest
@@ -1875,56 +1864,8 @@ defmodule Beatgrid.Sets do
   defp save_breather(nil, _state), do: {:error, :not_a_member}
 
   defp save_breather(row, state) do
-    decision = row.transition || %{"enabled" => true, "type" => "echo", "reason" => nil}
-    # A pause edit keeps the pair's authored effect and learned timing.
-    updated =
-      if is_nil(state),
-        do: Map.delete(decision, "breather"),
-        else: Map.put(decision, "breather", state)
-
+    updated = Decision.set_breather(row.transition, state)
     row |> SetTrack.changeset(%{transition: updated}) |> Repo.update()
-  end
-
-  # Only the DECISION persists (enabled/type/reason); timing keys are dropped —
-  # they froze marker positions from plan day and went stale (the "Tramontina"
-  # root cause). Legacy rows may still carry them; hints always overwrite.
-  # "learned_from_ms" (a REAL fire the DJ performed) is the one exception, and
-  # even it is wiped here: re-deciding a pair restarts from markers.
-  defp normalize_transition(attrs) do
-    type = attrs["type"] || attrs[:type]
-    reason = attrs["reason"] || attrs[:reason]
-
-    decision = %{
-      "enabled" => Map.get(attrs, "enabled", Map.get(attrs, :enabled, true)) != false,
-      # An unknown type degrades to the SAFEST behavior (plain cut), never to an
-      # overlap the engine would then execute with bogus parameters.
-      "type" => if(type in @transition_types, do: type, else: "cut"),
-      # Preserved when the console suggested it; nil for a hand-set transition.
-      "reason" => reason
-    }
-
-    decision =
-      if decision["type"] == "cut" do
-        Map.merge(
-          decision,
-          Map.take(attrs, [
-            "vocal_from_track_id",
-            "finish_from_track_id",
-            "repeated_entry_from_track_id"
-          ])
-        )
-      else
-        decision
-      end
-
-    decision = Map.merge(decision, Map.take(attrs, ["trio"]))
-
-    # O override de respiro é DECISÃO (true fixa, false desliga, ausente segue
-    # a cadência posicional), então sobrevive à normalização.
-    case Map.get(attrs, "breather", Map.get(attrs, :breather)) do
-      value when is_boolean(value) -> Map.put(decision, "breather", value)
-      _cadence -> decision
-    end
   end
 
   @doc """
@@ -1935,22 +1876,6 @@ defmodule Beatgrid.Sets do
   @spec next_candidates(RecSet.t(), keyword()) :: [Mixing.suggestion()]
   def next_candidates(%RecSet{} = set, opts \\ []) do
     Mixing.rank(rank_opts(set, opts))
-  end
-
-  @doc """
-  Opening candidates for an empty set: ranked by style + an opening-strength
-  intensity + rating (no previous track, so no harmony/BPM).
-  """
-  @spec suggest_opening(RecSet.t(), keyword()) :: [Mixing.suggestion()]
-  def suggest_opening(%RecSet{} = set, opts \\ []) do
-    set
-    |> rank_opts(opts)
-    |> Keyword.put(:prev, nil)
-    |> Keyword.put(
-      :target_intensity,
-      opts[:target_intensity] || Mixing.target_intensity("abertura")
-    )
-    |> Mixing.rank()
   end
 
   @doc "Extends the set with up to `:count` tracks using the console filters, weights and trio planner."
