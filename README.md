@@ -45,7 +45,11 @@ os arquivos — a música nunca vive neste repositório.
 
 ### Atualizar quando você decidir
 
-Termine o set e aguarde a **Fila de tarefas** esvaziar. Clique em **Beatgrid → Verificar atualizações…**. Confira as versões e escolha **Atualizar agora** ou **Cancelar**. Depois da instalação inicial, abrir o app não consulta o GitHub. Só a confirmação baixa a nova versão e reinicia o servidor. O app guarda uma cópia do banco antes de migrar. Mantenha também um backup das músicas.
+Termine o set e aguarde a **Fila de tarefas** esvaziar. Clique em **Beatgrid → Verificar atualizações…**. Confira as versões e escolha **Atualizar agora** ou **Cancelar**. Depois da instalação inicial, abrir o app não consulta o GitHub. Só a confirmação baixa a nova versão e reinicia o servidor. O app guarda uma cópia do banco antes de migrar. Para se proteger se o disco falhar, guarde a biblioteca inteira em outro disco.
+
+**Cópia antes da festa.** Em **Manutenção → Backup da curadoria**, clique em **Fazer backup agora** e confira se a nova cópia apareceu. O arquivo em `_Backups/DB` guarda os dados da curadoria. As gravações ficam nas pastas de música. Com a fila vazia e o app fechado, copie a pasta inteira da biblioteca para outro disco, incluindo `_Backups`. Preserve os nomes e as subpastas.
+
+**Se perder o disco.** Recupere a pasta completa em um destino vazio. Antes de voltar a importar ou reorganizar, restaure a curadoria correspondente em um banco vazio e confira faixas avulsas, ordem dos sets e marcadores. Peça ajuda se não tiver certeza de qual banco vai receber os dados. O comando de restauração substitui dados.
 
 - **Sem internet** você pode reabrir a instalação existente e tocar arquivos locais. Se o primeiro download falhar, reconecte e use **Tentar abrir novamente**.
 - **Para sair**, escolha **Encerrar Beatgrid**. Fechar o navegador deixa o serviço ligado. Se a aba não abrir, use **Abrir Beatgrid** ou [abra a biblioteca local](http://localhost:4317/).
