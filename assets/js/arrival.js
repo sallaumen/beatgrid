@@ -86,6 +86,10 @@ export default {
       if (this.job) this.tripMessage("Chegou “" + this.el.dataset.title + "”." +
         (this.context().queue && this.el.dataset.wave ? " C toca em seguida." : ""))
     }
+    // The card stays, so C still means the song on it. Say who came and is waiting.
+    const {waiting, title} = this.el.dataset
+    if (waiting && waiting !== this.waiting) this.tripMessage("Chegou “" + waiting + "”. Espera depois de “" + title + "”.")
+    this.waiting = waiting
     if (this.job && this.restoring) {
       const {job, track, done} = this.restoring
       this.restoring = null
@@ -229,7 +233,7 @@ export default {
     this.el.dataset.done = ""
     const panel = byId("arrival-confirmation")
     const text = "É a próxima. Nº " + this.done.position + " da fila."
-    this.tripMessage(text)
+    this.tripMessage("“" + this.el.dataset.title + "”. " + text)
     const phones = action("pfl", "")
     panel.replaceChildren(message(text), action("undo", "Desfazer"), phones)
     const row = byId("dj-queue-track-" + this.done.id)
