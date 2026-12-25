@@ -47,6 +47,9 @@ class Bench(Station):
             self.query(self.database, "UPDATE tracks SET rating = 9")
         if name == "boot" and self.fault == "after_boot":
             self.query(self.database, "UPDATE tracks SET rating = 5")
+        if name == "verify" and self.fault == "no_release":
+            self.server.terminate()
+            self.server.wait(timeout=15)
         if name == "migrate" and self.fault == "late_write":
             self.query(self.database, "UPDATE tracks SET personal_note = 'late edit'")
 
@@ -96,6 +99,7 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(app.snapshot(app.database), self.baseline)
         self.assertEqual(app.query(app.database, "SELECT count(integrity_checked_at) FROM tracks"), "2")
         self.assertTrue((self.root / "deps/phoenix").is_dir())
+        self.assertFalse((self.root / "priv/static/assets").exists())
         app.idle()
 
     def test_a_guards(self):
@@ -115,14 +119,17 @@ class UpdateTest(unittest.TestCase):
         self.check_old(app)
 
     def test_b_rollback(self):
-        for name in PHASES + ["truncated", "lost_mark", "late_write", "after_boot", "rating_only"]:
+        for name in PHASES + ["truncated", "lost_mark", "late_write", "after_boot", "rating_only", "no_release"]:
             with self.subTest(name=name):
                 app = self.instance(name)
                 try:
                     self.assertFalse(app.update())
                 finally:
                     app.stop()
-                phase = {"truncated":"backup", "lost_mark":"boot", "late_write":"migrate", "rating_only":"migrate", "after_boot":"boot"}.get(name, name)
+                phase = {
+                    "truncated": "backup", "lost_mark": "boot", "late_write": "migrate",
+                    "rating_only": "migrate", "after_boot": "boot", "no_release": "verify",
+                }.get(name, name)
                 self.assertEqual(app.events, PHASES[:PHASES.index(phase)+1])
                 if name == "late_write":
                     self.assertEqual(app.query(app.database, "SELECT count(*) FROM tracks WHERE personal_note='late edit'"), "2")
@@ -145,6 +152,9 @@ class UpdateTest(unittest.TestCase):
             self.assertEqual(app.query(app.database, "SELECT count(*) FROM schema_migrations WHERE version>=20261224180000"), "2")
             app.health()
             self.assertTrue(app.archive.is_file())
+            self.assertTrue((app.run_dir / "ready.live").is_file())
+            self.assertIn("20261224180000", app.versions)
+            self.assertIn("20261224220000", app.versions)
             print("HEALTHY 2 tracks, 1 set, 2 markers and original database retained", flush=True)
         finally:
             app.stop()
