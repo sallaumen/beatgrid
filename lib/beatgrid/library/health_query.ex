@@ -11,6 +11,18 @@ defmodule Beatgrid.Library.HealthQuery do
   alias Beatgrid.Organization.MoveSuggestion
   alias Beatgrid.Repo
 
+  @doc "One scalar for the menu. A missing file and corruption are distinct problems."
+  @spec blocked_count() :: non_neg_integer()
+  def blocked_count do
+    from(t in Track,
+      where: t.status == :present,
+      select:
+        filter(count(), t.integrity_status == :missing_file) +
+          filter(count(), t.integrity_status == :corrupt or :corrupt in t.quality_issues)
+    )
+    |> Repo.one()
+  end
+
   @type scope :: :present | [Ecto.UUID.t()]
 
   @doc "The facts `Health` judges, for the present library or for the given ids."

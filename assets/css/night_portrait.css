@@ -116,7 +116,7 @@ kbd{font:500 10px var(--font-mono);color:var(--color-ink-secondary);border:1px s
   cursor: none;
 }
 #night-hall canvas { position: static; width: 100%; height: 100%; }
-#night-portrait #night-hall-top { display: flex; justify-content: space-between; gap: 4vw; padding: 0; color: var(--color-ink-muted); font-size: clamp(1rem, 1.7vw, 3rem); }
+#night-portrait #night-hall-top { display: flex; justify-content: space-between; gap: 4vw; padding: 0; color: var(--color-ink); font-size: clamp(1.5rem, 2.1vw, 4rem); }
 #night-hall-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #night-hall-clock { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 #night-hall-card { align-self: center; min-width: 0; }
@@ -129,7 +129,7 @@ kbd{font:500 10px var(--font-mono);color:var(--color-ink-secondary);border:1px s
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
-#night-hall-artist { margin-top: 1.5vh; color: var(--color-ink-secondary); font-size: clamp(1.5rem, min(3.4vw, 6.5vh), 6rem); line-height: 1.2; }
+#night-hall-artist { margin-top: 1.5vh; overflow-wrap: anywhere; font-size: clamp(1.5rem, min(3.4vw, 6.5vh), 6rem); line-height: 1.2; }
 
 /* Handoffs use the same start time and block order as the portrait. */
 #night-changes {
@@ -179,6 +179,14 @@ kbd{font:500 10px var(--font-mono);color:var(--color-ink-secondary);border:1px s
   #night-changes li button > .mono { grid-row: 1; grid-column: span 2; margin-bottom: .375rem; display: flex; gap: .5rem; }
   #night-changes .turn-track { grid-row: 2 / span 4; }
   #night-changes .quiet, #night-turns { height: 2.75rem; }
+}
+
+
+/* The audience reads across the short edge of a rotated display. */
+@media (orientation: portrait) {
+  #night-portrait #night-hall-top { font-size: clamp(1.25rem, 3.4vw, 4rem); }
+  #night-hall-title { font-size: clamp(2rem, min(12vw, max(6.5vw, 220vw / var(--chars, 12))), 12rem); }
+  #night-hall-artist { font-size: clamp(1.5rem, 4.5vw, 6rem); }
 }
 
 #night-book {

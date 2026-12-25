@@ -912,7 +912,16 @@ defmodule BeatgridWeb.LibraryLive do
 
   defp defect_marked?(track), do: Enum.any?(track.tags || [], &Health.defect_tag?/1)
 
-  defp refresh_counts(socket), do: assign(socket, health_counts: Health.counts())
+  # Only the collection shows the problem filters. Invalidate on edits in
+  # Mixagem so the first switch back still gets fresh totals.
+  defp refresh_counts(%{assigns: %{filter_section: "mix"}} = socket),
+    do: assign(socket, health_counts: nil)
+
+  defp refresh_counts(socket) do
+    # Keep space for the counters in the initial document without diagnosing
+    # the entire catalogue twice before the first key can reach the server.
+    assign(socket, health_counts: if(connected?(socket), do: Health.counts()))
+  end
 
   # Health judges the present library in memory: resolve the filter and the sort
   # once per load and let every paged read of this window reuse them.
@@ -2028,7 +2037,13 @@ defmodule BeatgridWeb.LibraryLive do
         </button>
       </div>
 
-      <div id="library-problems" role="group" aria-label="Pendências" class="lib-filter-row">
+      <div
+        id="library-problems"
+        aria-busy={to_string(@counts == %{})}
+        role="group"
+        aria-label="Pendências"
+        class="lib-filter-row"
+      >
         <span class="lib-filter-name">Pendências</span>
         <div
           :for={
@@ -2056,7 +2071,7 @@ defmodule BeatgridWeb.LibraryLive do
               />
               {health_label(problem)}
             </span>
-            <span class="font-mono tabular-nums text-ink-muted">{Map.get(@counts, problem, 0)}</span>
+            <span class="font-mono tabular-nums text-ink-muted">{Map.get(@counts, problem, "…")}</span>
           </button>
         </div>
       </div>

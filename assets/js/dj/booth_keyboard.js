@@ -13,6 +13,12 @@ export function controlKeepsKey(target, key) {
   return inSheet && (key.length > 1 || key === " ")
 }
 
+export function standbyStatus(deck) {
+  const side = deck.id.toUpperCase()
+  if (deck.el.error) return `Falha no deck ${side}`
+  return deck.ready() ? `${side} pronto · troca manual` : `Carregando ${side}…`
+}
+
 export function mountBoothKeyboard(booth, rehearsal) {
   const doc = rehearsal.ownerDocument
   const surface = rehearsal.closest("#dj-booth")
@@ -28,6 +34,16 @@ export function mountBoothKeyboard(booth, rehearsal) {
     if (controlKeepsKey(t, e.key)) return
     const k = e.key.toLowerCase()
     if (e.repeat && ["t", "x", "a", "e", "s", "r", "p", "u", "g", "n"].includes(k)) return e.preventDefault()
+    if (/^[123]$/.test(k) && !e.shiftKey) {
+      const row = surface.querySelector(`[data-standby="${k}"]:enabled`)
+      if (!row?.getClientRects().length || doc.querySelector("dialog[open]")) return
+      e.preventDefault()
+      if (!e.repeat) {
+        row.click()
+        focusWhenReady(row)
+      }
+      return
+    }
     const throwKind = {e: "eco", s: "salao", r: "radio", p: "plateia", u: "subida", g: "pingpong"}[k]
     if (k === "t") {
       booth.actFire()
@@ -64,6 +80,29 @@ export function mountBoothKeyboard(booth, rehearsal) {
     else t.blur()
   }
   const events = new AbortController()
+  // Keep the second stroke deliberate. Move focus only once the requested
+  // deck is ready, and abandon the handoff on any intervening input.
+  let pending
+  const cancel = () => { pending = null }
+  doc.addEventListener("pointerdown", cancel, {signal: events.signal})
+  doc.addEventListener("keydown", cancel, {signal: events.signal})
+  // Only number shortcuts hand over focus. Holding Enter on a row must
+  // never turn a repeated keydown into a cut.
+  function focusWhenReady(row) {
+    const choice = pending = {until: performance.now() + 3000}
+    const deck = row.getAttribute("phx-value-deck")
+    const id = row.getAttribute("phx-value-track_id")
+    const focus = () => {
+      if (events.signal.aborted || pending !== choice || performance.now() > choice.until) return
+      const cut = surface.querySelector("[data-dj-fire=cut]:enabled")
+      const receiver = booth.engine.decks[deck]
+      if (receiver.trackId === id && receiver.ready() && !receiver.el.error && cut?.getClientRects().length) {
+        cut.focus()
+        cancel()
+      } else doc.defaultView.requestAnimationFrame(focus)
+    }
+    doc.defaultView.requestAnimationFrame(focus)
+  }
   const options = {signal: events.signal}
   doc.defaultView.addEventListener("keydown", keys, options)
   // The keyboard may still be typing a set name after the first native

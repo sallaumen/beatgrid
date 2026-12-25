@@ -860,3 +860,29 @@
 body:has(#dj-booth) #flash-group { top: auto; bottom: 1rem; width: 21.5rem; }
 .booth-offline-note { display: none; }
 body:has(#dj-booth) .booth-offline-note { display: block; }
+
+.dj-standby { width: 100%; min-width: 0; }
+.dj-standby > div { display: flex; justify-content: space-between; gap: .5rem; }
+.dj-standby strong { color: var(--text-secondary); }
+.dj-standby button {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) minmax(0, 36%);
+  align-items: center;
+  gap: .375rem;
+  width: 100%;
+  min-height: 1.75rem;
+  text-align: left;
+  color: var(--text-primary);
+  border-top: 1px solid var(--border-subtle);
+}
+.dj-standby button:hover, .dj-standby button:focus-visible { background: var(--surface-input); }
+.dj-standby kbd { font-family: var(--font-mono); }
+.dj-standby small { text-align: right; font-size: inherit; color: var(--text-secondary); }
+.dj-standby :is(span, small) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dj-standby kbd {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  text-align: center;
+  color: var(--text-primary);
+}
+.dj-standby button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
