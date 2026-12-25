@@ -59,6 +59,7 @@ defmodule BeatgridWeb.LocalImportComponent do
     ~H"""
     <div
       id={@id}
+      phx-hook=".ImportKeys"
       hidden={!@active}
       class={[
         "max-w-[1100px] space-y-4",
@@ -83,6 +84,26 @@ defmodule BeatgridWeb.LocalImportComponent do
         target={@myself}
         show_queue_link={!@active_batch?}
       />
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".ImportKeys">
+        export default {
+          mounted() {
+            this.onKey = event => {
+              if (event.key !== "Enter" || event.isComposing || event.defaultPrevented) return
+              // A held key must not cross from editing to copying or opening the booth.
+              if (event.repeat) {
+                event.preventDefault()
+              } else if (event.target.matches("#import-run input[type=text]")) {
+                event.preventDefault()
+                this.el.querySelector("#import-confirm")?.focus()
+              }
+            }
+            this.el.addEventListener("keydown", this.onKey)
+          },
+          destroyed() {
+            this.el.removeEventListener("keydown", this.onKey)
+          }
+        }
+      </script>
     </div>
     """
   end
@@ -403,6 +424,7 @@ defmodule BeatgridWeb.LocalImportComponent do
             <label for="local-source" class="block text-body font-semibold">Caminho da pasta ou arquivo</label>
             <input
               id="local-source"
+              phx-mounted={@choosing_source? && JS.focus(to: "body:not(:has(:focus)) #local-source")}
               type="text"
               name="source"
               value={@import[:source]}
@@ -562,10 +584,16 @@ defmodule BeatgridWeb.LocalImportComponent do
         class="mt-3 shrink-0 border-y border-white/10 py-3"
       >
         <% [%{ids: [first]}, %{ids: [second]}] = @pair %>
-        <h3 id="local-pair-title" class="booth-context text-body-lg font-semibold">
+        <h3
+          id="local-pair-title"
+          tabindex="-1"
+          aria-describedby="local-pair-order"
+          phx-mounted={JS.focus(to: "body:not(:has(:focus)) #local-pair-title")}
+          class="booth-context text-body-lg font-semibold"
+        >
           Primeira passagem
         </h3>
-        <ol class="my-2 space-y-1">
+        <ol id="local-pair-order" class="my-2 space-y-1">
           <li
             :for={{row, deck} <- Enum.zip(@pair, ~w(A B))}
             class="flex items-baseline gap-2 text-body"
@@ -775,22 +803,35 @@ defmodule BeatgridWeb.LocalImportComponent do
     >
       <h3
         id="import-preview-title"
+        aria-describedby="import-preview-count"
         tabindex="-1"
         phx-mounted={JS.focus()}
         class="booth-context text-[18px] font-semibold"
       >
         Prévia das faixas
       </h3>
-      <p class="mt-1 mb-3 text-body-sm text-ink-muted" role="status">
-        {counted(length(@new_rows), "nova", "novas")}, {counted(@dupes, "duplicada", "duplicadas")}
-      </p>
-
       <form
         id="import-run"
         phx-target={@target}
         phx-submit="run_import"
         class="space-y-1 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
       >
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 desk:shrink-0">
+          <p id="import-preview-count" class="text-body-sm text-ink-secondary" role="status">
+            {counted(length(@new_rows), "nova", "novas")}, {counted(@dupes, "duplicada", "duplicadas")}
+          </p>
+          <button
+            :if={@new_rows != []}
+            id="import-confirm"
+            type="submit"
+            aria-describedby="import-preview-count"
+            class="booth-feedback booth-press rounded-md bg-primary-deep px-4 py-2 text-body-sm font-semibold text-white"
+          >
+            Importar {counted(length(@new_rows), "faixa", "faixas")}{if @soundcharts,
+              do: " + Soundcharts",
+              else: ""}
+          </button>
+        </div>
         <div
           :if={@rows != []}
           class="hidden grid-cols-[1fr_1fr_1.2fr_60px_60px] gap-2 px-2 text-caption font-semibold text-ink-muted lg:grid desk:shrink-0"
@@ -855,13 +896,6 @@ defmodule BeatgridWeb.LocalImportComponent do
           </div>
         </div>
 
-        <div :if={@new_rows != []} class="flex justify-end pt-3 desk:shrink-0">
-          <button class="booth-feedback booth-press rounded-md bg-primary-deep px-4 py-2 text-body-sm font-semibold text-white">
-            Importar {counted(length(@new_rows), "faixa", "faixas")}{if @soundcharts,
-              do: " + Soundcharts",
-              else: ""}
-          </button>
-        </div>
         <p :if={@rows == []} class="pt-3 text-body-sm text-ink-muted">
           Nenhum arquivo de áudio encontrado nesta pasta.
         </p>
