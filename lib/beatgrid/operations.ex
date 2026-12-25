@@ -56,6 +56,26 @@ defmodule Beatgrid.Operations do
   @spec adopted_since?(Operation.t()) :: boolean()
   defdelegate adopted_since?(operation), to: OperationQuery
 
+  @doc "The last adoption, including a failed or superseded one. Never fall back to an older copy."
+  @spec latest_adoption(Ecto.UUID.t()) :: Operation.t() | nil
+  def latest_adoption(track_id) do
+    list_by(track_id: track_id, kind: :adopt, order_by: [desc: :inserted_at, desc: :id], limit: 1)
+    |> List.first()
+  end
+
+  @doc "Retire the return path when restoring an older recording under the track lock."
+  @spec supersede_adoption(Operation.t()) :: :ok | {:error, Ecto.Changeset.t()}
+  def supersede_adoption(%Operation{kind: :gain} = gain) do
+    case latest_adoption(gain.track_id) do
+      %Operation{status: :applied, id: id} = op when id > gain.id ->
+        changes = Operation.changeset(op, %{status: :failed, error: "recording_replaced"})
+        with {:ok, _} <- Repo.update(changes), do: :ok
+
+      _ ->
+        :ok
+    end
+  end
+
   @doc "Latest quarantine moves that still have an applied operation to undo."
   @spec current_quarantines([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => Operation.t()}
   defdelegate current_quarantines(track_ids), to: OperationQuery
@@ -328,7 +348,7 @@ defmodule Beatgrid.Operations do
   defp undo_one(%Operation{kind: :adopt, status: :applied} = op) do
     case Tracks.get(op.track_id) do
       %Track{rel_path: path} = track when path == op.to ->
-        do_undo(op, track, &Beatgrid.Rescue.release_adopted(&1, op.from))
+        do_undo(op, track, &Beatgrid.Rescue.release_adopted(&1, op))
 
       _gone_or_moved ->
         mark_failed(op, :track_changed)

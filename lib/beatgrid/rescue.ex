@@ -434,14 +434,17 @@ defmodule Beatgrid.Rescue do
   @doc "Undoes the track's latest adoption through its recorded operation."
   @spec undo_adoption(Track.t()) :: {:ok, Track.t()} | {:error, :no_adoption | :undo_failed}
   def undo_adoption(%Track{id: id}) do
-    case Operations.latest_applied_by_track([id], :adopt)[id] do
-      nil ->
-        {:error, :no_adoption}
-
-      operation ->
+    case Operations.latest_adoption(id) do
+      %Operation{status: :applied} = operation ->
         if Operations.undo_operation(operation) == :undone,
           do: {:ok, Tracks.get(id)},
           else: {:error, :undo_failed}
+
+      %Operation{status: :failed} ->
+        {:error, :undo_failed}
+
+      _ ->
+        {:error, :no_adoption}
     end
   end
 
@@ -450,12 +453,14 @@ defmodule Beatgrid.Rescue do
   own library or quarantine row if it had one, and the track is a ghost again. Refuses to
   overwrite anything at `dest_rel`.
   """
-  @spec release_adopted(Track.t(), String.t()) :: {:ok, Track.t()} | {:error, term()}
-  def release_adopted(%Track{} = track, dest_rel) do
+  @spec release_adopted(Track.t(), Operation.t()) :: {:ok, Track.t()} | {:error, term()}
+  def release_adopted(%Track{} = track, %Operation{from: dest_rel, id: id}) do
     missing = integrity_attrs({:error, :enoent})
 
     Library.transact_publication(fn ->
       with %Track{status: :present} = current <- Tracks.lock_at_path(track.id, track.rel_path),
+           %Operation{id: ^id, from: ^dest_rel, to: target, status: :applied}
+           when target == current.rel_path <- Operations.latest_adoption(current.id),
            :ok <- quiet_for_swap(),
            :ok <- Transfer.check_parents(track.rel_path),
            :ok <- Transfer.check_parents(dest_rel),
