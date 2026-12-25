@@ -1943,6 +1943,22 @@ for (const [deck, curve] of [["a", "smooth"], ["b", "sharp"]]) {
   })
 }
 
+test("a pad leaves a settled fader alone during pickup despite floating point residue", async t => {
+  const connections = new Map()
+  t.mock.method(AudioNodeStub.prototype, "connect", function(next) { connections.set(this, next) })
+  const {engine} = await scratchBooth(t, "settled-pad")
+  engine.stopAll()
+  engine.loadDeck("a", {id: "settled-pad", src: "recording"})
+  engine.setCrossfader(1)
+  const gains = ["a", "b"].map(id => connections.get(engine.decks[id].gain).gain)
+  gains[0].value = 0
+  gains[1].value = .9999999979388464
+  const targets = gains.map(gain => t.mock.method(gain, "setTargetAtTime"))
+  assert.ok(engine.startAutoScratch("a", "baby").ok)
+  assert.deepEqual(targets.map(g => g.mock.calls[0].arguments[0]), [.5, .5])
+  engine.stopAutoScratch("a")
+})
+
 async function grooveBooth(t) {
   const rig = await scratchBooth(t, "pad-groove")
   const {engine} = rig

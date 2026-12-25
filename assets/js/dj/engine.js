@@ -704,7 +704,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     deck.fx = createOneClickFx(ctx, deck, (name, payload) => emit(name, payload), undefined, transitioning,
       () => programDeck() === deck.id)
   }
-  const xfade = {a: ctx.createGain(), b: ctx.createGain(), pos: 0.5, goal: 0.5, curve: "smooth"}
+  const xfade = {a: ctx.createGain(), b: ctx.createGain(), pos: 0.5, goal: 0.5, rampEnd: 0, curve: "smooth"}
   // The crossfader gain map: smooth equal-power for mixing, sharp cut for
   // scratching (the DJ toggles it). Transitions IGNORE this and always ramp
   // equal-power — a fired blend stays smooth regardless of the toggle.
@@ -1202,6 +1202,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       to._cued = false
       if (roomReading?.choice === choice) roomReading.arrive(change)
       const remaining = Math.max(0, change + fade - ctx.currentTime)
+      xfade.rampEnd = change + fade
       animateXfadePos(sideOf(to.id), Math.max(remaining, .001))
       after(remaining, () => finishOutgoing(from, token))
       // Decoder rate setters and UI callbacks may run synchronously. The CUE,
@@ -1715,7 +1716,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
             to.dropCue = null
             to.followRecording()
           }
-          animateXfadePos(sideOf(to.id), Math.max(.001, landing + tail - ctx.currentTime))
+          xfade.rampEnd = landing + tail
+          animateXfadePos(sideOf(to.id), Math.max(.001, xfade.rampEnd - ctx.currentTime))
         } else {
           if (audio) to.playDecoded(audio, cue)
           setXfadeTo(sideOf(to.id), tail)
@@ -2401,12 +2403,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function setXfadeTo(target, seconds, minimum = 0.05) {
     if (state.faderVersion !== faderVersion) return
     const now = ctx.currentTime
+    xfade.rampEnd = now + Math.max(seconds, minimum)
     for (const side of ["a", "b"]) {
       const node = xfade[side]
       const current = node.gain.value
       node.gain.cancelScheduledValues(now)
       node.gain.setValueAtTime(current, now)
-      node.gain.linearRampToValueAtTime(equalPower(target)[side], now + Math.max(seconds, minimum))
+      node.gain.linearRampToValueAtTime(equalPower(target)[side], xfade.rampEnd)
     }
     animateXfadePos(target, seconds)
   }
@@ -2475,6 +2478,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     faderVersion++
     xfadeGlide++
     cancelAnimationFrame(xfadeAnim)
+    xfade.rampEnd = 0
     xfade.pos = xfade.goal = next
     const g2 = xfadeGains(xfade.pos)
     const saved = passage.current()
@@ -2946,8 +2950,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       for (const side of ["a", "b"]) {
         const gain = xfade[side].gain
         // Cancelling an unfinished landing alone snaps back to its start.
-        if (gain.value === restored[side]) gain.cancelScheduledValues(now)
-        else takeOver(gain, restored[side], RAMP.manualFaderTau)
+        // Only the audio clock can say whether the ramp is still running.
+        if (now < xfade.rampEnd) takeOver(gain, restored[side], RAMP.manualFaderTau)
+        else gain.cancelScheduledValues(now)
         gain.setTargetAtTime(.5, start, .004)
         gain.setTargetAtTime(restored[side], a.nextStroke.end, RAMP.manualFaderTau)
       }
