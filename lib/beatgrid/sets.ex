@@ -23,6 +23,7 @@ defmodule Beatgrid.Sets do
   alias Beatgrid.Sets.{
     AutomaticEnding,
     Breather,
+    Fit,
     M3u,
     PlanConfig,
     Planner,
@@ -1090,6 +1091,12 @@ defmodule Beatgrid.Sets do
           {:ok, pos_integer()} | {:error, Error.t()}
   def move_to_position(%RecSet{id: id}, track_id, position) do
     with :ok <- edit_order(id, track_id, {:position, position}), do: {:ok, position}
+  end
+
+  @doc "A clearly better place in the set for one of its records, or nil. See `Beatgrid.Sets.Fit`."
+  @spec better_place(RecSet.t(), Library.Track.t()) :: Fit.place() | nil
+  def better_place(%RecSet{} = set, track) do
+    set |> entries() |> Enum.map(& &1.track) |> Fit.better_place(track.id, breather_every())
   end
 
   @doc """
