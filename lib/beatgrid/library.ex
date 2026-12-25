@@ -339,9 +339,10 @@ defmodule Beatgrid.Library do
   @doc "Identity of the catalogue file shown in a permanent deletion prompt."
   @spec deletion_version(Track.t()) :: String.t()
   def deletion_version(%Track{} = track) do
+    # Gain publishes a new file before a scan refreshes the indexed hash.
     identity =
       {track.id, track.rel_path, track.content_sha256, track.file_size_bytes, track.status,
-       track.tag_artist, track.tag_title}
+       track.tag_artist, track.tag_title, track.gain_applied_at, track.gain_applied_db}
 
     :sha256
     |> :crypto.hash(:erlang.term_to_binary(identity))

@@ -148,6 +148,20 @@ defmodule Beatgrid.LibraryTest do
 
   describe "hard_delete/1" do
     @tag :tmp_dir
+    test "a gain publication invalidates the prompt even if the indexed hash is unchanged",
+         %{tmp_dir: root} do
+      track = insert(:track, rel_path: "level.mp3", content_sha256: "indexed")
+      path = Path.join(root, track.rel_path)
+      File.write!(path, "adjusted")
+
+      {:ok, _} =
+        Tracks.update(track, %{gain_applied_db: 2.5, gain_applied_at: ~U[2026-12-01 15:00:00Z]})
+
+      assert {:error, :source_changed} = Library.hard_delete(track)
+      assert File.read!(path) == "adjusted"
+    end
+
+    @tag :tmp_dir
     test "a confirmed path cannot delete a different file revision", %{tmp_dir: root} do
       track = insert(:track, rel_path: "take.mp3", content_sha256: "first")
       path = Path.join(root, track.rel_path)
