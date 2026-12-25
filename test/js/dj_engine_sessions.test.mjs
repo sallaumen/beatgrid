@@ -132,7 +132,7 @@ async function night(t, seed) {
         if (engine.decks[other].audible()) engine.playPause(other)
       }
     },
-    pause: () => { const {id} = live(); if (!engine.decks[id].audible()) return; engine.playPause(id); return () => { if (!engine.decks[live().id].audible() && !engine.snapshot().breather) engine.playPause(live().id) } },
+    pause: () => { const {id} = live(); if (!engine.decks[id].audible()) return; engine.playPause(id); return () => { if (!engine.programDeck() && !engine.decks[id].audible() && !engine.snapshot().breather) engine.playPause(id) } }, // they press PLAY where they pressed PAUSE
     unplug: () => { engine.setRoomOutputAvailable(false); return () => engine.setRoomOutputAvailable(true) },
     autoOff: () => { engine.setAuto(false); return () => engine.setAuto(true) },
     eject: () => { engine.eject(idle().id) },
