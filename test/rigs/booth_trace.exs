@@ -380,7 +380,11 @@ defmodule BeatgridWeb.BoothTraceTest do
   defp tidy(pushes) do
     {reserve, rest} = Enum.split_with(pushes, &match?({"dj_reserve", _}, &1))
     if reserve != [], do: Process.put(:reserve, List.last(reserve))
-    rest ++ [Process.get(:reserve)]
+
+    # FindLive receives the same broadcast as the test via a different process.
+    # Compare both streams in order on each step, including duplicate pushes.
+    {guide, booth} = Enum.split_with(rest, &match?({"guide_hide", _}, &1))
+    {booth, guide, Process.get(:reserve)}
   end
 
   defp slim(%{hints: hints} = p), do: %{p | hints: Enum.map(hints, &slim/1)}
