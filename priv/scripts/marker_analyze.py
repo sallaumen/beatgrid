@@ -33,6 +33,7 @@ from musical_opening import recorded_opening
 from musical_ending import recorded_mix_out
 
 SR = 11025            # mono analysis rate — plenty for energy/beat/structure
+RMS_WINDOW = 2048
 HOP = 512             # RMS/feature hop
 PHRASE_BEATS = 16     # compare multi-bar passages on the estimated beat grid
 SOUND_DB = -50.0      # "there is music here" bound, dBFS-ish on mono RMS
@@ -64,12 +65,25 @@ def beat_grid(y):
     return round(float(tempo), 2) or None, times, frames
 
 
-def snap_ms(ms, beat_times):
-    """Snap within one RMS window, never past a pickup into a later section."""
-    if ms is None or beat_times.size == 0:
-        return ms
-    nearest = int(round(beat_times[np.argmin(np.abs(beat_times - ms / 1000.0))] * 1000))
-    return nearest if abs(nearest - ms) <= 150 else ms
+def intro_cue(y, beat_times):
+    """Find the sustained opening first, then resolve its attack at 10 ms."""
+    first, _ = sound_bounds(*rms_envelope(y))
+    if first is None:
+        return None
+
+    # RMS windows are centered. Their first crossing can precede the
+    # actual sound by half a window. Avoid snapping through a short pickup.
+    center = round(first * SR / 1000)
+    step = round(.01 * SR)
+    for start in range(max(0, center - RMS_WINDOW // 2), min(len(y), center + RMS_WINDOW // 2), step):
+        if np.mean(y[start:start + step] ** 2) > 10 ** (SOUND_DB / 10):
+            first = round(start * 1000 / SR)
+            break
+
+    if not beat_times.size:
+        return first
+    nearest = round(float(beat_times[np.argmin(np.abs(beat_times - first / 1000))]) * 1000)
+    return nearest if -150 <= nearest - first <= 20 else first
 
 
 def first_sustained(mask, hold):
@@ -82,7 +96,7 @@ def first_sustained(mask, hold):
 
 
 def rms_envelope(y):
-    rms = librosa.feature.rms(y=y, hop_length=HOP)[0]
+    rms = librosa.feature.rms(y=y, frame_length=RMS_WINDOW, hop_length=HOP)[0]
     times = librosa.frames_to_time(np.arange(rms.size), sr=SR, hop_length=HOP)
     return rms, times
 
@@ -196,9 +210,7 @@ def main():
     bpm, beat_times, beat_frames = beat_grid(y)
     progress("beats", 1, 1)
 
-    rms, times = rms_envelope(y)
-    first_sound, _last_sound = sound_bounds(rms, times)
-    intro_ms = snap_ms(first_sound, beat_times)
+    intro_ms = intro_cue(y, beat_times)
 
     features = beat_features(y, beat_frames)
     beats_ms = [round(float(t) * 1000) for t in beat_times]
