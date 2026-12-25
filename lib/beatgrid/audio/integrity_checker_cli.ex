@@ -46,15 +46,19 @@ defmodule Beatgrid.Audio.IntegrityCheckerCli do
     decoded = decoded_us(output)
     errors = errors(output)
 
-    # Guessed from the bitrate, the length of a VBR file can be off by minutes: it
-    # counts only when the decoder complained too.
-    if declared - decoded > @missing_us and
-         (errors != "" or not String.contains?(output, "Estimating duration")) do
+    if declared - decoded > @missing_us and (errors != "" or length_of_the_song?(output)) do
       heard = "Só #{clock(decoded)} de #{clock(declared)} tocam."
       {:error, {:corrupt, String.slice(String.trim("#{heard}\n#{errors}"), 0, 200)}}
     else
       :ok
     end
+  end
+
+  # Guessed from the bitrate, the length of a VBR file can be off by minutes, and the
+  # picture of a clip can outlast its song. Those count only with a decoder error.
+  defp length_of_the_song?(output) do
+    not String.contains?(output, "Estimating duration") and
+      not Regex.match?(~r/Stream #0.*: Video: (?!.*\(attached pic\))/, output)
   end
 
   # 0 when the container declares nothing, which leaves nothing to compare.

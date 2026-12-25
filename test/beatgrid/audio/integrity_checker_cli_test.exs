@@ -69,6 +69,14 @@ defmodule Beatgrid.Audio.IntegrityCheckerCliTest do
     assert :ok = decoded(ctx, 199.97, "[mp3float @ 0x1] [error] Header missing")
   end
 
+  test "the picture of a clip may outlast its song, a cover may not hide a cut", ctx do
+    video = "[info]   Stream #0:1(und): Video: h264 (High), yuv420p, 640x360, 24 fps"
+    cover = "[info]   Stream #0:1: Video: png, rgb24(pc), 64x64, 25 fps (attached pic)"
+
+    assert :ok = decoded(ctx, 180, video)
+    assert {:error, {:corrupt, _}} = decoded(ctx, 180, cover)
+  end
+
   test "a length ffmpeg only estimated condemns nothing by itself", ctx do
     guess = "[in#0/mp3 @ 0x1] [warning] Estimating duration from bitrate, this may be inaccurate"
     assert :ok = decoded(ctx, 140, guess)
