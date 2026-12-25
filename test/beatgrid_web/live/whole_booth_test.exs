@@ -90,7 +90,7 @@ defmodule BeatgridWeb.WholeBoothTest do
     assert assigns(retried).playing?
   end
 
-  test "a record that fails over one hidden by the fader is replaced at once", %{conn: conn} do
+  test "a record that fails over one hidden by the fader leaves no silence", %{conn: conn} do
     :rand.seed(:exsss, {1, 0, 0})
     on_exit(&Playback.deactivate_quiet_mode/0)
 

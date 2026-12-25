@@ -709,6 +709,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // scratching (the DJ toggles it). Transitions IGNORE this and always ramp
   // equal-power — a fired blend stays smooth regardless of the toggle.
   const xfadeGains = (pos) => (xfade.curve === "sharp" ? cutCurve(pos) : equalPower(pos))
+  const shut = deck => xfadeGains(returnPosition())[deck.id] < 0.1
+  // The DJ took it out with its own level. The fader cannot bring it back.
+  const muted = deck => deck.controls.level < 0.1
 
   // Audio owns the destination. A gesture sets both fields immediately, while
   // a scheduled landing can be several frames ahead of the display. Every
@@ -1311,7 +1314,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     deck.playRefused = () => {
       deck.pause()
       const other = decks[otherId(deck.id)]
-      if (state.activeDeck === deck.id && other.audible() && !other.cueState) startOnFloor(other)
+      if (state.activeDeck === deck.id && other.audible() && !other.cueState) {
+        // In an overlap the fade that got here still means to stop the other record.
+        const fading = ownsOutgoing(other, state.transitionToken) && !state.rescue.done
+        if (!fading || !undoTransition(state.faderVersion !== faderVersion && !shut(other)).ok) startOnFloor(other)
+      }
       emit("playRefused", {deck: deck.id})
       deck.recordStopped()
     }
@@ -1366,28 +1373,35 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           return
         } catch { /* the device refused the voice: this is a real failure */ }
       }
+      // A landed receiver failed during the overlap. Revoke the old fade and
+      // release before reporting the rewind: the callback can reload this deck.
+      const outgoing = decks[otherId(deck.id)]
+      if (roomAvailable && state.activeDeck === deck.id && (deck.wantsPlayback || deckHeld(deck.id)) && !deck.playPending &&
+          !state.cancelEntry && !state.breatherGap && !deckHeld(outgoing.id) &&
+          ownsOutgoing(outgoing, state.transitionToken) && !state.rescue.done && outgoing.audible() && !muted(outgoing)) {
+        passage.fail()
+        // The hand's fader stays only where the record coming back can be heard.
+        undoTransition(state.faderVersion !== faderVersion && !shut(outgoing), deck.trackId)
+        return
+      }
       // Capture transport intent before pause() clears it. A media failure on
       // a manually paused source must not command playback of the other deck.
-      const trackId = deck.trackId, opening = deck.playPending || deck.startingPlatter === deck.playToken
+      const trackId = deck.trackId
       state.cancelEntry?.()
       passage.fail()
+      // A manual PLAY claimed the floor before the first frame. Return it before deckError can
+      // make the server load a replacement over the record that is still playing.
       const other = decks[otherId(deck.id)]
-      if (state.activeDeck === deck.id && other.audible() && !other.cueState) {
-        if (opening) {
-          // A manual PLAY claimed the floor before the first frame. Return it before deckError can
-          // make the server load a replacement over the record that is still playing.
-          startOnFloor(other)
-        } else if (deck.wantsPlayback && roomAvailable && !state.breatherGap && !deckHeld(deck.id) && !deckHeld(other.id)) {
-          if (comesBack(other)) {
-            // Revoke the old fade and release before reporting the rewind: the callback can reload this deck.
-            restoreOutgoing(other, deck, handFader() ? returnPosition() : sideOf(other.id), false, {failedLanding: true})
-            emit("transitionCancelled", {trackId: other.trackId, deck: other.id, failedTrackId: trackId})
-            return
-          }
-          other.pause()
-        }
+      const opening = deck.playPending || deck.startingPlatter === deck.playToken
+      // In a hand mix the old record may still run behind the fader. It is what the room has left,
+      // and a replacement cannot load over it.
+      const behind = roomAvailable && deck.wantsPlayback && shut(other) && !muted(other)
+      if ((opening || behind) && state.activeDeck === deck.id && other.audible() && !other.cueState) {
+        startOnFloor(other)
+        if (!opening) setCrossfader(sideOf(other.id))
       }
       const wasPlaying = state.activeDeck === deck.id && Boolean(deck.wantsPlayback || sessionDeck() === deck.id)
+      if (wasPlaying && muted(other)) giveUpDeck(other)
       deck.pause()
       emit("deckError", {deck: deck.id, trackId, wasPlaying})
     }
@@ -1401,15 +1415,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     else if (state.waitingForNext) handleEnded(decks[state.activeDeck])
   }
 
-  // The fader moved since the last transition took it, or none ever did.
-  const handFader = () => state.faderVersion !== faderVersion
-
-  // The record on air is gone and `deck` still runs. It takes the floor back if a passage was
-  // still taking it out, or if the DJ left it in the mix. Running behind a closed fader or level
-  // it gives up its deck: the next record needs it, and the room barely hears this one (-12 dB).
-  function comesBack(deck) {
-    return (ownsOutgoing(deck, state.transitionToken) && !state.rescue.done && !handFader()) ||
-      deck.controls.level * xfadeGains(returnPosition())[deck.id] > 0.25
+  // A record left running where nobody hears it holds the deck the next one needs.
+  function giveUpDeck(deck) {
+    if (deck.audible() && !deckHeld(deck.id)) deck.pause()
   }
 
   // Nothing follows the record. It gives up the floor: Auto or a loop turned on in the silence
@@ -1441,10 +1449,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     const hint = state.hint
     const other = decks[otherId(deck.id)]
-    // Not the one a passage out of this record is bringing in: its fader is still opening.
-    if (state.autoOn && other.audible() && !deckHeld(other.id) && !ownsOutgoing(deck, state.transitionToken) && !comesBack(other)) {
-      other.pause()
-    }
+    // The song is over, so Auto goes on to the next one and not back to a hidden one. A passage may
+    // still be taking the other record out, or bringing it in: that one keeps its deck.
+    const passing = ownsOutgoing(deck, state.transitionToken) || (ownsOutgoing(other, state.transitionToken) && !state.rescue.done)
+    if (state.autoOn && !passing && (shut(other) || muted(other))) giveUpDeck(other)
     if (state.autoOn && hint) {
       const breather = hint.transition?.breather
       const naturalGap = hint.transition?.finish_at_end && hint.transition.ending_gap_ms > 0
@@ -1463,7 +1471,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // The record that was coming in ran out first: the one going out keeps the floor,
       // so its scheduled fade and pause must not run.
       if (ownsOutgoing(other, state.transitionToken) && !state.rescue.done) {
-        restoreOutgoing(other, deck, handFader() ? returnPosition() : sideOf(other.id), false)
+        const keepFader = state.faderVersion !== faderVersion
+        restoreOutgoing(other, deck, keepFader ? returnPosition() : sideOf(other.id), false)
       }
       takeFloor(other.id)
       emit("deckStarted", {deck: other.id, trackId: other.trackId})
@@ -3212,14 +3221,17 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     return undoTransition(keepFader)
   }
 
-  function undoTransition(keepFader) {
+  function undoTransition(keepFader, failedTrackId) {
     const rescue = state.rescue
     if (!rescue) return {ok: false, reason: "nothing"}
     const rescued = decks[rescue.deck]
     const dropped = decks[otherId(rescue.deck)]
     if (!rescued.trackId || rescued.loadToken !== rescue.load) return {ok: false, reason: "nothing"}
-    restoreOutgoing(rescued, dropped, keepFader ? returnPosition() : sideOf(rescued.id), false)
-    emit("transitionCancelled", {trackId: rescued.trackId, deck: rescued.id})
+    restoreOutgoing(rescued, dropped, keepFader ? returnPosition() : sideOf(rescued.id), false,
+      {failedLanding: Boolean(failedTrackId)})
+    const event = {trackId: rescued.trackId, deck: rescued.id}
+    if (failedTrackId) event.failedTrackId = failedTrackId
+    emit("transitionCancelled", event)
     return {ok: true}
   }
 

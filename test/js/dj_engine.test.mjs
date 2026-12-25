@@ -6045,6 +6045,7 @@ test("the deck reports a real failure if it loses the recording as well as the m
   const track = "both-paths-failed", errors = []
   const {engine, b} = await scratchBooth(t, track, 2, {deckError: e => errors.push(e)})
   engine.loadDeck("b", {id: track, src: track}, {autoplay: true})
+  engine.decks.a.pause() // nothing else is left to give the room back to
   const deck = engine.decks.b
   deck.playDecoded(getDeckAudio(track), 1)
   b.error = {code: 3}

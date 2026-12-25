@@ -597,17 +597,16 @@ for (const ready of [false, true]) {
   })
 }
 
-test("a record that started over another and failed gives the floor back and names itself", async t => {
-  const said = [], hear = e => said.push(e)
-  const {engine, b, run} = await onAir(t, 9, {deckError: hear, transitionCancelled: hear})
+test("a record that started before its file failed still reports a failure on air", async t => {
+  const errors = []
+  const {engine, b, run} = await onAir(t, 9, {deckError: error => errors.push(error)})
   engine.playPause("b")
   await Promise.resolve()
   run(200)
   assert.ok(b.currentTime > 0)
   b.error = {code: 3}
   b.dispatchEvent(new Event("error"))
-  assert.deepEqual(said, [{trackId: "one", deck: "a", failedTrackId: "two"}])
-  assert.equal(engine.programDeck(), "a")
+  assert.deepEqual(errors, [{trackId: "two", deck: "b", wasPlaying: true}])
 })
 
 for (const sounding of [false, true]) {
@@ -698,66 +697,53 @@ test("a second deck denied PLAY leaves the sounding record in charge", async t =
   assert.deepEqual(events, ["one", "two", "one"])
 })
 
-// The DJ brings the next record in by hand and leaves the first one running behind a closed
-// fader. When the one on air is gone, nothing may wait for a record nobody hears.
-async function leftRunning(t, fader, callbacks) {
+// The DJ brings the next record in by hand and leaves the first one running, closed by the
+// crossfader or by its own level. Nothing may wait for a record nobody hears.
+async function leftRunning(t, close, callbacks) {
   const rig = await onAir(t, 9, callbacks), {engine, run} = rig
   engine.playPause("b")
   await Promise.resolve()
-  engine.setCrossfader(fader)
+  engine.setCrossfader(.5)
+  close(engine)
   run(500)
   assert.equal(engine.snapshot().activeDeck, "b")
   assert.ok(engine.decks.a.audible(), "the first record still runs")
   return rig
 }
+const CLOSED = {fader: engine => engine.setCrossfader(1), level: engine => engine.setDeckLevel("a", 0)}
 
-const fails = el => { el.error = {code: 3}; el.dispatchEvent(new Event("error")); el.error = null }
-
-test("the record on air fails over one the fader hides: its deck takes the replacement at once", async t => {
+test("the record on air fails over one closed by its level: the replacement starts at once", async t => {
   const errors = []
-  const {engine, b, track} = await leftRunning(t, 1, {deckError: e => errors.push(e)})
-  fails(b)
+  const {engine, b, track} = await leftRunning(t, CLOSED.level, {deckError: e => errors.push(e)})
+  b.error = {code: 3}
+  b.dispatchEvent(new Event("error"))
   assert.deepEqual(errors, [{deck: "b", trackId: "two", wasPlaying: true}])
-  assert.ok(engine.loadDeck("a", track("three"), {autoplay: true}), "the replacement starts now")
-  assert.equal(engine.snapshot().xfadePos, 0)
+  assert.ok(engine.loadDeck("a", track("three"), {autoplay: true}))
 })
 
-test("the record on air fails over one the room still hears: that one has the floor", async t => {
-  const said = []
-  const {engine, b, run} = await leftRunning(t, .5, {transitionCancelled: e => said.push(e), deckError: e => said.push(e)})
-  fails(b)
-  assert.deepEqual(said, [{deck: "a", trackId: "one", failedTrackId: "two"}])
-  run(500)
-  assert.equal(engine.programDeck(), "a")
-  assert.equal(engine.snapshot().activeDeck, "a")
-  assert.equal(engine.snapshot().xfadePos, .5, "the DJ's hand stays")
-})
+for (const [by, close] of Object.entries(CLOSED)) {
+  test(`the record on air ends over one closed by its ${by}: Auto asks for the next record`, async t => {
+    const said = [], hear = e => said.push(e)
+    const {engine, b, track} = await leftRunning(t, close, {trackEnded: hear, deckStarted: hear})
+    engine.setAuto(true)
+    said.length = 0
+    Object.assign(b, {ended: true, paused: true, currentTime: b.duration})
+    b.dispatchEvent(new Event("ended"))
+    assert.deepEqual(said, [{trackId: "two"}])
+    assert.ok(engine.loadDeck("a", track("three"), {autoplay: true}), "the next record starts now")
+  })
+}
 
-test("a hand that closed the outgoing record during a blend does not hold its replacement back", async t => {
-  const {engine, b, run, track} = await onAir(t)
-  engine.setTransitionLength(12)
-  assert.ok(engine.fireManual("crossfade").ok)
-  await Promise.resolve()
-  run(2000)
-  engine.setCrossfader(1)
-  run(200)
-  fails(b)
-  assert.ok(engine.programDeck() || engine.loadDeck("a", track("three"), {autoplay: true}), "something plays now")
-})
-
-test("the record on air ends over one the fader hides: Auto asks for the next record", async t => {
-  const said = [], hear = e => said.push(e)
-  const {engine, b, track} = await leftRunning(t, 1, {trackEnded: hear, deckStarted: hear})
+test("the record on air ends over one still in the mix: that one has the floor", async t => {
+  const {engine, b} = await leftRunning(t, () => {})
   engine.setAuto(true)
-  said.length = 0
   Object.assign(b, {ended: true, paused: true, currentTime: b.duration})
   b.dispatchEvent(new Event("ended"))
-  assert.deepEqual(said, [{trackId: "two"}])
-  assert.ok(engine.loadDeck("a", track("three"), {autoplay: true}), "the next record starts now")
+  assert.equal(engine.programDeck(), "a")
 })
 
 test("with Auto off the record left running behind the fader keeps its deck", async t => {
-  const {engine, b} = await leftRunning(t, 1)
+  const {engine, b} = await leftRunning(t, CLOSED.fader)
   engine.setAuto(false)
   Object.assign(b, {ended: true, paused: true, currentTime: b.duration})
   b.dispatchEvent(new Event("ended"))
