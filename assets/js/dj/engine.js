@@ -851,6 +851,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   const state = {
     activeDeck: null, // "a" | "b" | null — who owns the set boundary
     hint: null, // {deck, track, transition} armed on the idle deck
+    hintWaiting: null, // the one that asked for that deck while it was busy
     transitionToken: 0,
     firedForTrack: null, // dedupes transition vs ended for one boundary
     rescue: null, // outgoing load that can still be brought back
@@ -1282,6 +1283,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     state.firedForTrack = null
   }
 
+  // The record on air is gone before its time, and this one still runs.
+  function returnFloor(deck) {
+    startOnFloor(deck)
+    if (shut(deck)) setCrossfader(sideOf(deck.id))
+  }
+
   function startOnFloor(deck) {
     takeFloor(deck.id)
     if (state.hint?.deck === deck.id) state.hint = null
@@ -1317,7 +1324,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (state.activeDeck === deck.id && other.audible() && !other.cueState) {
         // In an overlap the fade that got here still means to stop the other record.
         const fading = ownsOutgoing(other, state.transitionToken) && !state.rescue.done
-        if (!fading || !undoTransition(state.faderVersion !== faderVersion && !shut(other)).ok) startOnFloor(other)
+        if (!fading || !undoTransition(state.faderVersion !== faderVersion && !shut(other)).ok) returnFloor(other)
       }
       emit("playRefused", {deck: deck.id})
       deck.recordStopped()
@@ -1395,11 +1402,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const opening = deck.playPending || deck.startingPlatter === deck.playToken
       // In a hand mix the old record may still run behind the fader. It is what the room has left,
       // and a replacement cannot load over it.
-      const behind = roomAvailable && deck.wantsPlayback && shut(other) && !muted(other)
-      if ((opening || behind) && state.activeDeck === deck.id && other.audible() && !other.cueState) {
-        startOnFloor(other)
-        if (!opening) setCrossfader(sideOf(other.id))
-      }
+      const behind = roomAvailable && (deck.wantsPlayback || deckHeld(deck.id)) && shut(other) && !muted(other)
+      if ((opening || behind) && state.activeDeck === deck.id && other.audible() && !other.cueState) returnFloor(other)
       const wasPlaying = state.activeDeck === deck.id && Boolean(deck.wantsPlayback || sessionDeck() === deck.id)
       if (wasPlaying && muted(other)) giveUpDeck(other)
       deck.pause()
@@ -1416,8 +1420,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
 
   // A record left running where nobody hears it holds the deck the next one needs.
+  // Only when that one is waiting: with nothing to follow, the DJ may still open the fader to it.
   function giveUpDeck(deck) {
-    if (deck.audible() && !deckHeld(deck.id)) deck.pause()
+    const {trackId} = decks[otherId(deck.id)]
+    if (state.hintWaiting?.source_track_id !== trackId || !deck.audible() || deckHeld(deck.id)) return false
+    deck.pause()
+    return true
   }
 
   // Nothing follows the record. It gives up the floor: Auto or a loop turned on in the silence
@@ -1449,10 +1457,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     const hint = state.hint
     const other = decks[otherId(deck.id)]
-    // The song is over, so Auto goes on to the next one and not back to a hidden one. A passage may
-    // still be taking the other record out, or bringing it in: that one keeps its deck.
-    const passing = ownsOutgoing(deck, state.transitionToken) || (ownsOutgoing(other, state.transitionToken) && !state.rescue.done)
-    if (state.autoOn && !passing && (shut(other) || muted(other))) giveUpDeck(other)
+    // The song is over: Auto goes on to the next one, not back to one nobody hears. One that a
+    // passage was still taking out does come back.
+    const leaving = ownsOutgoing(other, state.transitionToken) && !state.rescue.done
+    if (state.autoOn && (muted(other) || (shut(other) && !leaving)) && giveUpDeck(other)) {
+      state.waitingForNext = true // its deck is asked for again as soon as it is free
+      return
+    }
     if (state.autoOn && hint) {
       const breather = hint.transition?.breather
       const naturalGap = hint.transition?.finish_at_end && hint.transition.ending_gap_ms > 0
@@ -1470,8 +1481,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     } else if ((other.audible() || platterWillResume(other)) && !other.cueState) {
       // The record that was coming in ran out first: the one going out keeps the floor,
       // so its scheduled fade and pause must not run.
-      if (ownsOutgoing(other, state.transitionToken) && !state.rescue.done) {
-        const keepFader = state.faderVersion !== faderVersion
+      if (leaving) {
+        const keepFader = state.faderVersion !== faderVersion && !shut(other)
         restoreOutgoing(other, deck, keepFader ? returnPosition() : sideOf(other.id), false)
       }
       takeFloor(other.id)
@@ -3390,7 +3401,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // paused, not audible); loading over it aborted the deferred drop and
       // the incoming deck never started. Dead air, stuck crossfader, frozen
       // scratch visuals. The hint parks as pending and re-arms after the drop.
-      if (deckBusy(idle)) return false
+      state.hintWaiting = deckBusy(idle) ? hint : null
+      if (state.hintWaiting) return false
       const atMs = hintPosition(hint)
       const cueMs = hint.transition?.to_ms ?? transportCue(hint.track)
       // WebKit can leave a paused decoded platter's backup at HAVE_CURRENT_DATA.
@@ -3410,7 +3422,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     },
 
     clearHint() {
-      state.hint = null
+      state.hint = state.hintWaiting = null
       if (state.cancelEntry && !state.breatherGap) {
         const from = decks[state.activeDeck]
         state.cancelEntry()
