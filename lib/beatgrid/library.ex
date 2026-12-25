@@ -7,8 +7,10 @@ defmodule Beatgrid.Library do
   primitives (relocate, quarantine) that back the organization workflow.
   """
   alias Beatgrid.{BoothQueue, Gold, Operations, Repo, Tagging}
+  alias Beatgrid.Imports.PlaylistMatches
 
   alias Beatgrid.Library.{
+    FileCopy,
     FileInfo,
     Filename,
     GenreFolders,
@@ -61,7 +63,8 @@ defmodule Beatgrid.Library do
   @doc """
   Commits a reviewed import: for each `{source_path, overrides}` item, copies the
   file into `_Inbox` (skipping content-hash duplicates) and creates a track with
-  the reviewed artist/title overlaid onto the file's own tags. Broadcasts
+  the reviewed artist/title overlaid onto the file's own tags. The original of a
+  song whose file is gone or broken goes back to that song instead. Broadcasts
   `{:import_progress, …}` per item so the LiveView shows live progress.
 
   `items` is a list of string-keyed maps (Oban-arg shaped):
@@ -110,7 +113,7 @@ defmodule Beatgrid.Library do
       try do
         # Probe and hash exactly the bytes we will publish, even if the source
         # changes during the copy. The original name supplies its extension.
-        with :ok <- File.cp(src, stage) do
+        with :ok <- FileCopy.copy(src, stage) do
           info = FileInfo.read(stage, filename: Path.basename(src))
           commit_copy(stage, info, item)
         end
@@ -128,14 +131,41 @@ defmodule Beatgrid.Library do
       cond do
         is_nil(info.content_sha256) -> {:error, :unreadable}
         item["sha256"] && item["sha256"] != info.content_sha256 -> {:error, :source_changed}
-        Tracks.present_hash?(info.content_sha256) -> {:ok, :skipped}
-        true -> publish_copy(stage, info, item)
+        true -> place_copy(stage, info, item)
       end
     end)
   end
 
+  defp place_copy(stage, info, item) do
+    songs = Tracks.present_by_hash(info.content_sha256)
+
+    cond do
+      songs == [] -> publish_copy(stage, info, item)
+      Enum.any?(songs, &holds?(&1, info.content_sha256)) -> {:ok, :skipped}
+      shared_file?(hd(songs)) -> {:error, :shared_file}
+      true -> bring_back(hd(songs), stage, info)
+    end
+  end
+
+  # A broken file that is these very bytes gains nothing from another copy of them.
+  defp holds?(song, sha),
+    do: PlaylistMatches.audio_present?(song) or FileInfo.sha256(abs_path(song.rel_path)) == sha
+
+  # Same recording, so names, marks and tempo stay. The volume and the verdict were the lost file's.
+  defp bring_back(song, stage, info) do
+    facts = %{file_size_bytes: info.file_size_bytes, last_scanned_at: DateTime.utc_now(:second)}
+
+    with {:ok, track} <- Tracks.update(song, Map.merge(Track.unmeasured(), facts)),
+         :ok <- Preparation.start(track),
+         :ok <- File.mkdir_p(Path.dirname(abs_path(track.rel_path))),
+         :ok <- replace_file(stage, track.rel_path) do
+      {:ok, :imported}
+    end
+  end
+
   defp publish_copy(stage, info, item) do
-    dest_rel = ensure_unique(Path.join("_Inbox", truthful_filename(info)), info.content_sha256)
+    dest_rel =
+      ensure_unique(Path.join("_Inbox", truthful_filename(info)), nil, info.content_sha256)
 
     attrs =
       info
@@ -183,7 +213,7 @@ defmodule Beatgrid.Library do
   Returns one row per candidate audio file with the proposed `artist`/`title`
   (heuristic from tags or the filename, optionally refined by the AI when
   `opts[:ai]` — the default), plus `duplicate: true` for files whose content
-  hash already exists in the library. The user reviews/edits these before the
+  hash already plays in the library. The user reviews/edits these before the
   real, copying import runs (`import_files/3`).
 
   Writes nothing — no `File.cp`/`File.write`, no `Repo`/`Tracks` mutation.
@@ -202,24 +232,25 @@ defmodule Beatgrid.Library do
   # Build a preview row per file (read-only), then optionally refine the
   # artist-less ones with one batched AI call (mirrors YouTube.refine_titles).
   # Finally flag fuzzy near-dups (same artist+title as a present track) — computed
-  # after refinement so AI-filled names count too, and distinct from `duplicate`
-  # (the exact content-hash match).
+  # after refinement so AI-filled names count too, and distinct from an exact
+  # content-hash match, which is either a `duplicate` or a song getting its file back.
   defp build_rows(paths, opts) do
-    seen = library_hashes()
+    songs = songs_by_hash()
     present_sigs = Tracks.present_signatures()
 
     paths
-    |> Enum.map(&base_row(&1, seen))
+    |> Enum.map(&base_row(&1, songs))
     |> refine_rows(Keyword.get(opts, :ai, true))
-    |> Enum.map(&flag_near_dup(&1, present_sigs))
+    |> Enum.map(&flag_near_dup(&1, present_sigs, songs))
   end
 
-  defp flag_near_dup(row, present_sigs) do
+  defp flag_near_dup(row, present_sigs, songs) do
     sig = Tracks.signature(Normalize.normalize(row.artist), Normalize.normalize(row.title))
-    Map.put(row, :near_dup, not is_nil(sig) and sig in present_sigs and not row.duplicate)
+    near? = not is_nil(sig) and sig in present_sigs and not is_map_key(songs, row.sha256)
+    Map.put(row, :near_dup, near?)
   end
 
-  defp base_row(path, seen) do
+  defp base_row(path, songs) do
     info = FileInfo.read(path)
     sha = info[:content_sha256]
     %{artist: artist, title: title} = proposed_names(info)
@@ -232,7 +263,7 @@ defmodule Beatgrid.Library do
       duration_ms: info[:duration_ms],
       format: info[:format],
       sha256: sha,
-      duplicate: is_binary(sha) and MapSet.member?(seen, sha)
+      duplicate: songs |> Map.get(sha, []) |> Enum.any?(&holds?(&1, sha))
     }
   end
 
@@ -307,7 +338,8 @@ defmodule Beatgrid.Library do
 
   @doc """
   Deletes the confirmed track and its file. A missing file still allows removal
-  of the catalogue entry. Returns an error when the supplied track path is stale.
+  of the catalogue entry, and a file that another entry also names stays with that
+  entry. Returns an error when the supplied track path is stale.
   """
   @spec hard_delete(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def hard_delete(%Track{} = track) do
@@ -317,15 +349,13 @@ defmodule Beatgrid.Library do
   defp delete_locked(track) do
     with {:ok, current} <- lock_source(track),
          {:ok, deleted} <- Tracks.delete(current),
-         :ok <- remove_if_present(abs_path(current.rel_path)),
+         :ok <- remove_file(current),
          do: {:ok, deleted}
   end
 
-  defp remove_if_present(path) do
-    case File.rm(path) do
-      {:error, :enoent} -> :ok
-      result -> result
-    end
+  defp remove_file(track) do
+    result = if shared_file?(track), do: :ok, else: File.rm(abs_path(track.rel_path))
+    if result == {:error, :enoent}, do: :ok, else: result
   end
 
   @doc """
@@ -445,6 +475,17 @@ defmodule Beatgrid.Library do
   end
 
   @doc """
+  Sends a track back to the folder of `from_rel`, the path a move took it from, under
+  the name it has now. Only a number the move added on a collision goes away again.
+  """
+  @spec return_to_folder(Track.t(), String.t()) :: {:ok, Track.t()} | {:error, term()}
+  def return_to_folder(track, from_rel) do
+    old = Path.basename(from_rel)
+    name = if Filename.same_name?(track.filename, old), do: old, else: track.filename
+    relocate(track, replace_filename(from_rel, name), genre_folder_for_rel(from_rel))
+  end
+
+  @doc """
   Renames a track's file in place (same directory) to `new_filename`, updating
   the row's `filename` and `rel_path`. Never overwrites — a colliding name gets
   a unique " (N)" suffix. `new_filename` must be a bare filename: any path
@@ -469,6 +510,30 @@ defmodule Beatgrid.Library do
            do: move_to_path(current, rel, %{})
     end)
   end
+
+  @doc """
+  What a proposal's card tells the DJ after a rename or move that can still work once
+  something changes, or nil when trying again cannot help.
+  """
+  @spec retry_hint(term()) :: String.t() | nil
+  def retry_hint({:error, %Beatgrid.Error{code: :filename_too_long}}),
+    do: "O nome não cabe nesta pasta. Edite a sugestão com um nome mais curto."
+
+  def retry_hint({:error, :invalid_filename}),
+    do: "O nome do arquivo não pode ter barra. Edite a sugestão."
+
+  def retry_hint({:error, :source_missing}),
+    do: "O arquivo não está na pasta onde deveria. Confira em Resgate e aplique de novo."
+
+  def retry_hint({:error, :quarantined}),
+    do: "A faixa está na quarentena. Restaure em Resgate e aplique de novo."
+
+  def retry_hint({:error, reason}) when is_atom(reason) do
+    if :file.format_error(reason) != ~c"unknown POSIX error",
+      do: "O disco recusou a mudança (#{reason}). Aplique de novo."
+  end
+
+  def retry_hint(_permanent), do: nil
 
   defp reviewed_path(track, {artist, title, version}) do
     available_credit_path(
@@ -550,13 +615,11 @@ defmodule Beatgrid.Library do
   defp replacement(_, _, _), do: nil
 
   defp quarantine_locked(track, reference) do
-    attrs = %{status: :quarantined, genre_folder: nil}
+    attrs = with_replacement(%{status: :quarantined, genre_folder: nil}, track, reference)
 
-    move_file(
-      track,
-      Path.join("_Quarantine", track.filename),
-      with_replacement(attrs, track, reference)
-    )
+    if shared_file?(track),
+      do: {:error, :shared_file},
+      else: move_file(track, Path.join("_Quarantine", track.filename), attrs)
   end
 
   defp with_replacement(attrs, track, nil) do
@@ -688,7 +751,8 @@ defmodule Beatgrid.Library do
   @spec unique_rel_path(String.t()) :: String.t()
   def unique_rel_path(rel), do: ensure_unique(rel)
 
-  defp free_path(rel, owned), do: if(own_path?(rel, owned), do: rel, else: ensure_unique(rel))
+  defp free_path(rel, owned),
+    do: if(own_path?(rel, owned), do: rel, else: ensure_unique(rel, owned))
 
   # macOS sees "xote.mp3" and "Xote.mp3" as one file, so a track's new spelling is not a
   # collision with itself.
@@ -696,7 +760,7 @@ defmodule Beatgrid.Library do
   defp own_path?(_rel, nil), do: false
 
   defp own_path?(rel, owned) do
-    fold(rel) == fold(owned) and file_id(rel) == file_id(owned) and not reserved_path?(rel, nil)
+    fold(rel) == fold(owned) and file_id(rel) == file_id(owned) and not reserved_path?(rel, owned)
   end
 
   defp fold(rel), do: rel |> String.normalize(:nfc) |> String.downcase()
@@ -705,9 +769,15 @@ defmodule Beatgrid.Library do
     with {:ok, stat} <- File.stat(abs_path(rel)), do: {stat.major_device, stat.inode}
   end
 
-  defp ensure_unique(rel, restore_sha \\ nil) do
-    if File.exists?(abs_path(rel)) or reserved_path?(rel, restore_sha),
-      do: ensure_unique(bump(rel), restore_sha),
+  # Entries written before the other spelling was reserved can still name one file.
+  defp shared_file?(%{id: id, rel_path: rel}) do
+    File.exists?(abs_path(rel)) and
+      Enum.any?(Tracks.list_at_path(rel), &(&1.id != id and file_id(&1.rel_path) == file_id(rel)))
+  end
+
+  defp ensure_unique(rel, owned \\ nil, restore_sha \\ nil) do
+    if File.exists?(abs_path(rel)) or reserved_path?(rel, owned, restore_sha),
+      do: ensure_unique(bump(rel), owned, restore_sha),
       else: rel
   end
 
@@ -725,31 +795,29 @@ defmodule Beatgrid.Library do
     with {:ok, name} <- Filename.canonical(artist, title, ext, dir, version) do
       rel = if dir == ".", do: name, else: Path.join(dir, name)
 
-      if not own_path?(rel, owned) and (File.exists?(abs_path(rel)) or reserved_path?(rel, nil)),
+      if not own_path?(rel, owned) and (File.exists?(abs_path(rel)) or reserved_path?(rel, owned)),
         do: available_credit_path(artist, title, ext, dir, owned, version + 1),
         else: {:ok, rel}
     end
   end
 
-  defp reserved_path?(rel, restore_sha) do
-    case Tracks.get_by_path(rel) do
-      nil -> false
-      %{status: :missing, content_sha256: ^restore_sha} when is_binary(restore_sha) -> false
-      _ -> true
-    end
+  # Taken by any entry but the track's own, even one whose file is gone.
+  defp reserved_path?(rel, owned, restore_sha \\ nil) do
+    Enum.any?(Tracks.list_at_path(rel), fn
+      %{rel_path: ^owned} ->
+        false
+
+      %{rel_path: ^rel, status: :missing, content_sha256: sha} ->
+        is_nil(sha) or sha != restore_sha
+
+      _other ->
+        true
+    end)
   end
 
   defp bump(rel) do
-    ext = Path.extname(rel)
-    base = Path.basename(rel, ext)
-
-    {stem, next} =
-      case Regex.run(~r/^(.*) \((\d+)\)$/, base) do
-        [_, stem, num] -> {stem, String.to_integer(num) + 1}
-        _ -> {base, 2}
-      end
-
-    replace_filename(rel, "#{stem} (#{next})#{ext}")
+    {stem, number, ext} = Filename.split_number(Path.basename(rel))
+    replace_filename(rel, "#{stem} (#{number + 1})#{ext}")
   end
 
   defp replace_filename(rel, name) do
@@ -759,10 +827,9 @@ defmodule Beatgrid.Library do
     end
   end
 
-  defp library_hashes do
+  defp songs_by_hash do
     Tracks.list_by(status: :present)
-    |> Enum.map(& &1.content_sha256)
-    |> Enum.reject(&is_nil/1)
-    |> MapSet.new()
+    |> Enum.filter(& &1.content_sha256)
+    |> Enum.group_by(& &1.content_sha256)
   end
 end

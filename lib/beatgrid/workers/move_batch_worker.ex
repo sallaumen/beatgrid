@@ -21,9 +21,9 @@ defmodule Beatgrid.Workers.MoveBatchWorker do
     do: %{ids: ids, folder: folder_key} |> new() |> Oban.insert()
 
   @impl Oban.Worker
-  def perform(%Oban.Job{args: %{"ids" => ids, "folder" => folder}}) do
+  def perform(%Oban.Job{id: job_id, args: %{"ids" => ids, "folder" => folder}}) do
     result = Library.move_many(ids, folder)
-    Library.broadcast_moved(result)
+    Library.broadcast_moved(Map.put(result, :job_id, job_id))
     :ok
   end
 end

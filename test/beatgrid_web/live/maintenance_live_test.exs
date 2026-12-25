@@ -136,6 +136,7 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     html = run_action(view, "transcribe_lyrics")
 
     assert html =~ "1 faixa(s) na fila de letras"
+    refute html =~ "pausa quando algo toca"
     assert_enqueued(worker: VocalReviewWorker, args: %{track_id: track.id})
   end
 

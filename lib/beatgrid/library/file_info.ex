@@ -69,8 +69,9 @@ defmodule Beatgrid.Library.FileInfo do
       Enum.all?(parts, &(&1 not in ["", ".", ".."]))
   end
 
-  # ENOENT for individual paths is inconclusive if the root also disappeared.
-  defp check_library_root(root) do
+  @doc "ENOENT for individual paths is inconclusive if the root also disappeared."
+  @spec check_library_root(String.t()) :: :ok | {:error, Error.t()}
+  def check_library_root(root) do
     case File.stat(root) do
       {:ok, %{type: :directory, access: mode}} when mode in [:read, :read_write] -> :ok
       {:ok, %{type: :directory}} -> listing_error(root, :eacces)
@@ -111,6 +112,15 @@ defmodule Beatgrid.Library.FileInfo do
     metadata = Audio.read_metadata(abs)
 
     attributes(filename, metadata, file_size(abs), sha256(abs))
+  end
+
+  @doc "What `read/2` learns about the audio itself, without names or tags."
+  @spec audio_facts(String.t()) :: map()
+  def audio_facts(abs) do
+    abs
+    |> read()
+    |> Map.take(~w(content_sha256 file_size_bytes format bitrate_kbps sample_rate_hz channels
+                   duration_ms quality_issues)a)
   end
 
   @doc "Keeps the scanned file open until its metadata and digest have been accepted or discarded."

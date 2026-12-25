@@ -112,3 +112,49 @@ BrowserFixture.run(fn url ->
   true = Enum.all?(jobs, &(&1.args["video_id"] == "eeeeeeeeeee"))
   IO.puts("Closing the receipt kept the queued download and reopened an empty link field.")
 end)
+
+# Exercise the empty library shortcut and actual copy worker. The files differ
+# in length, so exact-content dedup leaves two distinct playable recordings.
+BrowserFixture.run(fn url ->
+  source = Path.join(Beatgrid.Library.library_root(), "source")
+  File.mkdir_p!(source)
+
+  for seconds <- [30, 31] do
+    rate = 8_000
+    bytes = rate * seconds * 2
+
+    File.write!(
+      Path.join(source, "Ensaio #{seconds}.wav"),
+      <<"RIFF", 36 + bytes::little-32, "WAVEfmt ", 16::little-32, 1::little-16, 1::little-16,
+        rate::little-32, rate * 2::little-32, 2::little-16, 16::little-16, "data",
+        bytes::little-32, 0::size(bytes)-unit(8)>>
+    )
+  end
+
+  Mox.stub(Audio.Mock, :read_metadata, fn path ->
+    seconds = div(File.stat!(path).size - 44, 16_000)
+
+    {:ok,
+     %Audio.Metadata{artist: "Dupla", title: "Ensaio #{seconds}", duration_ms: seconds * 1000}}
+  end)
+
+  browser =
+    Task.async(fn ->
+      System.cmd("node", [Path.join(__DIR__, "first_pair.mjs"), url, source],
+        into: IO.stream(),
+        stderr_to_stdout: true
+      )
+    end)
+
+  %{success: 1, failure: 0} =
+    Enum.find_value(1..300, fn _ ->
+      if Enum.any?(Jobs.list_recent(worker: "ImportWorker"), &(&1.state == "available")) do
+        Oban.drain_queue(queue: :imports)
+      else
+        Process.sleep(100)
+        nil
+      end
+    end)
+
+  {_, 0} = Task.await(browser, 60_000)
+end)

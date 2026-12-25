@@ -90,6 +90,15 @@ defmodule Beatgrid.Audio.SetSegmenter.LibrosaCliPortTest do
     assert {:error, :no_final_line} = LibrosaCli.analyze("x.mp3", [])
   end
 
+  test "a complete record followed by a partial replacement is not final", %{script: script} do
+    File.write!(script, """
+    echo '{"segments":[{"start_ms":0,"end_ms":1000,"bpm":null,"key":null,"mode":null}]}'
+    printf '{"segments":'
+    """)
+
+    assert {:error, :no_final_line} = LibrosaCli.analyze("Ação [2].mp3", [])
+  end
+
   test "a nonzero exit is reported even after a complete result", %{script: script} do
     File.write!(script, """
     printf '{"segments":[]}\\n'

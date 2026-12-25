@@ -215,6 +215,53 @@ defmodule Beatgrid.Library.PreparationTest do
     refute_enqueued(worker: AnalyzeWorker)
   end
 
+  defp next_job(queue) do
+    Repo.one(
+      from j in Oban.Job,
+        where: j.queue == ^queue and j.state == "available",
+        order_by: [asc: j.priority, asc: j.scheduled_at, asc: j.id],
+        limit: 1
+    )
+  end
+
+  # Oban's own fetch order; the sweep's jobs are the older ones.
+  test "a song that just arrived is prepared ahead of a whole-library sweep", %{track: track} do
+    others = insert_list(3, :track)
+
+    for {worker, queue} <- [
+          {IntegrityCheckWorker, "analysis"},
+          {LoudnessWorker, "loudness"},
+          {VocalReviewWorker, "lyrics"}
+        ] do
+      for other <- others, do: {:ok, _} = worker.enqueue(other.id)
+      {:ok, _} = worker.enqueue(track.id, prepare: true)
+      assert next_job(queue).args["track_id"] == track.id
+    end
+  end
+
+  test "a sweep's job that takes the preparation takes its place in the queue too", %{
+    track: track
+  } do
+    for id <- [insert(:track).id, track.id], do: {:ok, _} = VocalReviewWorker.enqueue(id)
+    {:ok, _} = VocalReviewWorker.enqueue(track.id, prepare: true)
+    # A sweep started later neither strips it nor sends it back.
+    {:ok, _} = VocalReviewWorker.enqueue(track.id)
+
+    assert %{args: %{"track_id" => id, "prepare" => true}} = next_job("lyrics")
+    assert id == track.id
+  end
+
+  test "a step that finds the sweep's job already running still hands over", %{track: track} do
+    {:ok, sweep} = AnalyzeWorker.enqueue(track.id)
+    running = Oban.Job |> Repo.get!(sweep.id) |> Ecto.Changeset.change(state: "executing")
+    running = Repo.update!(running)
+    {:ok, %{conflict?: true}} = AnalyzeWorker.enqueue(track.id, prepare: true)
+
+    expect(AnalyzerMock, :analyze, fn _ -> {:ok, %{bpm: 90.0, key: 0, mode: 1}} end)
+    assert :ok = AnalyzeWorker.perform(running)
+    assert_enqueued(worker: VocalReviewWorker, args: step(track))
+  end
+
   test "a step already waiting from a Manutenção sweep carries the preparation on", %{
     track: track
   } do

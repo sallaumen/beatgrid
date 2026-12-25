@@ -52,6 +52,10 @@ defmodule Beatgrid.Operations do
   @spec tagged_since?(Operation.t()) :: boolean()
   defdelegate tagged_since?(operation), to: OperationQuery
 
+  @doc "Whether a copy took the place of the track's file after this operation, even if undone."
+  @spec adopted_since?(Operation.t()) :: boolean()
+  defdelegate adopted_since?(operation), to: OperationQuery
+
   @doc "Latest quarantine moves that still have an applied operation to undo."
   @spec current_quarantines([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => Operation.t()}
   defdelegate current_quarantines(track_ids), to: OperationQuery
@@ -347,9 +351,7 @@ defmodule Beatgrid.Operations do
   end
 
   defp restore_move_path(track, move) do
-    with {:ok, _} <- update_undone(move) do
-      Library.relocate(track, move.from, Library.genre_folder_for_rel(move.from))
-    end
+    with {:ok, _} <- update_undone(move), do: Library.return_to_folder(track, move.from)
   end
 
   defp on_move_track(move, write) do

@@ -12,8 +12,9 @@ defmodule Beatgrid.Library.Preparation do
   last.
 
   Each step is the ordinary worker on its ordinary queue, carrying `prepare` in
-  its args. These queues stay available during playback. The file is
-  playable from the moment it lands, even while preparation is still running.
+  its args and a place ahead of the sweeps waiting there. These queues stay
+  available during playback. The file is playable from the moment it lands, even
+  while preparation is still running.
   A step that fails for good still hands over: a missing whisper model must not
   cost the track its markers. Only a file that is gone or broken ends the chain;
   Manutenção's sweeps pick up whatever a step left undone.
@@ -22,6 +23,7 @@ defmodule Beatgrid.Library.Preparation do
 
   alias Beatgrid.Library.{Track, Tracks}
   alias Beatgrid.Loudness
+  alias Beatgrid.Repo
 
   alias Beatgrid.Workers.{
     AnalyzeWorker,
@@ -34,9 +36,19 @@ defmodule Beatgrid.Library.Preparation do
 
   @type step :: :integrity | :loudness | :gain | :analysis | :lyrics | :markers
 
+  # A whole-library sweep can hold a queue for hours; a song that just arrived cannot wait.
+  @preparation_priority 0
+  @sweep_priority 3
+
   # A plain job already waiting for the same track (a Manutenção sweep) takes the
-  # flag instead of swallowing the step. One already executing cannot.
-  @adopt [available: [:args], scheduled: [:args], retryable: [:args]]
+  # flag and the place in the queue instead of swallowing the step. One already
+  # executing keeps the flag in its row, where `advance/3` finds it.
+  @adopt [
+    available: [:args, :priority],
+    scheduled: [:args, :priority],
+    retryable: [:args, :priority],
+    executing: [:args]
+  ]
 
   @doc "Starts the preparation of a freshly imported track."
   @spec start(Track.t()) :: :ok | {:error, term()}
@@ -45,9 +57,14 @@ defmodule Beatgrid.Library.Preparation do
   @doc "Inserts a worker's job, as a preparation step when `opts[:prepare]` is set."
   @spec insert(module(), map(), keyword()) :: {:ok, Oban.Job.t()} | {:error, term()}
   def insert(worker, args, opts) do
-    if opts[:prepare],
-      do: args |> Map.put(:prepare, true) |> worker.new(replace: @adopt) |> Oban.insert(),
-      else: args |> worker.new() |> Oban.insert()
+    if opts[:prepare] do
+      args
+      |> Map.put(:prepare, true)
+      |> worker.new(replace: @adopt, priority: @preparation_priority)
+      |> Oban.insert()
+    else
+      args |> worker.new(priority: @sweep_priority) |> Oban.insert()
+    end
   end
 
   @doc """
@@ -55,12 +72,20 @@ defmodule Beatgrid.Library.Preparation do
   untouched. Queues the next step once this one will not run again.
   """
   @spec advance(Oban.Job.t(), step(), result) :: result when result: term()
-  def advance(%Oban.Job{args: %{"prepare" => true, "track_id" => id}} = job, step, result) do
-    if settled?(job, result), do: continue(step, Tracks.get(id))
+  def advance(%Oban.Job{args: %{"track_id" => id}} = job, step, result) do
+    if settled?(job, result) and prepares?(job), do: continue(step, Tracks.get(id))
     result
   end
 
   def advance(_job, _step, result), do: result
+
+  defp prepares?(%{args: %{"prepare" => true}}), do: true
+
+  # The flag may have arrived while this job, started by a sweep, was running.
+  defp prepares?(%{id: id}) when is_integer(id),
+    do: match?(%{args: %{"prepare" => true}}, Repo.get(Oban.Job, id))
+
+  defp prepares?(_job), do: false
 
   defp settled?(_job, {:snooze, _seconds}), do: false
   defp settled?(_job, {:cancel, :file_missing}), do: false
