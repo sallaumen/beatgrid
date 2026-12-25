@@ -595,15 +595,51 @@ defmodule Beatgrid.RescueTest do
       refute File.exists?(ctx.dest)
     end
 
-    test "adoption uses the longer decoded duration that cleared the library copy", ctx do
+    test "an underreported header cannot shorten a verified recording on adoption", ctx do
       stub(AudioMock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 170_000}} end)
       stub(IntegrityCheckerMock, :check, fn _ -> {:ok, 180_000} end)
 
       assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
       assert adopted.duration_ms == 180_000
+      assert Library.Tracks.get(adopted.id).duration_ms == 180_000
       assert File.read!(ctx.dest) == "fresh copy"
       assert {:ok, _} = Rescue.undo_adoption(adopted)
       assert File.read!(ctx.path) == "fresh copy"
+    end
+
+    test "an unexpected decoded length invalidates the timing comparison", ctx do
+      stub(IntegrityCheckerMock, :check, fn _ -> {:ok, 205_000} end)
+
+      assert {:error, :copy_changed} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      assert File.read!(ctx.path) == "fresh copy"
+      refute File.exists?(ctx.dest)
+      assert Operations.list_by(track_id: ctx.ghost.id, kind: :adopt) == []
+    end
+
+    test "the decoder and scan must see the same file even if the digest matches", ctx do
+      stub(IntegrityCheckerMock, :check, fn path ->
+        File.rename!(path, path <> ".old")
+        File.write!(path, "fresh copy")
+        :ok
+      end)
+
+      assert {:error, :copy_changed} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      assert File.read!(ctx.path <> ".old") == "fresh copy"
+      assert File.read!(ctx.path) == "fresh copy"
+      refute File.exists?(ctx.dest)
+      assert Operations.list_by(track_id: ctx.ghost.id, kind: :adopt) == []
+    end
+
+    test "the decoder cannot replace the compared bytes in place during verification", ctx do
+      stub(IntegrityCheckerMock, :check, fn path ->
+        File.write!(path, "other copy")
+        :ok
+      end)
+
+      assert {:error, :copy_changed} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      assert File.read!(ctx.path) == "other copy"
+      refute File.exists?(ctx.dest)
+      assert Operations.list_by(track_id: ctx.ghost.id, kind: :adopt) == []
     end
 
     test "checks decoding again even after a healthy census", ctx do
