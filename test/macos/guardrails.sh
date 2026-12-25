@@ -39,6 +39,48 @@ refuse() {
   fi
 }
 
+# A failed generator may still write a partial secret. A retry must generate
+# it again, not reuse the previous stdout just because it was nonempty.
+cat > "$tools/bin/openssl" <<'SCRIPT'
+#!/bin/bash
+printf partial
+exit 1
+SCRIPT
+chmod +x "$tools/bin/openssl"
+if /bin/bash "$package/desktop" install; then exit 1; fi
+if [[ -s $state/database.key || -s $state/session.key ]]; then
+  echo "accepted a partial key" >&2
+  failures=$((failures+1))
+fi
+printf '#!/bin/bash\nprintf short\n' > "$tools/bin/openssl"
+if /bin/bash "$package/desktop" install 2>"$sandbox/error"; then exit 1; fi
+test ! -e "$state/database.key"
+test ! -e "$state/session.key"
+rm "$tools/bin/openssl"
+
+# Even an interrupted initdb can have written PG_VERSION. It must not
+# appear to be the current cluster on the next install.
+cat > "$tools/bin/initdb" <<'SCRIPT'
+#!/bin/bash
+echo initdb >> "$HOME/called"
+mkdir -p "$PGDATA"
+echo 16 > "$PGDATA/PG_VERSION"
+exit 88
+SCRIPT
+rm -f "$HOME/called"
+for attempt in 1 2; do
+  if /bin/bash "$package/desktop" install; then exit 1; fi
+done
+if [[ -e $state/database || $(cat "$HOME/called") != $'initdb\ninitdb' ]]; then
+  echo "an interrupted database initialization blocked the retry" >&2
+  exit 1
+fi
+printf '#!/bin/bash\nexit 0\n' > "$tools/bin/initdb"
+if /bin/bash "$package/desktop" install 2>"$sandbox/error"; then exit 1; fi
+test ! -e "$state/database"
+cp "$sandbox/inert" "$tools/bin/initdb"
+rm "$HOME/called"
+
 # A brand new install reaches the inert initdb.
 if /bin/bash "$package/desktop" install; then exit 1; fi
 grep -qx initdb "$HOME/called"

@@ -97,8 +97,24 @@ if ! running; then check_http_port; fi
 check_database_files
 check_tools
 
-if [[ ! -s database.key ]]; then openssl rand -hex 32 > database.key; fi
-if [[ ! -s session.key ]]; then openssl rand -hex 64 > session.key; fi
+# A failed openssl or a short write must never turn partial bytes into
+# the password for a new installation.
+create_key() {
+  local file=$1 size=$2 value pending
+  [[ ! -s $file ]] || return 0
+  value=$(openssl rand -hex "$size")
+  if [[ ! $value =~ ^[0-9a-fA-F]+$ || ${#value} != $((2 * size)) ]]; then
+    echo "Não foi possível gerar a chave de instalação." >&2
+    exit 1
+  fi
+  pending=$(mktemp "$state/.key.XXXXXXXX")
+  if ! printf '%s\n' "$value" > "$pending" || ! mv "$pending" "$file"; then
+    rm -f "$pending"
+    exit 1
+  fi
+}
+create_key database.key 32
+create_key session.key 64
 if [[ ! -f .env ]]; then
   printf 'SOUNDCHARTS_APP_ID=\nSOUNDCHARTS_API_KEY=\nAUDD_API_TOKEN=\n' > .env
 fi
@@ -107,7 +123,17 @@ PGPASSWORD=$(cat database.key)
 SECRET_KEY_BASE=$(cat session.key)
 DATABASE_URL="ecto://beatgrid:$PGPASSWORD@127.0.0.1:$PGPORT/postgres"
 if [[ ! -s $PGDATA/PG_VERSION ]]; then
-  initdb -U beatgrid --locale=C --auth=scram-sha-256 --pwfile=database.key -E UTF8
+  # A partial initdb may already contain PG_VERSION. Publish the cluster
+  # only after initdb reports success, leaving existing data untouched.
+  pending=$(mktemp -d "$state/.database.XXXXXXXX")
+  trap 'rm -rf "$pending"' EXIT
+  PGDATA="$pending" initdb -U beatgrid --locale=C --auth=scram-sha-256 --pwfile=database.key -E UTF8
+  if [[ ! -s $pending/PG_VERSION || -e $PGDATA || -L $PGDATA ]]; then
+    echo "Não foi possível concluir a instalação do banco de dados. Confira a pasta database." >&2
+    exit 1
+  fi
+  mv "$pending" "$PGDATA"
+  trap - EXIT
 fi
 if ! pg_ctl status >/dev/null; then
   pg_ctl -w -l "$state/database.log" -o "-k '' -h 127.0.0.1 -p $PGPORT" start </dev/null
