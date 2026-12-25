@@ -142,10 +142,14 @@ defmodule Beatgrid.Library.NameSync do
       else: {:ok, :no_change}
   end
 
-  @doc "Reverses an applied rename, restoring the original file name."
+  @doc """
+  Reverses an applied rename, restoring the original file name. A name given to the track
+  since then stays.
+  """
   @spec undo(RenameSuggestion.t()) :: {:ok, RenameSuggestion.t()} | {:error, term()}
   def undo(%RenameSuggestion{status: :applied} = suggestion) do
     with %Track{} = track <- Tracks.get(suggestion.track_id),
+         :ok <- ensure_still_named(track, suggestion),
          {:ok, _moved} <- Library.rename(track, suggestion.from_filename) do
       update_status(suggestion, :undone)
     end
@@ -154,6 +158,12 @@ defmodule Beatgrid.Library.NameSync do
   def undo(%RenameSuggestion{}), do: {:error, :not_applied}
 
   # --- internals ---
+
+  defp ensure_still_named(track, suggestion) do
+    if Filename.same_name?(track.filename, suggestion.to_filename),
+      do: :ok,
+      else: {:error, :renamed_since}
+  end
 
   defp source_credit(%Track{soundcharts_song: %{credit_name: artist, name: title}})
        when is_binary(artist) and is_binary(title), do: {artist, title}
@@ -253,14 +263,13 @@ defmodule Beatgrid.Library.NameSync do
     )
   end
 
-  defp mark_failed(suggestion, {:error, %Beatgrid.Error{code: :filename_too_long}}) do
-    update_status(suggestion, :pending,
-      error: "O nome não cabe nesta pasta. Edite a sugestão com um nome mais curto."
-    )
+  # `:failed` leaves the review for good, so only what can never be applied goes there.
+  defp mark_failed(suggestion, error) do
+    case Library.retry_hint(error) do
+      nil -> update_status(suggestion, :failed, error: inspect(error))
+      hint -> update_status(suggestion, :pending, error: hint)
+    end
   end
-
-  defp mark_failed(suggestion, error),
-    do: update_status(suggestion, :failed, error: inspect(error))
 
   defp update_status(suggestion, status, extra \\ []) do
     suggestion

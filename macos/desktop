@@ -14,12 +14,37 @@ export PGDATA="$state/database" PGPORT="${BEATGRID_MAC_DB_PORT:-55437}" PGDATABA
 export PGUSER=beatgrid PGHOST=127.0.0.1 BEATGRID_MUSIC="$HOME/Music/Beatgrid"
 export BEATGRID_DESKTOP=1 PHX_SERVER=true PORT="${BEATGRID_MAC_PORT:-4317}" RELEASE_DISTRIBUTION=none
 
+# The launcher runs prepare before stopping the previous release. Guard both
+# this phase and the actual start, including ordinary offline launches.
+check_database_files() {
+  # An upgrade must never replace the last dump with one from a new, empty cluster.
+  if [[ ! -s $PGDATA/PG_VERSION && ( -e seeded || -e installed || -e previous.dump ) ]]; then
+    echo "O banco de dados da instalação anterior não foi encontrado. Recupere a pasta database antes de abrir o Beatgrid. Nenhum banco novo foi criado." >&2
+    exit 1
+  fi
+  if [[ -s $PGDATA/PG_VERSION && ! -s database.key ]]; then
+    echo "Falta a chave do banco de dados. Recupere o arquivo database.key da mesma instalação." >&2
+    exit 1
+  fi
+}
+
+check_tools() {
+  local binary
+  for binary in ffmpeg ffprobe postgres initdb pg_ctl pg_dump pg_restore python3 yt-dlp; do
+    if [[ ! -x $tools/bin/$binary ]]; then
+      echo "Falta a ferramenta $binary no pacote do Beatgrid. Confira a instalação antes de continuar." >&2
+      exit 1
+    fi
+  done
+}
+
 if [[ $1 == prepare ]]; then
-  if [[ ! -f $tools/.ready ]]; then
+  check_database_files
+  if [[ -f $tools/.ready ]]; then
+    check_tools
+  else
     "$package/micromamba" create --no-rc -y -p "$tools" -f "$package/runtime.lock"
-    for binary in ffmpeg ffprobe postgres initdb pg_ctl pg_dump python3 yt-dlp; do
-      test -x "$tools/bin/$binary"
-    done
+    check_tools
     "$tools/bin/ffprobe" -version
     "$tools/bin/python3" -c 'import librosa, numpy; librosa.beat.beat_track(y=numpy.zeros(22050), sr=22050)'
     touch "$tools/.ready"
@@ -63,6 +88,9 @@ check_http_port() {
   fi
 }
 if ! running; then check_http_port; fi
+
+check_database_files
+check_tools
 
 if [[ ! -s database.key ]]; then openssl rand -hex 32 > database.key; fi
 if [[ ! -s session.key ]]; then openssl rand -hex 64 > session.key; fi

@@ -635,6 +635,12 @@ async function lab() {
   const hotDry = (await render(hotVerse)).out
   const hotRoom = (await render({...hotVerse, moves: [verseRoom]})).out
   report.versePeak = {dry: versePeak(hotDry), mix: versePeak(hotRoom)}
+  // The plain room opens more than twice as far, over the same master.
+  const roomLine = {ms: BASE_MS + 500, voice_end_ms: BASE_MS + 1250, gap_ms: 3000, label: "Uma frase"}
+  const plainRoom = {kind: "salao", id: "room", line: roomLine, fromMs: BASE_MS + 1000, landMs: BASE_MS + 1250,
+    rest: {fromMs: BASE_MS + 1250, toMs: BASE_MS + 4250}}
+  const hotAnswer = (await render({...hotVerse, seconds: 6, moves: [plainRoom]})).out
+  report.roomPeak = {mix: versePeak(hotAnswer), afterDb: apart(hotAnswer, 4.255, hotDry, 4.255, 1.5)}
 
   report.autoRest = {}
   for (const kind of ["eco", "pingpong", "salao", "dub"]) {
@@ -847,6 +853,9 @@ async function lab() {
     for (let i = at(0.9); i < at(3.1); i++) apartMost = Math.max(apartMost, Math.abs(quiet[i] - 2 * quieter[i]))
     report.hotClimb = {startMs: hot.on.startMs, endMs: hot.on.endMs, dryPeak: peakOf(dry, 0.9, 3.1), peak: peakOf(hot.out, 1, 3), first15msPeak: peakOf(hot.out, 1, 1.015),
       afterDb: apart(hot.out, 3.005, dry, 3.005, 0.25), quietPeak: peakOf(quiet, 1, 3), quietLinearDb: db(apartMost / peakOf(quiet, 1, 3))}
+    // The Queda's steeper pair of high-passes peaks on every edge of the wave, to the last one before the one.
+    const drop = (await render({signal: "hotSquare", seconds: 3.8, kind: "queda", fire: block(4)})).out
+    report.hotDrop = {peak: peakOf(drop, 1, 3), last15msPeak: peakOf(drop, 2.985, 3), afterDb: apart(drop, 3.001, dry, 3.001, 0.25)}
   }
 
   // QUEDA DO GRAVE: one bar (four beats, 1 s to 3 s). Steady noise shows what leaves and what
@@ -1175,6 +1184,9 @@ try {
   assert.ok(hotClimb.peak <= 0.98 && hotClimb.first15msPeak <= 0.98, `Subida lifted a hot record's peak over the headroom ceiling: ${JSON.stringify(hotClimb)}`)
   assert.ok(hotClimb.afterDb < -70, `the hot record after its climb landed differs from dry by ${hotClimb.afterDb} dB`)
   assert.ok(hotClimb.quietPeak < 0.8 && hotClimb.quietLinearDb < -100, `the headroom touched a quiet climb: ${JSON.stringify(hotClimb)}`)
+  const {hotDrop} = report
+  assert.ok(hotDrop.peak <= 0.98 && hotDrop.last15msPeak <= 0.98, `Queda lifted a hot record's peak over the headroom ceiling: ${JSON.stringify(hotDrop)}`)
+  assert.ok(hotDrop.afterDb < -70, `the hot record after the Queda differs from dry by ${hotDrop.afterDb} dB`)
   for (const [chop, levels] of Object.entries(report.headroom)) {
     near(db(levels.dryPeak), -2, 1, `${chop}: dry band peak after EQ, dBFS`)
     assert.equal(levels.overs, 0, `Jato + Dub + ${chop}: ${levels.overs} full-scale samples, peak ${db(levels.wetPeak)} dBFS`)
@@ -1272,6 +1284,8 @@ try {
   assert.ok(chopped.nextDb < -60 && chopped.nextVsDryDb > -30, `Next Tremolo against a fresh passage: ${JSON.stringify(chopped)}`)
   near(report.versePeak.dry, 0.995, 0.001, "hot dry reference at the deck output")
   assert.ok(report.versePeak.mix < 1, "the parallel room on a hot master stays below full scale: " + JSON.stringify(report.versePeak))
+  assert.ok(report.roomPeak.mix < 1 && report.roomPeak.afterDb < -70,
+    "the plain Salão on a hot master stays below full scale and lets the record go: " + JSON.stringify(report.roomPeak))
   const verseLevels = report.verseRoom
   assert.ok(verseLevels.slice(0, 4).every(level => level > -30 && level < -5), "room across all four verse windows: " + verseLevels)
   assert.ok(verseLevels[4] < -75, "dry chorus after the verse: " + verseLevels)

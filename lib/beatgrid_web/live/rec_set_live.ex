@@ -1633,6 +1633,16 @@ defmodule BeatgridWeb.RecSetLive do
 
   defp clock(ms), do: "#{div(ms, 60_000)} min"
 
+  # How the tape gets from the record before to this one: over a rest, torn by a tempo jump, or
+  # carried by the tempo.
+  defp seam_kind(entry, passage, trio_starts) do
+    cond do
+      trio_starts[entry.position] || Sets.breather?(entry) -> "rest"
+      :tempo_jump in passage.reading.risks -> "jump"
+      true -> "calm"
+    end
+  end
+
   defp bpm(track), do: effective_bpm(track)
   defp camelot(track), do: effective_camelot(track)
 
@@ -2099,11 +2109,20 @@ defmodule BeatgridWeb.RecSetLive do
               tabindex="0"
               class="desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-contain desk:px-4 desk:pb-4"
             >
-              <.arc_chart series={@arc} />
               <p :if={@entries == []} class="py-4 text-body text-ink-muted">
                 Nenhuma faixa neste set. Busque uma faixa ou use Planejar set para começar.
               </p>
-              <ol aria-label="Ordem das faixas" class="mt-2 space-y-0.5">
+              <div
+                :if={@entry_count > 1}
+                id="set-tape-ruler"
+                phx-update="ignore"
+                class="set-tape-ruler"
+              >
+                <span class="set-tape-hint">Digite um número para ir à faixa</span>
+                <div class="set-tape-ticks" aria-hidden="true"></div>
+                <span class="set-tape-unit" aria-hidden="true">BPM</span>
+              </div>
+              <ol aria-label="Ordem das faixas" class="set-order mt-2 space-y-0.5">
                 <li
                   :for={e <- @entries}
                   id={"set-track-#{e.track.id}"}
@@ -2135,12 +2154,13 @@ defmodule BeatgridWeb.RecSetLive do
                       if MapSet.member?(@selected, e.track.id), do: MapSet.size(@selected)
                     }
                     draggable="true"
+                    style={"--minutes:#{Float.round((e.track.duration_ms || 0) / 60_000, 2)}"}
                     class={[
                       "flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md px-2.5 py-2 group-focus-within/entry:bg-surface-2 @min-[40rem]:flex-nowrap",
                       (e.track.id == @playing_track_id && "bg-primary/15 ring-1 ring-primary/40") ||
                         (MapSet.member?(@selected, e.track.id) &&
                            "bg-surface-2 ring-1 ring-primary/40") ||
-                        "bg-surface"
+                        "set-row-plain"
                     ]}
                   >
                     <span
@@ -2190,7 +2210,7 @@ defmodule BeatgridWeb.RecSetLive do
                       set_id={@set.id}
                       playing?={e.track.id == @playing_track_id}
                     />
-                    <.cover src={cover_src(e.track)} artist={e.track.tag_artist} size={34} />
+                    <.cover src={cover_src(e.track)} artist={e.track.tag_artist} size={30} />
                     <div class="min-w-0 flex-[1_1_8rem]">
                       <div class="flex min-w-0 items-center gap-1.5">
                         <.link
@@ -2203,30 +2223,33 @@ defmodule BeatgridWeb.RecSetLive do
                         </.link>
                         <.ouro_badge track={e.track} />
                       </div>
-                      <p data-drag-detail class="break-words text-caption text-ink-muted">
-                        {e.track.tag_artist || "—"}
-                      </p>
+                      <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <p data-drag-detail class="break-words text-caption text-ink-muted">
+                          {e.track.tag_artist || "—"}
+                        </p>
+                        <span
+                          :if={@readiness[e.track.id] == []}
+                          class="size-1.5 shrink-0 rounded-full bg-green/70"
+                          title="Pronta para a cabine"
+                        >
+                          <span class="sr-only">Pronta</span>
+                        </span>
+                        <.health_chips
+                          problems={@readiness[e.track.id]}
+                          max={2}
+                          id={"set-health-#{e.track.id}"}
+                        />
+                        <span
+                          :if={role_label(e.role)}
+                          class="shrink-0 rounded-full bg-primary/15 px-2 py-px text-[10px] font-semibold text-primary"
+                        >
+                          {role_label(e.role)}
+                        </span>
+                      </div>
                       <.recording_path track={e.track} ambiguous_ids={@ambiguous_ids} />
                     </div>
-                    <div class="flex w-full flex-wrap items-center gap-2 border-t border-white/6 pt-1 @min-[40rem]:w-auto @min-[40rem]:border-0 @min-[40rem]:pt-0">
-                      <.health_chips
-                        problems={@readiness[e.track.id]}
-                        max={2}
-                        id={"set-health-#{e.track.id}"}
-                      />
-                      <span
-                        :if={@readiness[e.track.id] == []}
-                        class="size-1.5 shrink-0 rounded-full bg-green/70"
-                        title="Pronta para a cabine"
-                      >
-                        <span class="sr-only">Pronta</span>
-                      </span>
-                      <span
-                        :if={role_label(e.role)}
-                        class="shrink-0 rounded-full bg-primary/15 px-2 py-px text-[10px] font-semibold text-primary"
-                      >
-                        {role_label(e.role)}
-                      </span>
+                    <div class="set-lane" aria-hidden="true"></div>
+                    <div class="set-facts flex w-full flex-wrap items-center gap-2 border-t border-white/6 pt-1 @min-[40rem]:w-auto @min-[40rem]:border-0 @min-[40rem]:pt-0">
                       <.camelot_seal value={camelot(e.track)} />
                       <span class="shrink-0 font-mono text-body text-primary"><span class="sr-only">BPM </span>{bpm(
                         e.track
@@ -2244,6 +2267,19 @@ defmodule BeatgridWeb.RecSetLive do
                       />
                     </div>
                   </div>
+                  <div
+                    :if={@entry_count > 1}
+                    id={"set-tape-#{e.track.id}"}
+                    phx-update="ignore"
+                    aria-hidden="true"
+                    class="set-tape"
+                    data-src={"/audio/#{e.track.id}"}
+                    data-levels={wave_path(e.track)}
+                    data-ms={e.track.duration_ms || 0}
+                    data-bpm={bpm(e.track)}
+                    data-seam={e.position > 1 && seam_kind(e, @passages[e.track.id], @trio_starts)}
+                  >
+                  </div>
                   <p
                     :if={e.position == @entry_count && @entry_count >= 3}
                     class="px-2.5 py-1.5 text-body-sm text-ink-muted"
@@ -2260,6 +2296,7 @@ defmodule BeatgridWeb.RecSetLive do
                   />
                 </li>
               </ol>
+              <.arc_chart series={@arc} />
               <div
                 :if={@removal || @selecting?}
                 id="set-list-actions"
@@ -2339,6 +2376,7 @@ defmodule BeatgridWeb.RecSetLive do
               </div>
               <script :type={Phoenix.LiveView.ColocatedHook} name=".SetSequenceFocus">
                 import {belowMiddle, mountOrderDrag} from "@/js/order_drag.js"
+                import {mountPlaceJump, mountSetTape} from "@/js/set_tape.js"
                 export default {
                   mounted() {
                     this.handleEvent("set-sequence-focus", ({id}) => {
@@ -2355,6 +2393,11 @@ defmodule BeatgridWeb.RecSetLive do
                     this.el.addEventListener("keydown", this.cancelOnEscape);
                     this.editOrder();
                     this.keepPlace();
+                    this.tape = mountSetTape(this.el);
+                    mountPlaceJump(this.el, row => {
+                      this.focusControl(row.querySelector("button[id^='set-position-']"));
+                      row.scrollIntoView({block: "center"});
+                    }, this.orderEvents.signal);
                   },
                   // A track opened from the set comes back to its row, by the page's link or by Back.
                   keepPlace() {
@@ -2422,11 +2465,13 @@ defmodule BeatgridWeb.RecSetLive do
                         return {row, anchor: target.dataset.track, after: belowMiddle(event, row)};
                       },
                       commit: ({anchor, after}, {set, track}) => {
+                        this.tape.dropped();
                         this.pushEvent("drop", {set_id: set, track, anchor, after});
                       }
                     });
                   },
                   beforeUpdate() {
+                    this.tape.remember();
                     const control = document.activeElement;
                     const row = control?.closest("li[data-position]");
                     this.moveFocus = row && this.el.contains(row) && control.matches("button[phx-value-dir]")
@@ -2434,6 +2479,7 @@ defmodule BeatgridWeb.RecSetLive do
                       : null;
                   },
                   updated() {
+                    this.tape.updated();
                     if (this.keptRow && document.activeElement === document.body) {
                       this.focusControl(document.getElementById(this.keptRow)?.querySelector("button[id^='set-position-']"));
                     }
@@ -2453,6 +2499,7 @@ defmodule BeatgridWeb.RecSetLive do
                     if (target instanceof HTMLInputElement) target.select();
                   },
                   destroyed() {
+                    this.tape.destroy();
                     this.orderEvents.abort();
                     this.el.removeEventListener("beatgrid:locate-set-position", this.locate);
                     this.el.removeEventListener("keydown", this.cancelOnEscape);
@@ -3436,7 +3483,7 @@ defmodule BeatgridWeb.RecSetLive do
     <details
       :if={@n >= 2}
       id="set-arc-chart"
-      class="mt-2 max-w-3xl rounded-lg border border-white/8 bg-surface"
+      class="mt-4 max-w-3xl rounded-lg border border-white/8 bg-surface"
     >
       <summary class="booth-feedback cursor-pointer px-3 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink">
         Arco do set <span class="ml-1 font-normal text-ink-muted">Energia e BPM</span>

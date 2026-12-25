@@ -10,6 +10,18 @@ defmodule Beatgrid.Sets.RecSetQuery do
   @spec list() :: [RecSet.t()]
   def list, do: Repo.all(from s in RecSet, order_by: [desc: s.inserted_at])
 
+  @doc "The set edited last: its name or style, or any seat added, moved or reconnected."
+  @spec last_changed() :: RecSet.t() | nil
+  def last_changed do
+    Repo.one(
+      from s in RecSet,
+        left_join: st in assoc(s, :set_tracks),
+        group_by: s.id,
+        order_by: [desc: fragment("GREATEST(?, ?)", s.updated_at, max(st.updated_at)), desc: s.id],
+        limit: 1
+    )
+  end
+
   @doc "Opening recording title by set ID, using the filename when no title is tagged."
   @spec opening_titles([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => String.t()}
   def opening_titles([]), do: %{}

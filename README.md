@@ -81,7 +81,7 @@ Na Discotecagem, abra o nome ao lado de **FX Auto** para [comparar perfis de DJ]
 
 | Área do menu | Página | O que você faz ali |
 | --- | --- | --- |
-| Coleção | Biblioteca | Buscar e ouvir faixas, ver a onda de cada gravação na mesma régua de tempo e clicar nela para ouvir dali, filtrar por BPM ou tom e organizar várias de uma vez. Abra uma faixa para editar seus dados, notas, marcadores e Selo Ouro. |
+| Coleção | Biblioteca | Buscar e ouvir faixas, ver a onda de cada gravação na mesma régua de tempo e clicar nela para ouvir dali, filtrar por BPM ou tom e organizar várias de uma vez. Em **Mixagem**, a tecla `R` mostra o que casa com uma música: até onde vai o pitch e se o tom combina. Abra uma faixa para editar seus dados, notas, marcadores e Selo Ouro. |
 | Coleção | Importações | Em **YouTube e Spotify**, cole uma música ou playlist, ouça as versões e confirme as faixas para baixar. O lote mostra a espera e a importação. Em **Pasta ou arquivo**, revisar os arquivos locais e confirmar a cópia. |
 | Coleção | Repertório | Ver a distribuição da coleção e buscar sugestões por pasta. Uma sugestão escolhida abre a conferência em Importações. |
 | Curadoria | Revisão de sugestões | Aprovar, corrigir ou rejeitar propostas de nome e classificação. Consultar e desfazer lotes aplicados. |
@@ -90,6 +90,7 @@ Na Discotecagem, abra o nome ao lado de **FX Auto** para [comparar perfis de DJ]
 | Sets e palco | Retrato da noite | Em **Retrato**, no set ou no grupo, ver a noite inteira desenhada com a onda de cada gravação, tocar de qualquer ponto e salvar o pôster ou copiar a lista das músicas. |
 | Sets e palco | [Grupos de sets](docs/performance.md#grupos-de-sets) | Use **Escolher grupo** no set para vincular os originais e organizar blocos. Na cabine, **Grupos** abre uma **Nova fila** independente ou permite **Retomar** a última fila salva. Ambas aceitam repetições. |
 | Sets e palco | Sets gravados | Estudar uma gravação longa, identificar trechos e abrir a faixa criada por um recorte. O reconhecimento pago com AudD pede confirmação. |
+| Sets e palco | Vistoria | Antes da festa, conferir em cerca de um minuto se a noite está segura: os arquivos do set abertos até o fim, o preparo das faixas, o disco, os programas que baixam pedidos, o backup e um teste de som que só o seu ouvido confirma. A internet não é testada. |
 | Sets e palco | Discotecagem | Mixar nos dois decks com vinil, scratch, efeitos, transições, fones e MIDI. Na vista **Faixas**, escolha a próxima gravação com o transporte à mão. A tecla `/` abre a busca e `T` começa o set. |
 | Em qualquer tela | Achar | `⌘K` ou `Ctrl+K`: digite parte do nome e use só as setas e `Enter` para ouvir uma música, pô-la num set, abrir um set ou levá-lo para a cabine. |
 | Sistema | Fila de tarefas | Filtrar downloads, importações e análises por tipo e estado, inspecionar erros e repetir uma tentativa. |

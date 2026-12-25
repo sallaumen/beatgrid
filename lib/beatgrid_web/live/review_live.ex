@@ -627,6 +627,7 @@ defmodule BeatgridWeb.ReviewLive do
                   to={s.to_genre_folder}
                   confidence_level={move_level(s.confidence)}
                   rationale={s.reason}
+                  apply_error={if s.status == :pending, do: s.error}
                   folders={@folders}
                   audio_src={~p"/audio/#{s.track_id}"}
                   track_id={s.track_id}

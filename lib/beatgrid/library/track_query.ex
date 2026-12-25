@@ -211,9 +211,15 @@ defmodule Beatgrid.Library.TrackQuery do
     |> Repo.all()
   end
 
-  @spec present_hash?(String.t()) :: boolean()
-  def present_hash?(sha),
-    do: Repo.exists?(from t in Track, where: t.status == :present and t.content_sha256 == ^sha)
+  @doc "Present tracks imported from these exact bytes, whether or not their file still plays."
+  @spec present_by_hash(String.t()) :: [Track.t()]
+  def present_by_hash(sha) do
+    Repo.all(
+      from t in Track,
+        where: t.status == :present and t.content_sha256 == ^sha,
+        order_by: t.rel_path
+    )
+  end
 
   @doc "Present track IDs grouped by exact content hash, including ambiguous copies."
   @spec present_track_ids_by_hashes([String.t()]) :: %{String.t() => [Ecto.UUID.t()]}
@@ -339,6 +345,18 @@ defmodule Beatgrid.Library.TrackQuery do
 
   @spec get_by_path(String.t()) :: Track.t() | nil
   def get_by_path(rel_path), do: Repo.get_by(Track, rel_path: rel_path)
+
+  @doc """
+  Tracks whose path names the same file as `rel` on a disk that ignores letter case and how
+  an accent is written, such as the DJ's Mac.
+  """
+  @spec list_at_path(String.t()) :: [Track.t()]
+  def list_at_path(rel) do
+    Repo.all(
+      from t in Track,
+        where: fragment("lower(normalize(?, NFC)) = lower(normalize(?, NFC))", t.rel_path, ^rel)
+    )
+  end
 
   @doc """
   All distinct, non-blank tags across PRESENT tracks, sorted — for autocomplete +

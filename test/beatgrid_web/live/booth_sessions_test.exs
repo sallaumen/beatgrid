@@ -11,6 +11,8 @@ defmodule BeatgridWeb.BoothSessionsTest do
 
       BOOTH_SEED=5042 mix test test/beatgrid_web/live/booth_sessions_test.exs
       BOOTH_SESSIONS=200 mix test test/beatgrid_web/live/booth_sessions_test.exs
+
+  `.github/workflows/nights.yml` plays sessions nobody has played yet, every night.
   """
   use BeatgridWeb.ConnCase, async: false, oban: true
 
@@ -25,13 +27,11 @@ defmodule BeatgridWeb.BoothSessionsTest do
 
   setup :isolate_library_root
 
-  seeds =
-    case System.get_env("BOOTH_SEED") do
-      nil -> Enum.to_list(1..String.to_integer(System.get_env("BOOTH_SESSIONS", "5")))
-      seed -> [String.to_integer(seed)]
-    end
+  seed = System.get_env("BOOTH_SEED")
+  first = String.to_integer(seed || "1")
+  count = String.to_integer(System.get_env("BOOTH_SESSIONS") || if(seed, do: "1", else: "5"))
 
-  for seed <- seeds do
+  for seed <- first..(first + count - 1) do
     test "the browser and the server agree through session #{seed}", %{conn: conn} do
       :rand.seed(:exsss, {unquote(seed), 0, 0})
       on_exit(&Playback.deactivate_quiet_mode/0)
@@ -128,6 +128,7 @@ defmodule BeatgridWeb.BoothSessionsTest do
       armed ++
       [
         {"pause", &SimulatedConsole.pause/1},
+        {"play the other deck", &SimulatedConsole.take_over/1},
         {"the record ends", &SimulatedConsole.run_out/1},
         {"the record on air breaks", &SimulatedConsole.break(&1, &1.active)},
         {"stop", &SimulatedConsole.report(&1, "stop_all", %{})},

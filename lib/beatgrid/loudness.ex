@@ -7,14 +7,14 @@ defmodule Beatgrid.Loudness do
   """
   alias Beatgrid.Audio.GainApplierCli
   alias Beatgrid.Library
-  alias Beatgrid.Library.{FileInfo, Track, Tracks}
+  alias Beatgrid.Library.{FileCopy, FileInfo, Track, Tracks}
   alias Beatgrid.Operations
   alias Beatgrid.Operations.Operation
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Repo
   alias Beatgrid.Settings
   alias Beatgrid.Tagging
-  alias Beatgrid.Workers.{GainApplyWorker, LoudnessWorker}
+  alias Beatgrid.Workers.{AnalyzeWorker, GainApplyWorker, LoudnessWorker}
 
   @adapter Application.compile_env(
              :beatgrid,
@@ -412,7 +412,7 @@ defmodule Beatgrid.Loudness do
     try do
       with {:ok, _safe_path} <- safe_library_path(track.rel_path),
            :ok <- File.mkdir_p(Path.dirname(paths.original)),
-           :ok <- File.cp(abs_path(track), paths.original),
+           :ok <- FileCopy.copy(abs_path(track), paths.original),
            {:ok, lufs, peak} <- measure_now(paths.original) do
         gain = gain_db(lufs, peak)
         now = DateTime.utc_now(:second)
@@ -454,7 +454,7 @@ defmodule Beatgrid.Loudness do
   end
 
   defp apply_measured_gain(track, gain, batch_id, paths) do
-    with :ok <- File.cp(paths.original, paths.stage),
+    with :ok <- FileCopy.copy(paths.original, paths.stage),
          :ok <- @gain_adapter.apply(paths.stage, gain),
          {:ok, lufs, peak} <- measure_now(paths.stage),
          :ok <- prepare_publication(paths.stage, paths.ready),
@@ -509,7 +509,7 @@ defmodule Beatgrid.Loudness do
   # from the track's own directory, using an extension the scanner ignores.
   defp prepare_publication(stage, ready) do
     case File.rename(stage, ready) do
-      {:error, :exdev} -> File.cp(stage, ready)
+      {:error, :exdev} -> FileCopy.copy(stage, ready)
       result -> result
     end
   end
@@ -548,7 +548,7 @@ defmodule Beatgrid.Loudness do
            {:ok, backup} <- safe_library_path(op.to),
            true <- File.regular?(backup) || {:error, :backup_not_found},
            :ok <- File.mkdir_p(Path.dirname(target)),
-           :ok <- File.cp(backup, stage),
+           :ok <- FileCopy.copy(backup, stage),
            :ok <- non_empty_file(stage),
            :ok <- keep_genre(track, op, stage),
            {:ok, lufs, peak} <- restore_readings(stage) do
@@ -561,7 +561,8 @@ defmodule Beatgrid.Loudness do
           gain_applied_at: nil
         }
 
-        publish_restoration(track, op.id, attrs, stage, record_restore)
+        facts = if Operations.adopted_since?(op), do: FileInfo.audio_facts(stage)
+        publish_restoration(track, op.id, {facts, attrs}, stage, record_restore)
       end
     after
       File.rm(stage)
@@ -583,13 +584,14 @@ defmodule Beatgrid.Loudness do
 
   # A queued restore can lose its place while copying or measuring. Gain writes
   # lock the same row before recording and publishing their candidate audio.
-  defp publish_restoration(track, expected_id, attrs, stage, record_restore) do
+  defp publish_restoration(track, expected_id, {facts, attrs}, stage, record_restore) do
     Library.transact_publication(fn ->
       with %Track{} = current <-
              Tracks.lock_at_path(track.id, track.rel_path) || {:error, :source_changed},
            true <- current.status == :present || {:error, :track_unavailable},
            true <- current.tag_genre == track.tag_genre || {:error, :source_changed},
            %Operation{id: ^expected_id} <- Operations.latest_gain_operation(current.id),
+           {:ok, current} <- reread(current, facts),
            {:ok, updated} <- Tracks.update(current, Map.merge(attrs, new_verdict(current))),
            {:ok, _} <- record_restore.(),
            :ok <- swap_in(stage, current) do
@@ -599,6 +601,14 @@ defmodule Beatgrid.Loudness do
         _other_gain -> {:error, :gain_changed}
       end
     end)
+  end
+
+  # A copy adopted after this gain left its own length, beats and markers on the row.
+  defp reread(track, nil), do: {:ok, track}
+
+  defp reread(track, facts) do
+    with {:ok, _job} <- AnalyzeWorker.enqueue(track.id, prepare: true),
+         do: Tracks.replace_recording(track, facts)
   end
 
   # "Does not play" was said of the file that just left.

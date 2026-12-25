@@ -160,6 +160,9 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
       dir = MixDjVisionWorker.work_dir(mix.id, job.id)
       on_exit(fn -> File.rm_rf(dir) end)
 
+      File.mkdir_p!(dir)
+      File.write!(Path.join(dir, "video.mp4.part-Frag1"), "interrupted download")
+
       expect(Beatgrid.Video.FrameSamplerMock, :download_video, fn _url, ^dir ->
         path = Path.join(dir, "video.mp4")
         File.write!(path, "downloaded video")

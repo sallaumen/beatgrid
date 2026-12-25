@@ -1796,6 +1796,33 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert_push_event(view, "dj_hint", %{track: %{id: ^next_id}, planned_track_id: ^next_id})
   end
 
+  test "the next record is armed again after PLAY on the record on air doubled by hand", %{
+    conn: conn
+  } do
+    {set, [a, b]} = set_with_tracks([{"Dobrada", 100.0}, {"Próxima", 104.0}])
+    next_id = b.id
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{planned_track_id: ^next_id})
+    render_hook(view, "hint_armed", %{"deck" => "b", "track_id" => b.id})
+
+    render_hook(view, "deck_loaded", %{
+      "deck" => "b",
+      "track_id" => a.id,
+      "replaced_hint_id" => b.id
+    })
+
+    # PLAY takes the armed deck: the browser holds nothing after it.
+    render_hook(view, "deck_started", %{"deck" => "b", "track_id" => a.id})
+    assert_push_event(view, "dj_hint", %{track: %{id: ^next_id}, planned_track_id: ^next_id})
+
+    # PLAY after a pause leaves the other deck, and what is armed on it, alone.
+    render_hook(view, "hint_armed", %{"deck" => "a", "track_id" => b.id})
+    render_hook(view, "console_idle", %{})
+    render_hook(view, "deck_started", %{"deck" => "b", "track_id" => a.id})
+    refute_push_event(view, "dj_hint", %{})
+  end
+
   test "editing the planned record cannot reclaim a deck loaded by hand", %{conn: conn} do
     {set, [a, b]} = set_with_tracks([{"Sai", 100.0}, {"Entra", 104.0}])
     manual = insert(:track, tag_title: "Escolhida", duration_ms: 100_000)

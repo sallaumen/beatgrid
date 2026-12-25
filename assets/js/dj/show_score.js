@@ -84,6 +84,8 @@ export function createShow(ctx, transport, audioFor, onSettled) {
   let armed = false, timer, track = null, plan = null, plannedBpm, run = null
   const history = new Map(), skipped = new Set()
 
+  // Returns the run an interruption eased back to neutral: whoever settles the deck's params in
+  // the same task erases that ramp, and has to release it again.
   function finish(interrupt = false) {
     if (!run) return
     const {event, when, end, deck, release} = run
@@ -92,11 +94,14 @@ export function createShow(ctx, transport, audioFor, onSettled) {
     const expected = event.atMs + (now - when) * 1000 * run.rate
     const followsRecord = !deck.seeking() && Math.abs(pos - expected) <= 150
     if (now >= when && pos >= event.atMs && followsRecord) run.heard = true
-    let status
+    let status, released
     if (now >= end && pos >= event.endMs && followsRecord) {
       status = "played"
     } else if (interrupt) {
-      if (event.kind === "bass_lift" || !dryTaken(deck)) release(now)
+      if (event.kind === "bass_lift" || !dryTaken(deck)) {
+        release(now)
+        released = run
+      }
       if (run.heard) status = "interrupted"
       else skipped.add(event.id)
     } else return
@@ -107,10 +112,11 @@ export function createShow(ctx, transport, audioFor, onSettled) {
       history.set(event.id, settled)
       onSettled?.({...settled, deck: deck.id, trackId, title})
     }
+    return released
   }
 
   function cancel(deck) {
-    if (run && (!deck || deck === run.deck)) finish(true)
+    if (run && (!deck || deck === run.deck)) return finish(true)
   }
 
   function bind(deck) {

@@ -13,6 +13,8 @@ defmodule Beatgrid.RescueTest do
 
   alias Beatgrid.Audio.IntegrityCheckerMock
   alias Beatgrid.Audio.LoudnessMock
+  alias Beatgrid.Audio.Metadata
+  alias Beatgrid.Audio.Mock, as: AudioMock
   alias Beatgrid.GroupSessions
   alias Beatgrid.Library
   alias Beatgrid.Operations
@@ -20,7 +22,13 @@ defmodule Beatgrid.RescueTest do
   alias Beatgrid.Rescue
   alias Beatgrid.SetGroups
   alias Beatgrid.Sets.RecSetQuery
-  alias Beatgrid.Workers.{IntegrityCheckWorker, LoudnessWorker, RestoreBackupsWorker}
+
+  alias Beatgrid.Workers.{
+    AnalyzeWorker,
+    IntegrityCheckWorker,
+    LoudnessWorker,
+    RestoreBackupsWorker
+  }
 
   defp root, do: Library.library_root()
 
@@ -522,6 +530,7 @@ defmodule Beatgrid.RescueTest do
           "conflict-audio"
         )
 
+      stub(AudioMock, :read_metadata, fn _path -> {:ok, %Metadata{duration_ms: 200_000}} end)
       %{ghost: ghost, twin: twin, set: set, conflict: conflict}
     end
 
@@ -557,8 +566,9 @@ defmodule Beatgrid.RescueTest do
       assert File.read!(Path.join(root(), ctx.ghost.rel_path)) == "the-real-audio"
       refute File.exists?(Path.join(root(), ctx.twin.rel_path))
 
-      assert [only] = Library.Tracks.list_by([])
+      assert [only] = Library.Tracks.list_by(status: :present)
       assert only.id == ctx.ghost.id
+      assert Rescue.quarantined() == []
       assert [%{track_id: seat}] = RecSetQuery.rows_for_track(ctx.ghost.id)
       assert seat == ctx.ghost.id
       # the sync-conflict copy that was not chosen stays exactly where it was
@@ -585,7 +595,7 @@ defmodule Beatgrid.RescueTest do
       assert ghost_id == ctx.ghost.id
       assert {:ok, restored} = Rescue.restore_from_quarantine(ctx.twin)
       assert restored.id == ctx.ghost.id
-      assert [_only] = Library.Tracks.list_by([])
+      assert [_only] = Library.Tracks.list_by(status: :present)
       assert Path.wildcard(Path.join(root(), "Forró Roots/*(2)*")) == []
     end
 
@@ -622,6 +632,11 @@ defmodule Beatgrid.RescueTest do
       judge_files()
       stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}} end)
 
+      stub(AudioMock, :read_metadata, fn path ->
+        lost? = File.read!(path) == "lost-original"
+        {:ok, %Metadata{duration_ms: if(lost?, do: 180_000, else: 230_000)}}
+      end)
+
       assert {:ok, adopted} = Rescue.adopt(ghost, :quarantine, ctx.twin.id)
       assert %{integrity_status: :ok, loudness_lufs: nil, gain_applied_at: nil} = adopted
       assert %{original_loudness_lufs: nil, gain_applied_db: nil} = adopted
@@ -631,10 +646,17 @@ defmodule Beatgrid.RescueTest do
       assert pending == ghost.id
 
       # the lost file's gain can still be undone, and the adopted copy survives it
+      {:ok, _} = Library.Tracks.update(Library.Tracks.get(ghost.id), %{beat_times_ms: [0, 612]})
       gain = Operations.latest_gain_operation(ghost.id)
       assert :undone = Operations.undo_operation(gain)
       assert File.read!(Path.join(root(), ghost.rel_path)) == "lost-original"
-      aside = Path.join("_Quarantine", Path.basename(ghost.rel_path))
+
+      # and the copy's length and beats leave with it
+      assert %{duration_ms: 180_000, beat_times_ms: nil, loudness_lufs: -20.0} =
+               Library.Tracks.get(ghost.id)
+
+      # its old name in quarantine still belongs to the entry it came from
+      aside = "_Quarantine/Edmilson Sanfoneiro - Agora Vou Dançar (2).mp3"
       assert File.read!(Path.join(root(), aside)) == "the-real-audio"
     end
 
@@ -648,6 +670,85 @@ defmodule Beatgrid.RescueTest do
 
       assert %{integrity_status: :missing_file, loudness_lufs: nil} = ghost
       assert %{content_sha256: nil, file_size_bytes: nil} = ghost
+    end
+
+    test "undoing gives the quarantined copy its own entry back", ctx do
+      judge_files()
+
+      # Another name and no recorded origin: only its entry leads to this file.
+      copy =
+        insert(:track,
+          status: :quarantined,
+          tag_artist: "Edmilson Sanfoneiro",
+          tag_title: "Agora Vou Dançar",
+          norm_artist: "edmilson sanfoneiro",
+          norm_title: "agora vou dancar",
+          rel_path: "_Quarantine/9bZkp7q19f0.mp3",
+          rating: 9,
+          personal_note: "ao vivo"
+        )
+
+      write_file(copy.rel_path, "live audio")
+
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :quarantine, copy.id)
+      refute Enum.any?(Rescue.quarantined(), &(&1.track.id == copy.id))
+      refute Enum.any?(Library.Tracks.list_by(status: :present), &(&1.id == copy.id))
+
+      assert {:ok, _ghost} = Rescue.undo_adoption(adopted)
+
+      assert %{track: back, file?: true} =
+               Enum.find(Rescue.quarantined(), &(&1.track.id == copy.id))
+
+      assert {back.rel_path, back.rating, back.personal_note} == {copy.rel_path, 9, "ao vivo"}
+
+      # and it can be chosen again
+      assert {:ok, _} = Rescue.adopt(Library.Tracks.get(ctx.ghost.id), :quarantine, copy.id)
+    end
+
+    test "the adopted copy is measured again and keeps only what the DJ wrote", ctx do
+      judge_files()
+
+      stub(AudioMock, :read_metadata, fn _path ->
+        {:ok, %Metadata{duration_ms: 230_000, bitrate_kbps: 192, sample_rate_hz: 48_000}}
+      end)
+
+      by_hand = %{"ms" => 12_000, "type" => "intro", "source" => "manual"}
+      sung = %{"ms" => 30_000, "type" => "outro", "source" => "auto"}
+      sung = Library.Marker.with_vocal(sung, "Vem dançar")
+      exit_point = %{"ms" => 195_000, "type" => "outro", "source" => "auto", "drop_db" => 9.0}
+
+      {:ok, ghost} =
+        Library.Tracks.update(ctx.ghost, %{
+          duration_ms: 200_000,
+          bitrate_kbps: 320,
+          beat_times_ms: [0, 500],
+          bpm_detected: 120.0,
+          camelot_detected: "8A",
+          analyzed_at: ~U[2026-01-01 00:00:00Z],
+          bpm_manual: 98.0,
+          camelot_manual: "5A",
+          cue_points: [by_hand, sung, exit_point]
+        })
+
+      assert {:ok, adopted} = Rescue.adopt(ghost, :quarantine, ctx.twin.id)
+
+      assert %{duration_ms: 230_000, bitrate_kbps: 192, sample_rate_hz: 48_000} = adopted
+      assert %{beat_times_ms: nil, bpm_detected: nil, camelot_detected: nil} = adopted
+      assert %{analyzed_at: nil, bpm_manual: 98.0, camelot_manual: "5A"} = adopted
+      assert [^by_hand, phrase] = adopted.cue_points
+      assert Library.Marker.vocal_label(phrase) == "Vem dançar"
+      assert Library.Marker.outro(adopted) == nil
+
+      # beats, lyrics and markers follow; the volume waits for the DJ as before
+      assert [%{args: %{"prepare" => true}}] = all_enqueued(worker: AnalyzeWorker)
+      assert [%{args: loudness}] = all_enqueued(worker: LoudnessWorker)
+      refute loudness["prepare"]
+
+      # the copy leaves with its measurements
+      {:ok, _} = Library.Tracks.update(adopted, %{beat_times_ms: [0, 612], bpm_detected: 98.0})
+      assert {:ok, ghost} = Rescue.undo_adoption(adopted)
+      assert %{beat_times_ms: nil, bpm_detected: nil, duration_ms: nil} = ghost
+      assert by_hand in ghost.cue_points
     end
 
     test "refuses a file that is not one of the ghost's candidates", ctx do
