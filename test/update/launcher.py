@@ -118,6 +118,7 @@ class Outage(BaseException):
 class Toy(Station):
     """A real Git checkout. The two databases are lists, shared like one server."""
     cut = None
+    applied = {}
 
     def check_origin(self): pass
     def stopped(self): pass
@@ -130,8 +131,8 @@ class Toy(Station):
     def mix(self, *args, start=False): pass
     def release(self): pass
 
-    def query(self, _db, sql):
-        return {"SELECT version FROM schema_migrations": "1",
+    def query(self, db, sql):
+        return {"SELECT version FROM schema_migrations": self.applied.get(self.oid(db), "1"),
                 "SELECT pg_database_size(current_database())": "1000"}[sql]
 
     def pg(self, _binary, _db, *_args):
@@ -144,6 +145,11 @@ class Toy(Station):
     def build(self):
         for rel in self.generated:
             (self.root / rel).mkdir(parents=True, exist_ok=True)
+
+    def migrate(self):
+        if self.cut == "migrate":
+            raise Outage()
+        super().migrate()
 
     def swap(self, source, saved):
         self.names[saved] = self.names.pop(self.database)
@@ -206,8 +212,8 @@ class RecoveryTest(unittest.TestCase):
                 result = error
         return result, output.getvalue()
 
-    def outage(self):
-        app = self.station("boot")
+    def outage(self, cut="boot"):
+        app = self.station(cut)
         with self.assertRaises(Outage), contextlib.redirect_stdout(io.StringIO()):
             app.update()
         return app
@@ -222,6 +228,32 @@ class RecoveryTest(unittest.TestCase):
         self.assertNotEqual(git(self.root, "rev-parse", "HEAD"), self.old)
         self.assertIn(first.previous, output)
         self.assertFalse(first.pending.exists())
+
+    def test_a_new_version_opened_before_the_swap_stays_with_the_library_it_migrated(self):
+        # bin/dev applies the migrations by itself, and the DJ may not touch a song.
+        self.addCleanup(Toy.applied.clear)
+        for name, use in [("migrated", lambda: Toy.applied.update({"100": "1\n2"})),
+                          ("edited", lambda: self.library().append("a note from the party"))]:
+            with self.subTest(name):
+                first = self.outage("migrate")
+                use()
+                kept = list(self.library())
+                result, output = self.attempt(self.station())
+                self.assertIsNone(result)
+                self.assertNotEqual(git(self.root, "rev-parse", "HEAD"), self.old)
+                self.assertEqual((self.names["beatgrid_dev"], self.library()), ("100", kept))
+                self.assertNotIn("anteriores mantidos", output)
+                self.assertIn("Nada foi desfeito", output)
+                self.assertFalse(first.pending.exists())
+                git(self.root, "reset", "-q", "--hard", self.old)
+                Toy.applied.clear()
+
+    def test_an_unused_interruption_before_the_swap_goes_back(self):
+        self.outage("migrate")
+        result, output = self.attempt(self.station())
+        self.assertIsNone(result)
+        self.assertEqual(git(self.root, "rev-parse", "HEAD"), self.old)
+        self.assertIn("anteriores mantidos", output)
 
     def test_a_journal_without_the_inventory_never_replaces_the_library_in_use(self):
         first = self.outage()

@@ -117,7 +117,7 @@ class Station:
         self.candidate_id = None
         self.committed = False
         self.changed = self.switching = False
-        self.original = self.migrated = None
+        self.original = self.migrated = self.opened = None
 
     def paths(self, tag):
         self.tag = tag
@@ -135,7 +135,7 @@ class Station:
         data = dict(phase=phase, tag=self.tag, database=self.database, port=self.db_port,
                     cluster=self.cluster_id, old=self.old, new=self.new, existed=self.existed,
                     original=self.original_id, candidate=self.candidate_id,
-                    migrated=self.migrated)
+                    migrated=self.migrated, opened=self.opened)
         tmp = self.base / ("journal-" + secrets.token_hex(8))
         with tmp.open("x", encoding="utf8") as output:
             json.dump(data, output)
@@ -190,7 +190,19 @@ class Station:
                 print("Banco de antes da atualização:", self.previous)
                 print("Para atualizar, repita o comando.")
                 return None
-            require(self.git("rev-parse", "HEAD") in (self.old, self.new), "A versão mudou.")
+            head = self.git("rev-parse", "HEAD")
+            opened = data.get("opened")
+            if (current == self.original_id and phase != "committed" and opened and head != self.old
+                    and (head != self.new or self.state() != opened)):
+                # bin/dev ran the new version on the original database, which it migrates by
+                # itself. The old code does not know that schema.
+                self.finish()
+                print("A cabine foi aberta depois da interrupção, já com a versão nova. Nada foi desfeito.")
+                print("A versão e a biblioteca em uso ficam como estão. Pode abrir a cabine.")
+                print("Cópia de antes da atualização:", self.archive)
+                print("Para atualizar, repita o comando.")
+                return None
+            require(head in (self.old, self.new), "A versão mudou.")
             require(current == self.original_id or swapped, "Os bancos mudaram.")
             if phase == "committed":
                 # A worker may already have written. Never undo after this boundary.
@@ -293,6 +305,11 @@ class Station:
                                FROM public."{name}" t""")
         return self.query(db, " UNION ALL ".join(checks) + " ORDER BY 1")
 
+    def state(self):
+        """The library in use, with the migrations it has."""
+        versions = self.query(self.database, "SELECT version FROM schema_migrations").splitlines()
+        return "\n".join([*sorted(versions), self.inventory(self.database)])
+
     def snapshot(self, db):
         values = self.query(db, """
           SELECT count(*), (SELECT count(*) FROM rec_sets),
@@ -352,6 +369,7 @@ class Station:
         require(self.original_id.isdigit(), "Não encontrei o banco da biblioteca.")
         self.original = self.columns(self.database)
         self.before = self.snapshot(self.database)
+        self.opened = self.state()
         self.report()
         print(f"Versão {self.old[:8]} → {self.new[:8]}. Mudanças nas telas:")
         pages = self.git("diff", "--name-only", self.old, self.new, "--", "lib/beatgrid_web/live")
