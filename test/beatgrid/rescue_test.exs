@@ -852,6 +852,21 @@ defmodule Beatgrid.RescueTest do
       refute File.exists?(ctx.conflict)
     end
 
+    test "a legacy folder adoption without evidence cannot borrow the latest scan", ctx do
+      judge_files()
+      rel = Path.relative_to(ctx.conflict, root())
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :folder, rel)
+      [op] = Operations.list_by(track_id: adopted.id, kind: :adopt)
+
+      if Map.has_key?(op, :recording_sha256) do
+        op |> Ecto.Changeset.change(recording_sha256: nil, recorded_order: nil) |> Repo.update!()
+      end
+
+      assert :failed = Operations.undo_operation(op)
+      assert File.read!(Path.join(root(), adopted.rel_path)) == "conflict-audio"
+      refute File.exists?(ctx.conflict)
+    end
+
     test "undo cannot send a different file back to the conflict folder", ctx do
       rel = Path.relative_to(ctx.conflict, root())
       judge_files()

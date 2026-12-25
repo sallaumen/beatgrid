@@ -114,6 +114,16 @@ defmodule Beatgrid.OperationsTest do
       assert Operations.latest_adoption(track.id).status == :applied
     end
 
+    test "manual moves and batch history use the same order as recovery" do
+      track = insert(:track)
+      first = record_at_tick(track, :move, @earlier)
+      last = record_at_tick(track, :move, @later)
+      assert Operations.OperationQuery.latest_move_since(first) == {last.id, :applied}
+      assert [latest, previous] = Operations.recent_batches()
+      assert latest.batch_id == last.batch_id
+      assert previous.batch_id == first.batch_id
+    end
+
     test "the latest adoption belongs to the last operation" do
       track = insert(:track)
       record_at_tick(track, :adopt, @earlier)

@@ -941,6 +941,20 @@ defmodule Beatgrid.LoudnessTest do
     end
 
     @tag :tmp_dir
+    test "a substituted backup cannot overwrite the current recording", %{tmp_dir: root} do
+      track = insert(:track, rel_path: "_Inbox/backup.mp3")
+      write_library_file(root, track.rel_path, "original")
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+      expect(GainApplierMock, :apply, fn path, _ -> File.write(path, "gain") end)
+      assert {:ok, _} = Loudness.apply_gain(track)
+      gain = Operations.latest_gain_operation(track.id)
+      write_library_file(root, gain.to, "replacement")
+      assert :failed = Operations.undo_operation(gain)
+      assert File.read!(Path.join(root, track.rel_path)) == "gain"
+      assert File.read!(Path.join(root, gain.to)) == "replacement"
+    end
+
+    @tag :tmp_dir
     test "a lower random suffix does not prune the newest backup", %{tmp_dir: root} do
       track = insert(:track, rel_path: "_Inbox/repeated.mp3")
       write_library_file(root, track.rel_path, "original")
