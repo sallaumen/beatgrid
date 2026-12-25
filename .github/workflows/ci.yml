@@ -61,6 +61,16 @@ jobs:
       - run: mix compile --warnings-as-errors
       - run: mix lint
       - run: mix test
+        env:
+          NEXT_CHOICE_TRACES: ${{ runner.temp }}/next-choice
+      - name: Check that each ranking saw identical prefixes, pools and hidden answers
+        run: |
+          traces="$RUNNER_TEMP/next-choice"
+          for policy in current pulse rating; do
+            test "$(find "$traces/$policy" -name '*.txt' | wc -l)" -eq 72
+          done
+          node test/rigs/compare.mjs "$traces/current" "$traces/pulse"
+          node test/rigs/compare.mjs "$traces/current" "$traces/rating"
 
   audio-python:
     name: audio analysis (Python CPU)
