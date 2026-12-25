@@ -1,7 +1,22 @@
 defmodule BeatgridWeb.MixPresentation do
   @moduledoc "Shared display contract for the recording index and detail."
 
-  alias Beatgrid.Mixes.Segment
+  use BeatgridWeb, :verified_routes
+
+  alias Beatgrid.Mixes.{Mix, Segment}
+
+  @doc "Whether the recording has a local player and can supply a cut."
+  @spec playable?(Mix.t()) :: boolean()
+  def playable?(mix), do: is_nil(mix.audio_deleted_at) and is_binary(mix.audio_path)
+
+  @doc "Only a text query travels between the wanted list and a recording."
+  @spec wanted_query(map()) :: String.t()
+  def wanted_query(%{"q" => q}) when is_binary(q), do: q
+  def wanted_query(_), do: ""
+
+  @spec wanted_path(String.t()) :: String.t()
+  def wanted_path(""), do: ~p"/sets-online?aba=buscar"
+  def wanted_path(q), do: ~p"/sets-online?aba=buscar&q=#{q}"
 
   @doc "Recording status copy used by both screens."
   @spec status_label(:downloading | :analyzing | :ready | :failed) :: String.t()

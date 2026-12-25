@@ -122,6 +122,9 @@ defmodule Beatgrid.Sets do
   @spec list() :: [RecSet.t()]
   defdelegate list, to: RecSetQuery
 
+  @spec last_changed() :: RecSet.t() | nil
+  defdelegate last_changed, to: RecSetQuery
+
   @spec opening_titles([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => String.t()}
   defdelegate opening_titles(ids), to: RecSetQuery
 
@@ -208,12 +211,6 @@ defmodule Beatgrid.Sets do
       %{role: e.role, energy: Mixing.intensity(e.track), bpm: Library.effective(e.track).bpm}
     end)
   end
-
-  @doc "The next present track after the current member in the set's current order."
-  @spec next_present_after(Ecto.UUID.t(), Ecto.UUID.t()) :: Library.Track.t() | nil
-  defdelegate next_present_after(set_id, current_track_id),
-    to: RecSetQuery,
-    as: :next_present_track
 
   @doc """
   The Discotecagem console hint: the entry that follows `current_track_id` in the
@@ -353,11 +350,13 @@ defmodule Beatgrid.Sets do
 
     entries
     |> Enum.with_index(1)
-    |> Map.new(fn {%{track: track}, pos} ->
-      found = Map.get(flagged, pos, [])
+    # A group's queue can play a recording twice; what either seat lacks stays.
+    |> Enum.group_by(fn {%{track: track}, _pos} -> track.id end, fn {_entry, pos} -> pos end)
+    |> Map.new(fn {track_id, positions} ->
+      found = Enum.flat_map(positions, &Map.get(flagged, &1, []))
       in_order = for {issue, problem} <- @preflight_problems, issue in found, do: problem
-      problems = (Map.get(health, track.id, []) -- [:no_exit]) ++ in_order
-      {track.id, Enum.filter(Health.problems(), &(&1 in problems))}
+      problems = (Map.get(health, track_id, []) -- [:no_exit]) ++ in_order
+      {track_id, Enum.filter(Health.problems(), &(&1 in problems))}
     end)
   end
 

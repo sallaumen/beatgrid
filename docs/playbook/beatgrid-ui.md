@@ -25,6 +25,7 @@ Na preparação, o DJ precisa comparar faixas e prever o efeito de cada escolha.
 | Gêneros | Ler a regra de uma pasta, abrir a edição e cancelar. |
 | Recuperação de arquivos | Localizar um arquivo, ler o motivo e o caminho e encontrar as opções disponíveis. |
 | Montagem de sets | Selecionar um set no celular, ver sua sequência e abrir o mesmo set na cabine. |
+| Vistoria | Rodar com um arquivo ausente e ler, sem rolar, se a noite pode começar. Trocar de set e confirmar que o veredito anterior sumiu. |
 | Discotecagem | Distinguir a preparação do transporte. Identificar o estado de A e B e entrar e sair do modo viagem pelo teclado. |
 | Sets gravados | Encontrar uma gravação pela busca e abrir seu detalhe. |
 | Detalhe do set gravado | Localizar um trecho no tempo e conferir o início e o fim do recorte antes de criar a faixa. |

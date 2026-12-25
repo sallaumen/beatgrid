@@ -21,11 +21,12 @@ defmodule Beatgrid.Library.Tracks do
   defdelegate get_with_song(id), to: TrackQuery
   defdelegate playlist_candidates(titles), to: TrackQuery
   defdelegate present_title_matches(titles), to: TrackQuery
-  defdelegate present_hash?(sha), to: TrackQuery
+  defdelegate present_by_hash(sha), to: TrackQuery
   defdelegate present_track_ids_by_hashes(hashes), to: TrackQuery
   defdelegate present_youtube_files(video_ids), to: TrackQuery
   defdelegate present_youtube_track_ids(video_ids), to: TrackQuery
   defdelegate get_by_path(rel_path), to: TrackQuery
+  defdelegate list_at_path(rel), to: TrackQuery
   defdelegate all_tags(), to: TrackQuery
   defdelegate gain_candidates(projection), to: TrackQuery
   defdelegate loudness_readings(), to: TrackQuery
@@ -482,6 +483,16 @@ defmodule Beatgrid.Library.Tracks do
       nil -> List.delete_at(cues, index)
       updated -> cues |> List.replace_at(index, updated) |> Enum.sort_by(& &1["ms"])
     end
+  end
+
+  @doc """
+  Gives the track another recording: `facts` replace everything read from the old file and
+  the automatic markers go. The DJ's markers, phrases, tempo and key stay.
+  """
+  @spec replace_recording(Track.t(), map()) :: {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
+  def replace_recording(track, facts) do
+    with {:ok, track} <- replace_auto_markers(track, []),
+         do: update(track, Map.merge(Track.unread(), facts))
   end
 
   @doc "Refreshes detected structure while retaining manual structure and confirmed lyric positions."

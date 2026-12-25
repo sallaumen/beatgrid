@@ -7,7 +7,7 @@
 
 @media (min-width: 64rem) {
   .library-mix-table {
-    --mix-columns: 24px 28px minmax(160px, 1fr) 52px 48px 44px 74px 100px 28px;
+    --mix-columns: 24px 28px minmax(160px, 1fr) 52px 48px 44px 74px 100px 28px 28px;
   }
   .library-mix-table .lib-grid { grid-template-columns: var(--mix-columns); }
   .library-mix-table .lib-mix-energy,
@@ -17,11 +17,52 @@
 /* The extra meter is gain, shown with the wide list (`libwide` in app.css).
    Album joins it only once a full release column fits. */
 @container library (min-width: 80rem) {
-  .library-mix-table { --mix-columns: 24px 28px minmax(200px, 1fr) 58px 56px 50px 90px 56px 108px 28px; }
+  .library-mix-table { --mix-columns: 24px 28px minmax(200px, 1fr) 58px 56px 50px 90px 56px 108px 28px 28px; }
 }
 @media (min-width: 1920px) {
-  .library-mix-table { --mix-columns: 24px 28px minmax(18rem, 1.8fr) minmax(12rem, 1fr) 64px 64px 60px 100px 62px 116px 28px; }
+  .library-mix-table { --mix-columns: 24px 28px minmax(18rem, 1.8fr) minmax(12rem, 1fr) 64px 64px 60px 100px 62px 116px 28px 28px; }
 }
+
+/* Mixagem around a reference: each record sits where the pitch fader would have to go, so in
+   tempo order the list draws the fader's own slope through the one that asks. */
+.lib-refer { display: none; }
+.lib-fader { display: none; }
+@media (min-width: 64rem) {
+  .lib-refer { display: grid; }
+  .library-mix-table.library-ref-table {
+    --mix-columns: 24px 28px minmax(160px, 1fr) minmax(110px, 18rem) 52px 48px 128px 74px 28px 28px;
+  }
+  .library-ref-table .lib-mix-related { display: none; }
+  .library-ref-table .lib-fader { display: grid; grid-template-columns: 2rem minmax(0, 1fr); align-items: center; gap: .5rem; align-self: stretch; margin-block: -.25rem; }
+}
+@container library (min-width: 80rem) {
+  .library-mix-table.library-ref-table { --mix-columns: 24px 28px minmax(200px, 1fr) minmax(160px, 22rem) 58px 56px 140px 90px 56px 28px 28px; }
+}
+@media (min-width: 1920px) {
+  .library-mix-table.library-ref-table { --mix-columns: 24px 28px minmax(18rem, 1.8fr) minmax(12rem, 1fr) minmax(160px, 26rem) 64px 64px 144px 100px 62px 28px 28px; }
+}
+.lib-fader-label { color: var(--primary); font: 600 var(--text-body)/1 var(--font-mono); text-align: right; }
+.lib-fader-lane {
+  position: relative;
+  align-self: stretch;
+  background: linear-gradient(var(--border-strong), var(--border-strong)) 50% 0 / 1px 100% no-repeat;
+}
+.lib-fader-lane::before, .lib-fader-lane::after { content: ""; position: absolute; top: 50%; background: var(--primary); }
+.lib-fader-lane::before {
+  height: 2px;
+  margin-top: -1px;
+  left: calc(50% + min(0, var(--at)) * 47%);
+  width: calc(max(var(--at), -1 * var(--at)) * 47%);
+  opacity: .45;
+}
+.lib-fader-lane::after { left: calc(50% + var(--at) * 47%); width: 5px; height: 15px; margin: -7.5px 0 0 -2.5px; border-radius: 1px; }
+.lib-ref-row { background: color-mix(in srgb, var(--primary) 14%, transparent); outline: 1px solid color-mix(in srgb, var(--primary) 45%, transparent); outline-offset: -1px; }
+.lib-ref-row .lib-fader-lane::after { background: var(--text-primary); }
+.library-ref-table .lib-fader-scale { display: flex; justify-content: space-between; padding-inline-start: 2.5rem; font: 500 var(--text-caption)/1 var(--font-mono); letter-spacing: 0; }
+.lib-segments { display: inline-flex; padding: 2px; border: 1px solid var(--border-soft); border-radius: var(--radius-md); background: var(--surface-deep); }
+.lib-segments button { padding: .25rem .5rem; border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--text-body-sm); font-weight: 600; white-space: nowrap; }
+.lib-segments button:hover { color: var(--text-primary); }
+.lib-segments button[aria-pressed="true"] { background: color-mix(in srgb, var(--primary) 22%, transparent); color: var(--text-primary); }
 
 /* The recording in the row (library_waves.js): one ruler of five minutes for the whole list,
    its minutes drawn as hairlines, the length written where the sound ends. */

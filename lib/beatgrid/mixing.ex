@@ -143,7 +143,9 @@ defmodule Beatgrid.Mixing do
   # ---- ranking ----
 
   @doc """
-  Ranks candidate next tracks. Options:
+  Ranks candidate next tracks. The library shortlist keeps the highest-scoring
+  eligible copy of each file, skipping copies of the previous recording. Tracks
+  without a content digest keep their own identity. Options:
     * `:prev` — the previous track (`nil` for the opening; harmony/BPM then don't apply)
     * `:target_style` — the set's genre-folder key (nil = no style preference)
     * `:target_intensity` — the current section's energy target 0–1 (nil = no preference)
@@ -152,11 +154,21 @@ defmodule Beatgrid.Mixing do
   """
   @spec rank(keyword()) :: [suggestion()]
   def rank(opts \\ []) do
+    previous = opts[:prev] && recording_id(opts[:prev])
+
     opts
     |> Keyword.get(:exclude, [])
     |> candidate_pool(opts)
-    |> rank_pool(Keyword.delete(opts, :exclude))
+    |> score_pool(Keyword.delete(opts, :exclude))
+    |> Stream.reject(&(recording_id(&1.track) == previous))
+    |> Stream.uniq_by(&recording_id(&1.track))
+    |> Enum.take(Keyword.get(opts, :limit, @default_limit))
   end
+
+  defp recording_id(%{content_sha256: hash}) when is_binary(hash) and hash != "",
+    do: {:hash, hash}
+
+  defp recording_id(track), do: {:track, track.id}
 
   @doc """
   Ranks over an already-loaded candidate pool — the planner's per-slot path:
@@ -167,8 +179,11 @@ defmodule Beatgrid.Mixing do
   """
   @spec rank_pool([Track.t()], keyword()) :: [suggestion()]
   def rank_pool(pool, opts \\ []) do
+    pool |> score_pool(opts) |> Enum.take(Keyword.get(opts, :limit, @default_limit))
+  end
+
+  defp score_pool(pool, opts) do
     exclude = MapSet.new(Keyword.get(opts, :exclude, []))
-    limit = Keyword.get(opts, :limit, @default_limit)
     ctx = scoring_ctx(opts)
     adjustment = Keyword.get(opts, :adjustment, fn _ -> 0 end)
 
@@ -180,7 +195,6 @@ defmodule Beatgrid.Mixing do
       %{result | score: result.score + adjustment.(result)}
     end)
     |> Enum.sort_by(& &1.score, :desc)
-    |> Enum.take(limit)
   end
 
   @doc "Loads the SQL-filtered candidate pool (hard filters only; no scoring)."

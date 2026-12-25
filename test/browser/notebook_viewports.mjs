@@ -23,7 +23,7 @@ const viewports = [
 const destinations = [
   '/', '/importados', '/importados?origem=local', '/painel',
   '/revisao?aba=renames', '/revisao?aba=classifications', '/revisao?aba=auditoria',
-  '/dedup', '/generos', '/resgate', '/set', '/grupos', '/discotecagem', '/sets-online',
+  '/dedup', '/generos', '/resgate', '/set', '/grupos', '/vistoria', '/discotecagem', '/sets-online',
   '/jobs', '/manutencao', '/ajustes',
 ];
 

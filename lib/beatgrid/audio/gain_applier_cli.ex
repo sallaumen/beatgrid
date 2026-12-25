@@ -13,6 +13,7 @@ defmodule Beatgrid.Audio.GainApplierCli do
 
   alias Beatgrid.Audio.Ffprobe
   alias Beatgrid.Cli
+  alias Beatgrid.Library.FileCopy
 
   @mp3gain_step_db 1.5
   # A re-encode of one track runs well under a minute; two is generous headroom.
@@ -57,7 +58,7 @@ defmodule Beatgrid.Audio.GainApplierCli do
     tmp = Path.join(Path.dirname(path), ".gain-" <> Path.basename(path))
     args = ["-q", "-p", "-g", to_string(steps), tmp]
 
-    with :ok <- File.cp(path, tmp),
+    with :ok <- FileCopy.copy(path, tmp),
          {:ok, {_out, 0}} <-
            Cli.command(mp3gain, args, timeout(), stderr_to_stdout: true),
          :ok <- non_empty_file(tmp),

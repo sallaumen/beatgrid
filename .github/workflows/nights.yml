@@ -1,0 +1,51 @@
+# The two tests that play random nights in the booth use the same seeds on every pull
+# request, so a red check is always about the change. New seeds are played here, where a
+# red run is a defect nobody has met yet: the log names the seed and what the DJ did.
+name: Random nights
+
+on:
+  schedule:
+    - cron: "17 7 * * *" # 04:17 in São Paulo
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/nights.yml]
+
+env:
+  # Every run plays seeds of its own.
+  FIRST: ${{ github.run_number }}000
+
+jobs:
+  engine:
+    name: engine (300 nights)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: ENGINE_FIRST=$FIRST ENGINE_SESSIONS=300 node --test test/js/dj_engine_sessions.test.mjs
+
+  server:
+    name: server (300 sessions)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      MIX_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start isolated PostgreSQL 16
+        run: bash .github/scripts/test-postgres.sh
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-${{ runner.arch }}-mix-${{ hashFiles('.tool-versions') }}-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-mix-${{ hashFiles('.tool-versions') }}-
+      - run: mix deps.get --check-locked
+      - run: BOOTH_SEED=$FIRST BOOTH_SESSIONS=300 mix test test/beatgrid_web/live/booth_sessions_test.exs

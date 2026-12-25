@@ -54,6 +54,25 @@ defmodule Beatgrid.Library.Filename do
     end
   end
 
+  @doc "The stem, collision number (1 when there is none) and extension of a file name."
+  @spec split_number(String.t()) :: {String.t(), non_neg_integer(), String.t()}
+  def split_number(name) do
+    ext = Path.extname(name)
+    base = Path.basename(name, ext)
+
+    case Regex.run(~r/^(.*) \((\d+)\)$/, base) do
+      [_, stem, number] -> {stem, String.to_integer(number), ext}
+      _ -> {base, 1, ext}
+    end
+  end
+
+  @doc "Whether `name` is still `original`, or that name with the number a collision gave it."
+  @spec same_name?(String.t(), String.t()) :: boolean()
+  def same_name?(name, original) do
+    {stem, number, ext} = split_number(name)
+    match?({^stem, first, ^ext} when first <= number, split_number(original))
+  end
+
   @doc "Checks a literal review target without modifying the DJ's edit."
   @spec check_path(String.t()) :: :ok | {:error, Error.t()}
   def check_path(rel) do

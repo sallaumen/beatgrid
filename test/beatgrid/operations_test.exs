@@ -2,6 +2,7 @@ defmodule Beatgrid.OperationsTest do
   # async: false — undo_batch/1 touches disk and overrides :library_root.
   use Beatgrid.DataCase, async: false
 
+  alias Beatgrid.Library
   alias Beatgrid.Library.{NameSync, Tracks}
   alias Beatgrid.Operations
   alias Beatgrid.Organization
@@ -410,6 +411,94 @@ defmodule Beatgrid.OperationsTest do
       refute File.exists?(Path.join(root, "Forró/x.mp3"))
       assert Tracks.get(track.id).rel_path == "MPB/x.mp3"
       assert Tracks.get(track.id).genre_folder == "mpb"
+    end
+  end
+
+  describe "undoing after a later rename" do
+    setup do
+      insert(:genre_folder, key: "forro", display_name: "Forró", dir_name: "Forró")
+      Mox.stub(Beatgrid.Tagging.Mock, :write_genre, fn _path, _genre -> :ok end)
+      :ok
+    end
+
+    defp inbox_track(root, name) do
+      File.write!(Path.join(root, "_Inbox/#{name}"), "audio")
+      insert(:track, rel_path: "_Inbox/#{name}", filename: name)
+    end
+
+    @tag :tmp_dir
+    test "a move gives the folder back and keeps the name", %{tmp_dir: root} do
+      track = inbox_track(root, "dQw4w9WgXcQ.mp3")
+      {:ok, moved, batch} = Library.move_to_folder(track, "forro")
+      {:ok, _} = Library.rename(moved, "Trio - Xote.mp3")
+
+      assert {:ok, %{failed: 0}} = Operations.undo_batch(batch)
+      assert Tracks.get(track.id).rel_path == "_Inbox/Trio - Xote.mp3"
+      assert File.read!(Path.join(root, "_Inbox/Trio - Xote.mp3")) == "audio"
+    end
+
+    @tag :tmp_dir
+    test "a number the move itself added goes away with the move", %{tmp_dir: root} do
+      File.mkdir_p!(Path.join(root, "Forró"))
+      File.write!(Path.join(root, "Forró/x.mp3"), "other song")
+      track = inbox_track(root, "x.mp3")
+      {:ok, %{rel_path: "Forró/x (2).mp3"}, batch} = Library.move_to_folder(track, "forro")
+
+      assert {:ok, %{failed: 0}} = Operations.undo_batch(batch)
+      assert Tracks.get(track.id).rel_path == "_Inbox/x.mp3"
+    end
+
+    @tag :tmp_dir
+    test "a name and a folder approved together both go back", %{tmp_dir: root} do
+      File.mkdir_p!(Path.join(root, "Forró"))
+      File.write!(Path.join(root, "Forró/y.mp3"), "other song")
+      track = inbox_track(root, "x.mp3")
+      from = %{track_id: track.id, from_rel_path: track.rel_path}
+
+      rename =
+        Repo.insert!(
+          struct!(
+            Beatgrid.Library.RenameSuggestion,
+            Map.merge(from, %{from_filename: "x.mp3", to_filename: "y.mp3"})
+          )
+        )
+
+      {:ok, move} =
+        Organization.create_suggestion(
+          Map.merge(from, %{to_genre_folder: "forro", source: :claude})
+        )
+
+      assert {:ok, %{applied: 2, batch_id: batch}} =
+               Beatgrid.Review.apply_selected([rename.id, move.id])
+
+      assert Tracks.get(track.id).rel_path == "Forró/y (2).mp3"
+      assert {:ok, %{failed: 0}} = Operations.undo_batch(batch)
+      assert Tracks.get(track.id).rel_path == "_Inbox/x.mp3"
+    end
+
+    @tag :tmp_dir
+    test "a Revisão rename leaves the name the DJ typed since", %{tmp_dir: root} do
+      track = inbox_track(root, "x.mp3")
+
+      suggestion =
+        Repo.insert!(%Beatgrid.Library.RenameSuggestion{
+          track_id: track.id,
+          from_rel_path: track.rel_path,
+          from_filename: "x.mp3",
+          to_filename: "y.mp3"
+        })
+
+      assert {:ok, %{applied: 1, batch_id: batch}} =
+               Beatgrid.Review.apply_selected([suggestion.id])
+
+      {:ok, _} = Library.rename(Tracks.get(track.id), "z.mp3")
+      assert {:ok, %{undone: 0, failed: 1}} = Operations.undo_batch(batch)
+      assert Tracks.get(track.id).filename == "z.mp3"
+
+      # Back to the reviewed name by hand, the undo is available again.
+      {:ok, _} = Library.rename(Tracks.get(track.id), "y.mp3")
+      assert {:ok, %{undone: 1, failed: 0}} = Operations.undo_batch(batch)
+      assert Tracks.get(track.id).filename == "x.mp3"
     end
   end
 

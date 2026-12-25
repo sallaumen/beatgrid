@@ -87,9 +87,9 @@ for (const name of ["webkit", "chromium"]) {
     await reserve.getByText("Reserva: 6 músicas").waitFor({timeout: 15_000})
     const after = await playing(page, previous, before.at)
     assert.equal(after.deck, before.deck, "the return of the server moves nothing")
-    await page.locator("#dj-queue-title").getByText("Fila 2/4").waitFor({state: "attached", timeout: 10_000})
+    await page.locator("#dj-queue-title").getByText("Fila 2/5").waitFor({state: "attached", timeout: 10_000})
     assert.deepEqual(errors, [])
-    console.log(`booth reserve in ${name}: five passages without a server, and the queue came back in place`)
+    console.log(`booth reserve in ${name}: five passages without a server past a broken file, and the queue came back in place`)
   } catch (error) {
     console.error(diagnose())
     throw error

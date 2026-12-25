@@ -527,6 +527,12 @@ a file that cannot be read leaves the lane plain.
   one of loudness (`assets/js/library_waves.js`): the width is the length, the height
   is not scaled to the record's own peak, and the color is the folder's. The keys (J/K)
   open their row's wave; a mouse never moves the rows under it.
+- **The set's tape.** In Montagem de sets the running order carries one tape
+  (`assets/js/set_tape.js`): each record is as tall as it is long and hangs at its
+  tempo, solid instead of barred because a row is only 40 to 100px. Between two
+  records it bends in `primary` when the tempo carries, tears with an `amber` bar as
+  wide as the jump, and rests on a `green` dotted line. A new order glides from where
+  each record was. That is the only motion of the list.
 - The bars cover about 0.3s each on a four-minute record. They place a section,
   never a beat; beat work stays with the booth's scrolling wave.
 
@@ -536,6 +542,13 @@ record on air in letters read from ten meters, its wave lit to the needle, the n
 underneath. It leaves the 8 to 13px band on purpose, keeps the palette and the wave's
 rules, and never shows what comes next. A change of record leaves to the left and
 arrives from the right, in 260ms and 420ms, because it is watched from afar.
+
+### The reference
+In Mixagem one record can ask the library what mixes with it (`R`). It is the pitch
+fader at rest: every other record sits left or right of it by the tempo it would have to
+give up, in BPM and in `primary`, and says its key as a relation ("vizinho",
+"relativo") instead of a second code to decode. In tempo order the marks draw the
+fader's slope through the one that asked, which stays in the middle of the screen.
 
 ### Keys on the controls
 `?` in the booth draws each key on the control it moves, in `ink` with `base`

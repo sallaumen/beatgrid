@@ -4,8 +4,12 @@ defmodule Beatgrid.Playback.QuietMode do
   preparation keep their usual queue limits, including during playback.
 
   Each player holds a claim while it needs silence. Closing a tab or pausing a
-  preview releases only its claim. Work resumes when the last player releases
-  it or its monitored process exits.
+  preview releases only its claim. Work resumes a while after the last claim ends.
+
+  The wait covers a silence that is not the end of the music. The DJ pauses between two
+  records, or the connection falls and the record goes on in the browser, or the app
+  just started and its booth is about to come back. A job let out in that gap would run
+  through the rest of the set.
 
   This is intentionally small and process-local: Beatgrid is a single-user local
   app, and audio smoothness matters more than continuing background throughput
@@ -26,14 +30,26 @@ defmodule Beatgrid.Playback.QuietMode do
   @spec deactivate(GenServer.server()) :: :ok | {:error, term()}
   def deactivate(server \\ __MODULE__), do: GenServer.call(server, {:deactivate, self()})
 
+  @doc "Keeps maintenance paused for the grace period, as after a claim."
+  @spec hold(GenServer.server()) :: :ok
+  def hold(server \\ __MODULE__), do: GenServer.call(server, :hold)
+
+  @doc "Whether maintenance is paused, which outlasts the music by the grace period."
   @spec active?(GenServer.server()) :: boolean()
   def active?(server \\ __MODULE__), do: GenServer.call(server, :active?)
+
+  @doc "Whether something may be playing: a claim, or one whose connection just fell."
+  @spec sounding?(GenServer.server()) :: boolean()
+  def sounding?(server \\ __MODULE__), do: GenServer.call(server, :sounding?)
 
   @impl GenServer
   def init(opts) do
     {:ok,
      %{
        owners: %{},
+       hold: nil,
+       lost?: false,
+       grace_ms: Keyword.get_lazy(opts, :grace_ms, &grace_ms/0),
        controller: Keyword.get(opts, :controller),
        scope: Keyword.get(opts, :scope)
      }}
@@ -41,7 +57,7 @@ defmodule Beatgrid.Playback.QuietMode do
 
   @impl GenServer
   def handle_call({:activate, owner}, _from, state) do
-    result = if map_size(state.owners) == 0, do: controller(state).pause(scope(state)), else: :ok
+    result = if paused?(state), do: :ok, else: controller(state).pause(scope(state))
     owners = Map.put_new_lazy(state.owners, owner, fn -> Process.monitor(owner) end)
     {:reply, result, %{state | owners: owners}}
   end
@@ -51,27 +67,57 @@ defmodule Beatgrid.Playback.QuietMode do
     {:reply, result, state}
   end
 
-  def handle_call(:active?, _from, state), do: {:reply, map_size(state.owners) > 0, state}
+  def handle_call(:active?, _from, state), do: {:reply, paused?(state), state}
+
+  def handle_call(:sounding?, _from, state),
+    do: {:reply, state.owners != %{} or (state.hold != nil and state.lost?), state}
+
+  def handle_call(:hold, _from, state) do
+    if not paused?(state), do: controller(state).pause(scope(state))
+    {result, state} = hold_claim(%{state | lost?: false})
+    {:reply, result, state}
+  end
 
   @impl true
-  def handle_info({:DOWN, ref, :process, pid, _reason}, %{owners: owners} = state)
+  def handle_info({:DOWN, ref, :process, pid, reason}, %{owners: owners} = state)
       when is_map_key(owners, pid) and :erlang.map_get(pid, owners) == ref do
-    {_result, state} = release(state, pid)
+    # A page the DJ left took its audio along. Any other end may be only the connection's.
+    {_result, state} = release(state, pid, reason != {:shutdown, :left})
+    {:noreply, state}
+  end
+
+  def handle_info({:release_hold, ref}, %{hold: ref} = state) do
+    state = %{state | hold: nil}
+    if not paused?(state), do: controller(state).resume(scope(state))
     {:noreply, state}
   end
 
   def handle_info(_msg, state), do: {:noreply, state}
 
-  defp release(state, owner) do
+  defp release(state, owner, lost? \\ false) do
     case Map.pop(state.owners, owner) do
       {nil, _owners} ->
         {:ok, state}
 
       {ref, owners} ->
         Process.demonitor(ref, [:flush])
-        result = if map_size(owners) == 0, do: controller(state).resume(scope(state)), else: :ok
-        {result, %{state | owners: owners}}
+        state = %{state | owners: owners, lost?: lost?}
+        if owners == %{}, do: hold_claim(state), else: {:ok, state}
     end
+  end
+
+  defp paused?(state), do: state.owners != %{} or state.hold != nil
+
+  defp hold_claim(%{grace_ms: 0} = state), do: {controller(state).resume(scope(state)), state}
+
+  defp hold_claim(state) do
+    ref = make_ref()
+    Process.send_after(self(), {:release_hold, ref}, state.grace_ms)
+    {:ok, %{state | hold: ref}}
+  end
+
+  defp grace_ms do
+    :beatgrid |> Application.fetch_env!(__MODULE__) |> Keyword.fetch!(:grace_ms)
   end
 
   defp controller(%{controller: controller}) when is_atom(controller) and not is_nil(controller),
