@@ -71,6 +71,11 @@ async function findWantedTrack(page) {
   await page.locator('#recordings-wanted-tab').press('Enter');
   await page.locator('#wanted-scroll').waitFor();
   const query = page.locator('#mix-query');
+  await query.fill('nenhuma-faixa-nesta-lista');
+  await page.waitForURL(url => url.searchParams.get('q') === 'nenhuma-faixa-nesta-lista');
+  await page.locator('#mix-search-clear').press('Enter');
+  await page.waitForFunction(() => document.activeElement?.id === 'mix-query' &&
+    document.activeElement.value === '');
   await query.fill('feira varanda');
   await page.waitForURL(url => url.searchParams.get('q') === 'feira varanda');
   await page.locator('#wanted-tracks section:nth-child(2)').waitFor({state: 'detached'});

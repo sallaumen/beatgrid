@@ -228,10 +228,11 @@ defmodule BeatgridWeb.MixesLive do
                 <span class="sr-only">{length(@visible_mixes)} de {length(@mixes)} gravações</span>
               <% end %>
             </h2>
-            <span
-              :if={if @wanted?, do: @tracks != [], else: @visible_mixes != []}
-              class="hidden text-body-sm text-ink-muted desk:inline"
-            >
+            <%!-- Keep the form in place when an empty search becomes a full list again. --%>
+            <span class={[
+              "hidden text-body-sm text-ink-muted desk:inline",
+              if(@wanted?, do: @tracks == [], else: @visible_mixes == []) && "invisible"
+            ]}>
               ↑ ↓ Percorrer · ← → Ações · Esc Voltar à busca
             </span>
             <form
