@@ -4,6 +4,8 @@ on:
     paths:
       - '.github/workflows/macos.yml'
       - 'macos/**'
+      - 'bin/atualizar-cabine'
+      - 'test/update/**'
       - 'test/macos/**'
       - 'config/runtime.exs'
   workflow_dispatch:
@@ -12,6 +14,35 @@ permissions:
   contents: read
 
 jobs:
+  station:
+    name: Recover the source installation after power loss
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - name: Start a private PostgreSQL cluster on this runner
+        run: |
+          brew list --versions postgresql@16 || brew install postgresql@16
+          bin="$(brew --prefix postgresql@16)/bin"
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/initdb" -D "$RUNNER_TEMP/station" -U postgres --locale=C --encoding=UTF8 --auth=trust
+          "$bin/pg_ctl" -D "$RUNNER_TEMP/station" -l "$RUNNER_TEMP/station.log" -o "-h 127.0.0.1 -p 5434 -k /tmp" -w start
+      - name: Prepare the target and interrupt the update
+        run: |
+          trap 'pg_ctl -D "$RUNNER_TEMP/station" -w stop' EXIT
+          python3 test/update/launcher.py
+          env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 MIX_ENV=test mix deps.get --check-locked
+          env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 MIX_ENV=test mix assets.setup
+          env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 MIX_ENV=test mix assets.build
+          python3 test/update/station.py
+
   package:
     strategy:
       fail-fast: false
