@@ -1,7 +1,7 @@
 defmodule Beatgrid.Imports.OpeningPair do
   @moduledoc "Build a connected set from the first two distinct, exact matches on an import receipt."
 
-  alias Beatgrid.{Error, Playback, Sets}
+  alias Beatgrid.{Error, Library, Playback, Sets}
   alias Beatgrid.Library.{Health, Tracks}
   alias Beatgrid.Sets.RecSet
 
@@ -29,7 +29,10 @@ defmodule Beatgrid.Imports.OpeningPair do
     cond do
       Playback.quiet_mode_active?() or not is_nil(Playback.now_playing().track_id) ->
         {:error,
-         Error.new(:busy, "Cabine em uso. Abra este lote de novo quando terminar de tocar.")}
+         Error.new(
+           :busy,
+           "Áudio em uso. Ao terminar, feche o player ou encerre a sessão na cabine e tente de novo."
+         )}
 
       available?(first, tracks[a], matches) and available?(second, tracks[b], matches) ->
         name = RecSet.merged_name(Path.rootname(first.filename), Path.rootname(second.filename))
@@ -55,6 +58,19 @@ defmodule Beatgrid.Imports.OpeningPair do
 
   defp available?(row, track, matches) do
     matches[row.sha] == row.ids and track.content_sha256 == row.sha and
-      is_nil(Health.blocking_problem(track))
+      is_nil(Health.blocking_problem(track)) and present_on_disk?(track)
+  end
+
+  # A receipt can outlive its files. Stat the two copies without decoding them.
+  defp present_on_disk?(track) do
+    root = Path.expand(Library.library_root())
+    path = Path.expand(track.rel_path, root)
+
+    with true <- String.starts_with?(path, root <> "/"),
+         {:ok, %{type: :regular, size: size, access: access}} <- File.stat(path) do
+      access in [:read, :read_write] and size > 0 and size == track.file_size_bytes
+    else
+      _ -> false
+    end
   end
 end

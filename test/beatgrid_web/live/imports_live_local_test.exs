@@ -446,7 +446,7 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
 
     try do
       view |> element("#local-first-pair") |> render_click()
-      assert has_element?(view, "#local-pair [role=alert]", "em uso")
+      assert has_element?(view, "#local-pair [role=alert]", "feche o player")
       assert Sets.list() == []
       assert Playback.now_playing().track_id == id
     after
@@ -470,6 +470,23 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
     assert has_element?(view, "#local-first-pair")
     [first | _] = job.args["items"]
     insert(:track, content_sha256: first["sha256"])
+    view |> element("#local-first-pair") |> render_click()
+    assert has_element?(view, "#local-pair [role=alert]", "Confira")
+    assert Sets.list() == []
+  end
+
+  @tag :tmp_dir
+  test "a copied file missing on disk prevents a silent handoff to an empty deck", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    {view, job} = completed_pair(conn, root)
+    assert has_element?(view, "#local-first-pair")
+    last = List.last(job.args["items"])
+    hash = last["sha256"]
+    %{^hash => [id]} = Tracks.present_track_ids_by_hashes([hash])
+    track = Tracks.get(id)
+    File.rename!(Path.join(root, track.rel_path), Path.join(root, "displaced.mp3"))
     view |> element("#local-first-pair") |> render_click()
     assert has_element?(view, "#local-pair [role=alert]", "Confira")
     assert Sets.list() == []
