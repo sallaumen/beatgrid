@@ -111,7 +111,7 @@ defmodule BeatgridWeb.BoothSessionsTest do
       {"reconnect", &reconnect(&1, session.conn)}
     ]
 
-    toggle = {"toggle AUTO", &SimulatedConsole.report(&1, "toggle_auto", %{})}
+    toggle = {"toggle AUTO", &SimulatedConsole.toggle_auto/1}
     toggles = List.duplicate(toggle, if(console.auto?, do: 1, else: 4))
 
     queue ++

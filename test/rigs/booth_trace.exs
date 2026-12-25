@@ -238,13 +238,20 @@ defmodule BeatgridWeb.BoothTraceTest do
     r(common ++ from_hint)
   end
 
-  @legacy_loop File.read!("lib/beatgrid_web/live/discotecagem_live.ex")
-               |> String.contains?(~s|handle_event("toggle_loop"|)
+  @server File.read!("lib/beatgrid_web/live/discotecagem_live.ex")
+  @legacy_auto String.contains?(@server, ~s|handle_event("toggle_auto"|)
+  @legacy_loop String.contains?(@server, ~s|handle_event("toggle_loop"|)
 
   defp run(%{view: v}, {:ev, "toggle_loop", _}) do
     if @legacy_loop,
       do: render_hook(v, "toggle_loop", %{}),
       else: render_hook(v, "set_loop", %{"on" => not assigns(v).place.loop})
+  end
+
+  defp run(%{view: v}, {:ev, "toggle_auto", _}) do
+    if @legacy_auto,
+      do: render_hook(v, "toggle_auto", %{}),
+      else: render_hook(v, "set_auto", %{"on" => not assigns(v).auto?})
   end
 
   defp run(%{view: v}, {:ev, name, params}), do: render_hook(v, name, params)
@@ -360,7 +367,7 @@ defmodule BeatgridWeb.BoothTraceTest do
 
   defp flush(acc \\ []) do
     receive do
-      {_ref, {:push_event, "dj_loop", _}} -> flush(acc)
+      {_ref, {:push_event, event, _}} when event in ["dj_loop", "dj_auto"] -> flush(acc)
       {_ref, {:push_event, name, payload}} -> flush([{name, slim(payload)} | acc])
       :show_started -> flush([:show_started | acc])
       _ -> flush(acc)
@@ -386,6 +393,7 @@ defmodule BeatgridWeb.BoothTraceTest do
   defp clean(html) do
     html
     |> String.replace(~s( phx-click="toggle_loop"), "")
+    |> String.replace(~s(phx-click="toggle_auto"), ~s(data-dj-auto="true"))
     |> String.replace(~r{<option value="S[12]".*?</option>}s, "")
     |> String.replace(
       ~r{(id="phx-[^"]*"|data-phx-(session|static)="[^"]*"|csrf-token" content="[^"]*"|name="_csrf_token"[^>]*)},

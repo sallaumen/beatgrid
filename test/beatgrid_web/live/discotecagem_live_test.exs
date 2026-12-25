@@ -915,11 +915,13 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     # the shortcut-feedback toast pill (hook-owned, hidden by default)
     assert html =~ "dj-toast"
 
-    # AUTO starts on; toggling drops the panel's AUTO note and tells the engine
+    # The console reports its choice. A duplicate report leaves the switch alone.
     assert has_element?(view, "[data-auto=true] .dj-fire-legend-note", "adianta o AUTO")
-    render_click(view, "toggle_auto", %{})
+    assert has_element?(view, "button[data-dj-auto][aria-pressed=true]")
+    render_hook(view, "set_auto", %{"on" => false})
+    render_hook(view, "set_auto", %{"on" => false})
     assert has_element?(view, "#dj-details-trans .dj-tool-body[data-auto=false]")
-    assert_push_event(view, "dj_auto", %{on: false})
+    assert has_element?(view, "button[data-dj-auto][aria-pressed=false]")
   end
 
   test "playing a set loads deck A and shows the queue with the pointer", %{conn: conn} do

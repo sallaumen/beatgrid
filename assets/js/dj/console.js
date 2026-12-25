@@ -349,13 +349,12 @@ export const DjConsole = {
     })
     this.handleEvent("dj_reserve", ({hints}) => this.reserve.set(hints))
     this.onTransportClick = event => {
+      if (event.target.closest?.("[data-dj-auto]")) return this.actAuto(true)
       if (event.target.closest?.("#dj-set-loop")) return this.actLoop()
-      const command = !this.online && event.target.closest?.("[phx-click]")?.getAttribute("phx-click")
-      if (command !== "toggle_auto" && command !== "stop_all") return
+      if (this.online || !event.target.closest?.('[phx-click="stop_all"]')) return
       event.preventDefault()
       event.stopPropagation()
-      if (command === "stop_all") this.stopBooth()
-      else this.actAuto()
+      this.stopBooth()
     }
     this.booth = this.el.closest("#dj-booth")
     this.booth.addEventListener("click", this.onTransportClick, true)
@@ -363,16 +362,6 @@ export const DjConsole = {
     this.handleEvent("dj_hint_clear", () => {
       this.session.clearHints()
       this.engine.clearHint()
-    })
-    this.handleEvent("dj_auto", ({on}) => {
-      this.engine.setAuto(on)
-      this.log(on ? "AUTO ligado" : "AUTO desligado")
-      // O toast confirma o estado REAL só quando foi a tecla A que
-      // pediu — o dj_auto do mount/resync não vira aviso fantasma.
-      if (this._autoKeyAt && performance.now() - this._autoKeyAt < 2500) {
-        this._autoKeyAt = null
-        this.toast(on ? "AUTO ligado" : "AUTO desligado")
-      }
     })
     this.handleEvent("dj_stop", () => this.stopBooth())
 
@@ -753,15 +742,14 @@ export const DjConsole = {
     return this.loopOn
   },
 
-  actAuto() {
-    if (!this.online) {
-      const on = !this.engine.snapshot().auto
-      this.engine.setAuto(on)
-      this.notice(on ? "AUTO ligado" : "AUTO desligado")
-      return
-    }
-    this._autoKeyAt = performance.now()
-    this.pushEvent("toggle_auto", {})
+  actAuto(clicked = false) {
+    const on = !this.engine.snapshot().auto
+    // Ending a natural rest can report track_ended inside setAuto.
+    if (this.online) this.pushEvent("set_auto", {on})
+    this.engine.setAuto(on)
+    const message = on ? "AUTO ligado" : "AUTO desligado"
+    if (clicked && this.online) this.log(message)
+    else this.notice(message)
   },
 
   // , and . walk a stopped deck's needle through its sung lines: the same cue
