@@ -152,17 +152,16 @@ export function mountSetTape(scroll) {
     const now = places(), moved = [...now].some(([id, {n}]) => before.has(id) && before.get(id).n !== n)
     if (!moved || matchMedia("(prefers-reduced-motion: reduce)").matches) return
     const seen = y => y > -100 && y < scroll.clientHeight
-    const jump = ([id, {n}]) => Math.abs(n - (before.get(id)?.n ?? n))
-    const [carriedId] = [...now].reduce((a, b) => jump(b) > jump(a) ? b : a)
+    const duration = 200
     for (const [id, {row, y}] of now) {
+      // The record in hand is already where the DJ put it, over the ones that make room.
+      if (row.contains(document.activeElement)) { row.animate([{zIndex: 2}, {zIndex: 2}], duration); continue }
       const old = before.get(id)?.y
       if (old === undefined || old === y || !seen(y)) continue
       // From out of sight, only the side it came from.
       const by = seen(old) ? old - y : Math.sign(old - y) * 48
-      // The one that moved passes over the others, never under them.
-      const zIndex = id === carriedId ? 2 : "auto"
-      row.animate([{transform: `translateY(${by}px)`, zIndex}, {transform: "none", zIndex}],
-        {duration: 200, easing: "cubic-bezier(.2, 0, 0, 1)"})
+      row.animate([{transform: `translateY(${by}px)`}, {transform: "none"}],
+        {duration, easing: "cubic-bezier(.2, 0, 0, 1)"})
     }
   }
 
