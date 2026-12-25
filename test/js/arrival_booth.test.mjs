@@ -20,7 +20,7 @@ function booth(t) {
     querySelector(selector) { return this.children.find(node => node.tagName === selector) },
   }
   const card = {getClientRects: () => [{}], querySelector: () => ({getClientRects: () => [{}]})}
-  const nodes = {"dj-booth": desk, "dj-console": {dataset: {setId: "dance"}}, "arrival-confirmation": panel}
+  const nodes = {"dj-audio-a": {paused: false, ended: false}, "dj-booth": desk, "dj-console": {dataset: {setId: "dance"}}, "arrival-confirmation": panel}
   globals(t, {
     window: win,
     sessionStorage: {setItem: (k, v) => storage.set(k, v), getItem: k => storage.get(k) ?? null, removeItem: k => storage.delete(k)},
@@ -172,6 +172,14 @@ test("in Modo viagem C answers the request the screen named last", t => {
   delete el.dataset.waiting
   show(hook, "1", "Primeira")
   assert.equal(toast.textContent, "Chegou “Primeira”. C toca em seguida.")
+})
+
+test("C in a silent booth says where the song went, not that it plays next", t => {
+  const {nodes, mount, show, key, panel} = booth(t)
+  nodes["dj-audio-a"].paused = true
+  show(mount(), "1", "Primeira")
+  key("c")
+  assert.equal(panel.querySelector("p").textContent, "Entrou na fila, no nº 2. Nada toca agora.")
 })
 
 test("a request arriving while Modo viagem still names another never changes what C plays", t => {

@@ -2,6 +2,7 @@
 // steal focus, or offer the library player while the booth owns the sound.
 import {controlKeepsKey} from "./dj/booth_keyboard.js"
 import {pageContext} from "./find.js"
+import {boothSounding} from "./keep_playing.js"
 import {mountTrackWave} from "./track_wave.js"
 
 export function arrivalKey(event, visible, blocked) {
@@ -258,7 +259,9 @@ export default {
     this.watch?.disconnect()
     this.el.dataset.done = ""
     const panel = byId("arrival-confirmation")
-    const text = "É a próxima. Nº " + this.done.position + " da fila."
+    // With the floor empty the queue arms nothing: the song waits at its number.
+    const {position} = this.done
+    const text = boothSounding() ? "É a próxima. Nº " + position + " da fila." : "Entrou na fila, no nº " + position + ". Nada toca agora."
     this.tripMessage("“" + this.el.dataset.title + "”. " + text)
     const phones = action("pfl", "")
     panel.replaceChildren(message(text), action("undo", "Desfazer"), phones)
