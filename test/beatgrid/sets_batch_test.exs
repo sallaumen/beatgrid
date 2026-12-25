@@ -154,6 +154,63 @@ defmodule Beatgrid.SetsBatchTest do
     refute_receive {:set_changed, ^id}, 100
   end
 
+  describe "carrying a selection" do
+    setup do
+      tracks = for n <- 1..5, do: rankable_track(n)
+      %{set: filled_set(tracks), tracks: tracks, order: Enum.map(tracks, & &1.id)}
+    end
+
+    test "the preview respects authored pauses, disabled transitions and suppressed cadence",
+         %{set: set, tracks: [_, b, c, d, e]} do
+      {:ok, _} = Sets.set_breather(set, b, true)
+      {:ok, _} = Sets.set_breather(set, c, false)
+      {:ok, _} = Sets.connect(set, d, %{"enabled" => false, "breather" => true})
+      {:ok, _} = Sets.connect(set, e, %{"type" => "cut"})
+
+      assert [
+               %{position: 2, leaves: %{breather: true}},
+               %{position: 3, leaves: %{breather: false}},
+               %{position: 4, enters: %{breather: true}, leaves: %{breather: false}}
+             ] = Sets.places(Sets.entries(set), [e.id])
+    end
+
+    test "a single change notification and exact undo for a scattered block",
+         %{set: set, tracks: [a, b, c, d, e], order: order} do
+      {:ok, _} = Sets.connect(set, b, %{"type" => "fade", "breather" => false})
+      {:ok, _} = Sets.set_breather(set, d, true)
+      before = Sets.entries(set)
+      id = set.id
+      Sets.subscribe_set(id)
+
+      assert {:ok, :unchanged} = Sets.move_block_for_undo(set, [b.id], 2, order)
+      refute_received {:set_changed, ^id}
+      assert {:ok, rewrite} = Sets.move_block_for_undo(set, [d.id, b.id], 4, order)
+      assert rewrite.order == [a.id, c.id, e.id, b.id, d.id]
+      assert Enum.map(Sets.entries(set), & &1.track.id) == rewrite.order
+      assert_receive {:set_changed, ^id}
+      refute_received {:set_changed, ^id}
+
+      assert :ok = Sets.restore_all(set, rewrite)
+      assert Sets.entries(set) == before
+    end
+
+    test "rejects stale orders, incomplete selections and newer decisions on the same order",
+         %{set: set, tracks: [_, b, c, _, _], order: order} do
+      assert {:error, %Beatgrid.Error{code: :track_not_in_set}} =
+               Sets.move_block_for_undo(set, [c.id, Ecto.UUID.generate()], 2, order)
+
+      assert {:ok, rewrite} = Sets.move_block_for_undo(set, [c.id], 2, order)
+
+      assert {:error, %Beatgrid.Error{code: :stale_order}} =
+               Sets.move_block_for_undo(set, [b.id], 1, order)
+
+      {:ok, _} = Sets.set_breather(set, b, true)
+      updated = Sets.entries(set)
+      assert {:error, %Beatgrid.Error{code: :stale_order}} = Sets.restore_all(set, rewrite)
+      assert Sets.entries(set) == updated
+    end
+  end
+
   describe "restore_all/2" do
     setup do
       tracks = for n <- 1..6, do: rankable_track(n)

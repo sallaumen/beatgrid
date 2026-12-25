@@ -4,6 +4,7 @@ defmodule BeatgridWeb.LibraryLive do
   alias BeatgridWeb.RecordOpening
 
   import BeatgridWeb.UI
+  import BeatgridWeb.UI.Format, only: [key_relation: 2, signed_tempo: 1]
 
   alias Beatgrid.Analysis
   alias Beatgrid.Library
@@ -2559,22 +2560,6 @@ defmodule BeatgridWeb.LibraryLive do
       <span class="lib-fader-lane" aria-hidden="true"></span>
     </div>
     """
-  end
-
-  defp signed_tempo(0), do: "0"
-  defp signed_tempo(n) when n > 0, do: "+#{n}"
-  defp signed_tempo(n), do: "−#{abs(n)}"
-
-  defp key_relation(nil, _key), do: nil
-  defp key_relation(_reference, nil), do: "sem tom"
-  defp key_relation(key, key), do: "mesmo tom"
-
-  defp key_relation(reference, key) do
-    cond do
-      not Camelot.compatible?(reference, key) -> "fora do tom"
-      Camelot.wheel_distance(reference, key) == 0 -> "relativo"
-      true -> "vizinho"
-    end
   end
 
   # The ruler of every wave in the table (RULER_MS in library_waves.js).

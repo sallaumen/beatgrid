@@ -6,6 +6,7 @@ defmodule BeatgridWeb.UI.Format do
   """
 
   alias Beatgrid.Library.GenreFolders
+  alias Beatgrid.Soundcharts.Camelot
 
   @folder_colors %{
     "mpb" => "#8b7bf0",
@@ -248,6 +249,26 @@ defmodule BeatgridWeb.UI.Format do
     do: Beatgrid.Library.effective(track).camelot
 
   def effective_camelot(_track), do: nil
+
+  @doc "Whole BPM relative to another recording, with the direction of change."
+  @spec signed_tempo(integer()) :: String.t()
+  def signed_tempo(0), do: "0"
+  def signed_tempo(n) when n > 0, do: "+#{n}"
+  def signed_tempo(n), do: "−#{abs(n)}"
+
+  @doc "The Camelot relationship as it appears in Mixagem and the running order."
+  @spec key_relation(String.t() | nil, String.t() | nil) :: String.t() | nil
+  def key_relation(nil, _key), do: nil
+  def key_relation(_reference, nil), do: "sem tom"
+  def key_relation(key, key), do: "mesmo tom"
+
+  def key_relation(reference, key) do
+    cond do
+      not Camelot.compatible?(reference, key) -> "fora do tom"
+      Camelot.wheel_distance(reference, key) == 0 -> "relativo"
+      true -> "vizinho"
+    end
+  end
 
   @doc "1–2 uppercase initials from an artist name (♪ when blank) — the cover placeholder text."
   def initials(nil), do: "♪"
