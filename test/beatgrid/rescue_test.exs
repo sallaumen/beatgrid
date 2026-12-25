@@ -836,6 +836,17 @@ defmodule Beatgrid.RescueTest do
       assert %{integrity_status: :missing_file} = Library.Tracks.get(adopted.id)
     end
 
+    test "undo cannot send a different file back to the conflict folder", ctx do
+      rel = Path.relative_to(ctx.conflict, root())
+      judge_files()
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :folder, rel)
+      path = Path.join(root(), adopted.rel_path)
+      File.write!(path, "another source")
+      assert {:error, :undo_failed} = Rescue.undo_adoption(adopted)
+      assert File.read!(path) == "another source"
+      refute File.exists?(ctx.conflict)
+    end
+
     test "the adopted copy gets its own volume, not the lost file's", ctx do
       gain_backup!(ctx.ghost, "lost-original")
 
@@ -878,6 +889,10 @@ defmodule Beatgrid.RescueTest do
       # its old name in quarantine still belongs to the entry it came from
       aside = "_Quarantine/Edmilson Sanfoneiro - Agora Vou Dançar (2).mp3"
       assert File.read!(Path.join(root(), aside)) == "the-real-audio"
+      assert {:error, :undo_failed} = Rescue.undo_adoption(Library.Tracks.get(ghost.id))
+      assert File.read!(Path.join(root(), ghost.rel_path)) == "lost-original"
+      assert File.read!(Path.join(root(), aside)) == "the-real-audio"
+      refute File.exists?(Path.join(root(), ctx.twin.rel_path))
     end
 
     test "undoing an adoption takes the copy's size and volume with it", ctx do

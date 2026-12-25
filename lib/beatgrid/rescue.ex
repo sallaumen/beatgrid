@@ -287,9 +287,15 @@ defmodule Beatgrid.Rescue do
 
   defp adopt_copy(ghost, candidate) do
     with :ok <- Transfer.check_parents(candidate.rel),
-         facts = FileInfo.audio_facts(abs_path(candidate.rel)),
-         {:ok, adopted} <- publish_adoption(ghost, candidate, facts),
-         do: recheck(adopted)
+         {:ok, %{type: :regular} = version} <- File.lstat(abs_path(candidate.rel), time: :posix),
+         %{content_sha256: sha} = facts when is_binary(sha) <-
+           FileInfo.audio_facts(abs_path(candidate.rel)),
+         {:ok, adopted} <- publish_adoption(ghost, Map.put(candidate, :version, version), facts) do
+      recheck(adopted)
+    else
+      {:error, _reason} = error -> error
+      _ -> {:error, :copy_changed}
+    end
   end
 
   # Keep the source open through publication. The digest binds the timing
@@ -362,10 +368,16 @@ defmodule Beatgrid.Rescue do
 
   defp retire_copy(%{track: nil}, _ghost, _facts), do: {:ok, 0}
 
-  defp retire_copy(%{track: twin}, ghost, _facts) do
-    with {:ok, seats} <- Sets.adopt_memberships(twin.id, ghost.id),
-         {:ok, _row} <- Tracks.update(twin, %{status: :missing}),
-         do: {:ok, seats}
+  defp retire_copy(%{track: twin}, ghost, facts) do
+    with %Track{status: :quarantined} = locked <- Tracks.lock_at_path(twin.id, twin.rel_path),
+         {:ok, seats} <- Sets.adopt_memberships(locked.id, ghost.id),
+         {:ok, _row} <-
+           Tracks.update(locked, %{status: :missing, content_sha256: facts.content_sha256}) do
+      {:ok, seats}
+    else
+      {:error, _reason} = error -> error
+      _ -> {:error, :copy_changed}
+    end
   end
 
   defp verified_copy?(copy, facts) do
@@ -389,23 +401,34 @@ defmodule Beatgrid.Rescue do
   defp return_twin(rel, current) do
     case Tracks.get_by_path(rel) do
       %Track{status: :missing} = twin -> restore_twin(twin, current)
+      nil when current.loudness_measurement_origin == :restore_backup -> {:error, :copy_changed}
       nil -> {:ok, nil}
       _ -> {:error, :path_changed}
     end
   end
 
-  defp restore_twin(%Track{rel_path: "_Quarantine/" <> _} = twin, _current),
-    do: Tracks.update(twin, %{status: :quarantined})
-
   defp restore_twin(twin, current) do
-    with %Track{status: :missing, content_sha256: sha} = locked when is_binary(sha) <-
-           Tracks.lock_at_path(twin.id, twin.rel_path),
-         true <-
-           sha == current.content_sha256 and sha == FileInfo.sha256(abs_path(current.rel_path)) do
-      Tracks.update(locked, %{status: :present})
-    else
-      _ -> {:error, :copy_changed}
+    sha = current.content_sha256
+
+    case Tracks.lock_at_path(twin.id, twin.rel_path) do
+      %Track{status: :missing, content_sha256: ^sha} = locked ->
+        status =
+          if String.starts_with?(locked.rel_path, "_Quarantine/"),
+            do: :quarantined,
+            else: :present
+
+        Tracks.update(locked, %{status: status})
+
+      _ ->
+        {:error, :copy_changed}
     end
+  end
+
+  # The last scan may predate a replacement made outside the app.
+  defp check_adopted_file(%Track{content_sha256: sha, rel_path: rel}) do
+    if is_binary(sha) and sha == FileInfo.sha256(abs_path(rel)),
+      do: :ok,
+      else: {:error, :copy_changed}
   end
 
   @doc "Undoes the track's latest adoption through its recorded operation."
@@ -437,7 +460,9 @@ defmodule Beatgrid.Rescue do
            :ok <- Transfer.check_parents(track.rel_path),
            :ok <- Transfer.check_parents(dest_rel),
            :ok <- vacant(abs_path(dest_rel)),
-           {:ok, version} <- File.lstat(abs_path(track.rel_path), time: :posix),
+           {:ok, %{type: :regular} = version} <-
+             File.lstat(abs_path(track.rel_path), time: :posix),
+           :ok <- check_adopted_file(current),
            {:ok, _copy} <- return_twin(dest_rel, current),
            {:ok, ghost} <- Tracks.replace_recording(current, missing),
            :ok <- transfer(track.rel_path, dest_rel, version) do
