@@ -31,7 +31,12 @@ defmodule BeatgridWeb.FindLive do
       track_id: cast_id(params["track"])
     }
 
-    {:noreply, socket |> assign(context: context) |> step(:find)}
+    socket = assign(socket, context: context)
+
+    case present(params["pick"]) do
+      [track] -> {:noreply, socket |> assign(track: track) |> step(:set)}
+      [] -> {:noreply, step(socket, :find)}
+    end
   end
 
   def handle_event("close", _params, socket), do: {:noreply, reset(socket)}

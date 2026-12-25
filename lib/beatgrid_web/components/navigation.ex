@@ -7,6 +7,8 @@ defmodule BeatgridWeb.Navigation do
   attr :active, :atom, required: true
   attr :blocked, :integer, default: nil
 
+  slot :arrival
+
   def menu(assigns) do
     # shortcut: one health read per page mount (the menu re-renders only when its
     # assigns change); cache it if the library outgrows a few thousand tracks.
@@ -94,6 +96,7 @@ defmodule BeatgridWeb.Navigation do
           />
         </div>
       </div>
+      {render_slot(@arrival)}
       <script :type={Phoenix.LiveView.ColocatedHook} name=".NavigationMenu">
         import NavigationMenu from "@/js/navigation.js"
         export default NavigationMenu

@@ -35,6 +35,8 @@ try {
     return {time: audio.currentTime, src: audio.currentSrc}
   })
 
+  await booth.locator("#workspace-content").focus()
+  await booth.evaluate(() => { window.requestFocus = document.activeElement })
   const imports = await context.newPage()
   diagnostics.push(watchPage(imports))
   await imports.goto(new URL("/importados", base).href)
@@ -50,10 +52,14 @@ try {
   await booth.waitForFunction(since => document.querySelector("#dj-audio-a").currentTime > since, atConfirmation, {polling: 50})
   const atImport = await deckA.evaluate(audio => audio.currentTime)
   await booth.bringToFront()
-  await booth.locator("#dj-lib-query").fill("Pedido da pista")
-  const row = booth.locator('[id^="dj-library-track-"]', {hasText: "Pedido da pista"})
-  await row.locator('button[phx-value-deck="b"]').click()
-  const id = (await row.getAttribute("id")).slice("dj-library-track-".length)
+  const request = booth.locator("#arrival", {hasText: "Pedido da pista"})
+  await request.locator('[data-action="next"]').waitFor()
+  assert.ok(await booth.evaluate(() => document.activeElement === window.requestFocus))
+  const id = await request.getAttribute("data-track")
+  assert.equal(await booth.locator("#dj-queue-track-" + id).count(), 0)
+  await booth.keyboard.press("c")
+  await request.locator('[data-action="undo"]').waitFor()
+  assert.equal(await booth.locator("#dj-queue-track-" + id).getAttribute("data-position"), "2")
   await booth.waitForFunction(id => {
     const audio = document.querySelector("#dj-audio-b")
     return audio.currentSrc.includes(id) && audio.readyState >= 2 &&

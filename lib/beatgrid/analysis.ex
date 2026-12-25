@@ -40,6 +40,9 @@ defmodule Beatgrid.Analysis do
   @spec subscribe_track(Ecto.UUID.t()) :: :ok | {:error, term()}
   def subscribe_track(id), do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, "analysis:#{id}")
 
+  @spec unsubscribe_track(Ecto.UUID.t()) :: :ok
+  def unsubscribe_track(id), do: Phoenix.PubSub.unsubscribe(Beatgrid.PubSub, "analysis:#{id}")
+
   @doc false
   def attach_job_results do
     :telemetry.attach_many(

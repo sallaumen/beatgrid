@@ -36,6 +36,18 @@ defmodule BeatgridWeb.FindLiveTest do
     |> Enum.map(&LazyHTML.text/1)
   end
 
+  test "a request goes directly to the set picker, without picking a stale id", %{
+    find: find,
+    song: song
+  } do
+    {:ok, _} = Sets.create("Baile da varanda")
+    open(find, %{"pick" => song.id})
+    assert has_element?(find, "#find-root[data-step=set]")
+    assert "Baile da varanda" in options(find)
+    open(find, %{"pick" => Ecto.UUID.generate()})
+    assert has_element?(find, "#find-root[data-step=find]")
+  end
+
   test "reads nothing until it opens, then starts from what arrived last", %{find: find} do
     assert options(find) == []
     open(find)

@@ -3,6 +3,7 @@ defmodule Beatgrid.YouTube.Preview do
   alias Beatgrid.Error
   alias Beatgrid.Imports.PlaylistMatches
   alias Beatgrid.Workers.DownloadWorker
+  alias Beatgrid.YouTube
   alias Beatgrid.YouTube.{Downloader, Link}
 
   @downloader Application.compile_env!(:beatgrid, [Downloader, :adapter])
@@ -103,8 +104,10 @@ defmodule Beatgrid.YouTube.Preview do
       rows ->
         batch = Uniq.UUID.uuid7()
 
-        with {:ok, _} <- enqueue_rows(rows, batch, length(entries) > 1, recommendation_id),
-             do: {:ok, batch}
+        with {:ok, _} <- enqueue_rows(rows, batch, length(entries) > 1, recommendation_id) do
+          YouTube.broadcast_tick()
+          {:ok, batch}
+        end
     end
   end
 

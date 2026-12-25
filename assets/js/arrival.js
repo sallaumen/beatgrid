@@ -1,0 +1,211 @@
+// A request waits for a deliberate gesture. Never preload into the booth,
+// steal focus, or offer the library player while the booth owns the sound.
+import {controlKeepsKey} from "./dj/booth_keyboard.js"
+import {pageContext} from "./find.js"
+import {mountTrackWave} from "./track_wave.js"
+
+export function arrivalKey(event, visible, blocked) {
+  if (!visible || blocked || event.defaultPrevented || event.repeat || event.isComposing ||
+      event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || controlKeepsKey(event.target, event.key)) return null
+  return {c: "next", l: "set", f: "listen"}[event.key.toLowerCase()] || null
+}
+
+const byId = id => document.getElementById(id)
+const trip = () => byId("dj-trip")?.open
+const visible = node => Boolean(node?.getClientRects().length)
+const booth = () => byId("dj-booth")
+const keyForRecovery = "beatgrid:arrival-since"
+
+function message(text, tag = "p") {
+  const el = document.createElement(tag)
+  el.textContent = text
+  return el
+}
+
+function action(name, label) {
+  const button = message(label, "button")
+  button.type = "button"
+  button.dataset.action = name
+  return button
+}
+
+export default {
+  mounted() {
+    this.life = new AbortController()
+    const on = (target, type, fn) => target.addEventListener(type, fn, {signal: this.life.signal})
+    on(window, "phx:page-loading-stop", () => this.context())
+    on(this.el, "click", e => {
+      const button = e.target.closest("button[data-action]")
+      if (button) this.act(button.dataset.action)
+    })
+    on(window, "keydown", event => {
+      const card = this.el.querySelector(".arrival-card")
+      const blocked = document.querySelector('dialog[open]:not(#dj-trip), [role="dialog"][aria-modal=true]:not([hidden]):not(#dj-trip)')
+      const key = arrivalKey(event, visible(card) || (trip() && !!card), visible(blocked))
+      if (!key || (trip() && key !== "next")) return
+      const name = key === "listen" ? (booth() ? "pfl" : "preview") : key
+      const button = card.querySelector('[data-action="' + name + '"]')
+      if (!visible(button) && !(trip() && name === "next" && button && !this.done && this.context().queue)) return
+      event.preventDefault()
+      this.act(name)
+    })
+    on(window, "pagehide", () => this.remember())
+    this.updated()
+    this.recover()
+  },
+
+  context() {
+    const page = pageContext(document, location)
+    const mode = page.queue ? "queue" : booth() ? "booth" : "library"
+    this.el.dataset.mode = mode
+    if (this.done && this.done.undo.set !== byId("dj-console")?.dataset.setId) this.reset()
+    return page
+  },
+
+  updated() {
+    this.context()
+    if (this.job !== this.el.dataset.job) {
+      this.reset()
+      this.job = this.el.dataset.job
+      if (this.job) this.tripMessage("Chegou “" + this.el.dataset.title + "”." +
+        (this.context().queue && this.el.dataset.wave ? " C toca em seguida." : ""))
+    }
+    if (this.done) this.el.dataset.done = ""
+    const canvas = byId("arrival-wave")
+    if (this.canvas !== canvas) {
+      this.wave?.destroy()
+      this.canvas = canvas
+      this.wave = canvas && mountTrackWave(canvas)
+    }
+    this.wave?.show(this.el.dataset.wave)
+    clearInterval(this.clock)
+    const time = this.el.querySelector("time")
+    if (time) {
+      const tick = () => {
+        const seconds = Math.max(0, Math.floor((Date.now() - Number(time.dataset.startedAt)) / 1000))
+        time.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
+      }
+      tick()
+      this.clock = setInterval(tick, 1000)
+    }
+  },
+
+  remember() {
+    this.since ||= Date.now()
+    try { sessionStorage.setItem(keyForRecovery, String(this.since)) } catch {}
+  },
+
+  recover() {
+    let since = this.since
+    try {
+      since ||= Number(sessionStorage.getItem(keyForRecovery))
+      sessionStorage.removeItem(keyForRecovery)
+    } catch {}
+    if (since) this.pushEvent("recover", {since})
+    this.since = null
+  },
+
+  disconnected() { this.remember() },
+  reconnected() { this.recover(); this.updated() },
+
+  tripMessage(text) {
+    if (!trip()) return
+    const toast = byId("trip-toast")
+    if (!toast) return
+    toast.textContent = text
+    toast.dataset.show = "true"
+    clearTimeout(this.toast)
+    this.toast = setTimeout(() => {
+      if (toast.textContent === text) toast.dataset.show = "false"
+    }, 4000)
+  },
+
+  act(name) {
+    const {job, track} = this.el.dataset
+    if (!job || this.pending) return
+    if (!this.liveSocket.isConnected()) return this.report("Sem conexão. Tente quando ela voltar.")
+    const page = this.context()
+    if (name === "set") {
+      document.dispatchEvent(new CustomEvent("beatgrid:pick-set", {detail: {track}}))
+    } else if (name === "preview" && !booth()) {
+      byId("player-audio")?.dispatchEvent(new CustomEvent("beatgrid:play", {detail: {src: "/audio/" + track, id: track, preview: true}}))
+    } else if (name === "pfl" && this.done) {
+      this.listen()
+    } else if (page.queue && ((name === "next" && !this.done) || (name === "undo" && this.done))) {
+      this.pending = job
+      const answer = result => {
+        if (this.pending !== job || this.el.dataset.job !== job) return
+        this.pending = null
+        if (result.error) return this.report(result.error)
+        if (result.restored) {
+          this.reset()
+          return this.report("Ordem restaurada.")
+        }
+        this.done = result
+        this.confirm()
+        this.expiry = setTimeout(() => {
+          if (this.el.dataset.job === job && this.liveSocket.isConnected()) this.pushEvent("dismiss", {job})
+        }, 8000)
+      }
+      const detail = {track, at: "next", quiet: true, undo: this.done?.undo, answer}
+      booth().dispatchEvent(new CustomEvent("beatgrid:queue", {detail}))
+    }
+  },
+
+  report(text) {
+    const panel = byId("arrival-confirmation")
+    if (panel) panel.replaceChildren(message(text))
+    this.tripMessage(text)
+  },
+
+  confirm() {
+    this.el.dataset.done = ""
+    const panel = byId("arrival-confirmation")
+    const text = "É a próxima. Nº " + this.done.position + " da fila."
+    this.tripMessage(text)
+    const phones = action("pfl", "")
+    panel.replaceChildren(message(text), action("undo", "Desfazer"), phones)
+    const row = byId("dj-queue-track-" + this.done.id)
+    if (!row) { phones.hidden = true; return }
+    const update = () => {
+      const deck = this.deck()
+      phones.hidden = !deck
+      if (deck) phones.textContent = "F  Fone no deck " + deck.toUpperCase()
+    }
+    this.watch = new MutationObserver(update)
+    this.watch.observe(row, {childList: true, subtree: true, attributes: true, attributeFilter: ["data-loaded-deck", "aria-current"]})
+    update()
+  },
+
+  deck() {
+    const row = byId("dj-queue-track-" + this.done.id)
+    if (!row || row.matches("[aria-current=step]")) return
+    return row.querySelector("[data-loaded-deck]")?.dataset.loadedDeck
+  },
+
+  listen() {
+    const deck = this.deck()
+    const button = deck && byId("dj-pfl-" + deck)
+    if (!button || button.disabled) return
+    if (button.getAttribute("aria-pressed") !== "true") button.click()
+    if (button.getAttribute("aria-pressed") === "true") {
+      byId("arrival-confirmation").querySelector("p").textContent = "Fone ligado no deck " + deck.toUpperCase() + ". Segure CUE para ouvir."
+    }
+  },
+
+  reset() {
+    this.pending = this.done = null
+    clearTimeout(this.expiry)
+    this.watch?.disconnect()
+    delete this.el.dataset.done
+    this.el.querySelector("#arrival-confirmation")?.replaceChildren()
+  },
+
+  destroyed() {
+    this.reset()
+    clearInterval(this.clock)
+    clearTimeout(this.toast)
+    this.wave?.destroy()
+    this.life.abort()
+  },
+}

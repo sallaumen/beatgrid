@@ -21,6 +21,7 @@
 import "phoenix_html"
 // Establish Phoenix Socket and LiveView configuration.
 import {Socket} from "phoenix"
+import Arrival from "./arrival.js"
 import {LiveSocket} from "phoenix_live_view"
 import NightPortrait from "./night_portrait.js"
 import {hooks as colocatedHooks} from "phoenix-colocated/beatgrid"
@@ -34,7 +35,7 @@ const liveSocket = new LiveSocket("/live", Socket, {
   // The booth keeps playing behind another tab, so it must find its server again from there.
   reconnectWhenHidden: true,
   params: {_csrf_token: csrfToken},
-  hooks: {...colocatedHooks, StudioVocalPreview, NightPortrait},
+  hooks: {...colocatedHooks, Arrival, StudioVocalPreview, NightPortrait},
 })
 
 // Show progress bar on live navigation and form submits
