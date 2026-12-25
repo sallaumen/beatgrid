@@ -155,8 +155,8 @@ defmodule BeatgridWeb.NightCheckLiveTest do
     render_hook(element(view, "#sound-test"), "sound_probe", %{})
     assert_reply(view, %{playing: false})
     # Maintenance stays held a while after the music, and after boot; that alone is not music.
-    :sys.replace_state(QuietMode, &%{&1 | hold: make_ref(), lost?: false})
-    on_exit(fn -> :sys.replace_state(QuietMode, &%{&1 | hold: nil, lost?: false}) end)
+    :sys.replace_state(QuietMode, &%{&1 | hold: make_ref()})
+    on_exit(fn -> :sys.replace_state(QuietMode, &%{&1 | hold: nil}) end)
     assert Playback.quiet_mode_active?()
     render_hook(element(view, "#sound-test"), "sound_probe", %{})
     assert_reply(view, %{playing: false})
