@@ -124,6 +124,7 @@ class Station:
 
     def finish(self):
         self.pending.rename(self.run_dir / "closed.json")
+        sync(self.run_dir)
         sync(self.base)
 
     def resume(self):
@@ -310,6 +311,7 @@ class Station:
         if self.confirm and input("Digite PARADA para confirmar e atualizar: ").strip() != "PARADA":
             raise Refusal("Atualização cancelada.")
         self.run_dir.mkdir(mode=0o700)
+        sync(self.base)
         print("Cópia de segurança:", self.archive)
 
     def report(self):
