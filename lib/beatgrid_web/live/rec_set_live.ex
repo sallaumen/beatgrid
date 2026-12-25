@@ -1255,7 +1255,9 @@ defmodule BeatgridWeb.RecSetLive do
   end
 
   # A removal gives seats back; a plan or a remix gives the whole order back.
-  defp undo_edit(set, %{notice: _} = rewrite), do: Sets.restore_all(set, rewrite)
+  defp undo_edit(set, %{notice: _} = rewrite),
+    do: Sets.restore_all(set, Map.take(rewrite, [:entries, :order]))
+
   defp undo_edit(set, removal), do: Sets.restore(set, removal.entries, removal.order)
 
   defp move_block(socket, ids, position) do
