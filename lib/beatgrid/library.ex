@@ -388,8 +388,9 @@ defmodule Beatgrid.Library do
   @doc "Whether `sha` is the catalogued recording, or that recording as the app rewrote it."
   @spec known_bytes?(Track.t(), String.t() | nil) :: boolean()
   def known_bytes?(%Track{content_sha256: indexed, written_sha256: written} = track, sha) do
-    is_binary(indexed) and is_binary(sha) and
-      (sha in [indexed, written] or (is_nil(written) and Operations.wrote_unrecorded?(track.id)))
+    is_binary(sha) and
+      (sha in [indexed, written] or
+         (is_binary(indexed) and is_nil(written) and Operations.wrote_unrecorded?(track.id)))
   end
 
   # A new warning must never silently adopt an external replacement as its own baseline.
@@ -402,9 +403,7 @@ defmodule Beatgrid.Library do
   end
 
   # Successful decoding only establishes playability. A new arrival in a
-  # vacated path needs an indexed identity before we can even offer deletion.
-  defp deletion_identity(%{content_sha256: nil}, _stamp), do: {:error, :source_changed}
-
+  # vacated path needs a recorded identity before we can even offer deletion.
   defp deletion_identity(track, stamp) do
     digest = FileInfo.sha256(abs_path(track.rel_path))
 

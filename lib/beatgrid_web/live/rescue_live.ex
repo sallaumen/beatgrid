@@ -516,7 +516,7 @@ defmodule BeatgridWeb.RescueLive do
   defp adopt_error(:source_missing), do: adopt_error(:no_candidate)
 
   defp adopt_error(:unverified_copy),
-    do: "Não foi possível verificar esta cópia. Faça uma nova varredura."
+    do: "Não foi possível verificar esta cópia. Confira o arquivo."
 
   defp adopt_error(:in_set),
     do: "A cópia já está em um set ou grupo. A troca perderia esse vínculo."
