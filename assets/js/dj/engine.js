@@ -1623,7 +1623,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (!delayed) playCachedCue(to, cue)
       const effectStart = ctx.currentTime
       const land = (overlap, change) => handoff(from, to, {...event, atMs: from.positionMs()}, overlap, change)
-      const position = xfade.pos
+      // A previous drop can have landed between paints. Revoking this one
+      // must not restore the silent side of that glide. A hand updates both.
+      const position = xfade.goal === sideOf(from.id) && xfadeGains(xfade.pos)[from.id] < 0.001
+        ? xfade.goal : xfade.pos
       let receiver, landing
       if (delayed) {
         state.pendingEntry = to.id

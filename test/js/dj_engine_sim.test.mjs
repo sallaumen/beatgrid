@@ -5,6 +5,8 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {loadPeaks} from "../../assets/js/dj/waveform.js"
 import {engineRig, fxRig, stereoRecord} from "./support/sim_rig.mjs"
+import {SimNode} from "./support/sim_audio.mjs"
+import {decode} from "./support/decoded_records.mjs"
 
 async function onAir(t, atS = 9, callbacks = {}) {
   const rig = await engineRig(t, callbacks)
@@ -389,6 +391,34 @@ test("an echo-out fired during the Show's beat_tuck dissolves the dry from its w
   assert.ok(previous < .01, "the dry has dissolved into the wash")
   assert.ok(steepest < .05, `the dry fell ${steepest.toFixed(2)} within 5 ms: a cut, not a dissolve`)
 })
+
+for (const curve of ["smooth", "sharp"]) {
+  test(`replacing a second drop before the next paint keeps the first landing audible (${curve})`, async t => {
+    globalThis.AudioWorkletNode = class extends SimNode { port = {postMessage() {}, close() {}} }
+    t.after(() => { delete globalThis.AudioWorkletNode })
+    const starts = []
+    const {engine, run, ctx, track} = await engineRig(t, {transitionStarted: e => starts.push(e.type)})
+    decode(t, ctx)
+    const a = {...track("out-" + curve), src: "r6"}, b = {...track("in-" + curve), src: "r7"}
+    for (const record of [a, b]) await loadPeaks(record.id, record.src, ctx)
+    engine.setCrossfaderCurve(curve)
+    engine.loadDeck("a", a, {autoplay: true, atMs: 9000})
+    engine.loadDeck("b", b)
+    await Promise.resolve()
+    assert.ok(engine.fireManual("transform").ok)
+    await Promise.resolve()
+    for (let ms = 0; !starts.length && ms < 6000; ms += 10) run(10)
+    assert.deepEqual(starts, ["transform"])
+    assert.equal(engine.snapshot().xfadePos, 0, "the last paint still points at A")
+    assert.ok(engine.fireManual("spinback").ok)
+    await Promise.resolve()
+    assert.ok(engine.snapshot().transitioning)
+    assert.equal(engine.armHint({track: track("replacement"), source_track_id: b.id}), "a")
+    run(2000)
+    assert.deepEqual(starts, ["transform"])
+    assert.equal(engine.programDeck(), "b")
+  })
+}
 
 test("changing the crossfader curve during a blend lets the blend finish", async t => {
   const cancelled = []
