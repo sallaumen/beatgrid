@@ -57,6 +57,7 @@ export function createSetSession(id) {
     hintGone() { hint = null },
     clearHints() { hint = pendingHint = null },
 
+    loadDropped(load) { if (pendingLoad === load) pendingLoad = null },
     loadWaits(load) { pendingLoad = load },
     // A record the DJ puts over the next one takes its place. Returns the one that left, if any.
     loaded({deck, track, autoplay}, {activeDeck}, onAir) {

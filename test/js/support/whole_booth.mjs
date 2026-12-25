@@ -165,6 +165,7 @@ const gestures = {
   play: which => click($("dj-play-" + (which === "active" ? active() || "a" : active() === "a" ? "b" : "a"))),
   key: key => document.body.dispatchEvent(new window.KeyboardEvent("keydown", {key, bubbles: true, cancelable: true})),
   seek: seconds => { if (active()) $("dj-audio-" + active()).currentTime = seconds },
+  cueAt: ms => hook.engine.cueTo(active(), ms),
   fader: value => { $("dj-xfader").value = value; say($("dj-xfader"), "input") },
   fire: n => { const buttons = [...document.querySelectorAll("#dj-transitions [data-dj-fire]")]; click(buttons[n % buttons.length]) },
   jog: () => {

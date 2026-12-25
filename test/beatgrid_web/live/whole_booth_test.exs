@@ -30,6 +30,29 @@ defmodule BeatgridWeb.WholeBoothTest do
 
   setup :isolate_library_root
 
+  test "Auto continues when both records end before the next hint arrives", %{conn: conn} do
+    :rand.seed(:exsss, {1, 0, 0})
+    on_exit(&Playback.deactivate_quiet_mode/0)
+
+    booth = conn |> open_booth(1) |> server("play_set", %{}) |> play(1_000)
+    assert booth.heard["auto"]
+    next = booth.heard["next"]
+    assert next
+
+    # PLAY B while A is still playing. B ends first and gives the floor
+    # back to A, which runs out before the server can answer deck_started.
+    booth =
+      booth
+      |> hand("cueAt", 59_500)
+      |> hand("play", "idle")
+      |> hand("cueAt", 59_800)
+      |> play(1_000)
+      |> play(1_000)
+
+    assert booth.heard["on_air"] == next
+    agree(booth, "both records ended")
+  end
+
   first = String.to_integer(System.get_env("BOOTH_SEED", "1"))
 
   for seed <- first..(first + String.to_integer(System.get_env("BOOTH_SESSIONS", "1")) - 1) do
