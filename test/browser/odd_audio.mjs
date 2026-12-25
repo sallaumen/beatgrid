@@ -34,12 +34,25 @@ try {
     }, id)
     const reading = await page.waitForFunction(({id, side, ms}) => {
       const e = window.__djEngine, deck = e.decks[side]
-      if (e.programDeck() !== side || deck.trackId !== id || deck.positionMs() < ms + 300) return
+      if (e.programDeck() !== side || deck.trackId !== id || deck.positionMs() < ms + 700) return
       const levels = e.levels()
       if (levels[side] > .01 && levels.master > .01 && window.__toSpeakers) {
         return {side, elapsed: deck.positionMs() - ms, deck: levels[side], master: levels.master}
       }
     }, {id, ...await start.jsonValue()}, {timeout: 8000, polling: 75})
+    if (i === 1) {
+      // The Xing header ends before 11 s. Require real signal past its end.
+      await page.evaluate(() => {
+        const engine = window.__djEngine
+        engine.setAuto(false)
+        engine.decks[engine.programDeck()].seek(12)
+      })
+      await page.waitForFunction(id => {
+        const e = window.__djEngine, side = e.programDeck()
+        return side && e.decks[side].trackId === id && e.decks[side].positionMs() > 12400 && e.levels().master > .01
+      }, id, {timeout: 5000})
+      console.log("PROGRAM beyond declared end")
+    }
     console.log("PROGRAM", i + 1, JSON.stringify(await reading.jsonValue()))
   }
   assert.deepEqual(errors, [])

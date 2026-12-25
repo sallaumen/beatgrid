@@ -22,7 +22,7 @@ BrowserFixture.run(fn url ->
 
   for queue <- [:analysis, :loudness, :analysis, :lyrics, :analysis] do
     result = Oban.drain_queue(queue: queue, with_recursion: true)
-    IO.inspect(result, label: to_string(queue))
+    IO.puts("#{queue} #{inspect(result)}")
     %{failure: 0} = result
     if queue == :lyrics, do: 8 = result.cancelled, else: true = result.success >= 8
   end
@@ -31,14 +31,13 @@ BrowserFixture.run(fn url ->
     for {path, index} <- Enum.with_index(sources, 1) do
       track = Tracks.get_by_path("_Inbox/" <> Path.basename(path))
 
-      IO.inspect(
-        {index, track.duration_ms, track.bpm_detected, track.camelot_detected,
-         track.gain_applied_db}
+      IO.puts(
+        "SIGNAL #{index} #{track.duration_ms} ms, #{track.bpm_detected} BPM, gain #{inspect(track.gain_applied_db)}"
       )
 
       :ok = track.integrity_status
       true = is_number(track.bpm_detected) and is_binary(track.camelot_detected)
-      true = length(track.beat_times_ms) > 5 and track.cue_points != []
+      true = length(track.beat_times_ms) > 5 and match?([_ | _], track.cue_points)
       true = is_number(track.loudness_lufs) and is_number(track.true_peak_dbtp)
       true = track.sample_rate_hz == if(index == 6, do: 48_000, else: 44_100)
       true = track.channels == if(index == 5, do: 1, else: 2)
@@ -47,6 +46,7 @@ BrowserFixture.run(fn url ->
 
       if index == 3 do
         true = is_number(track.gain_applied_db) and track.gain_applied_db < 0
+        true = track.original_true_peak_dbtp >= 0 and track.true_peak_dbtp < -1
         true = imported != originals[path]
         [gain] = Operations.list_by(track_id: track.id, kind: :gain)
         true = File.read!(Path.join(Library.library_root(), gain.to)) == originals[path]
