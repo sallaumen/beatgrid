@@ -139,9 +139,6 @@ defmodule Beatgrid.LibraryTest do
 
       assert {:ok, t} = Library.toggle_gold(t)
       assert is_nil(t.gold_manual)
-
-      assert {:ok, t} = Library.clear_gold_manual(%{t | gold_manual: true})
-      assert is_nil(t.gold_manual)
       assert is_nil(Tracks.get(t.id).gold_manual)
     end
   end

@@ -61,6 +61,16 @@ jobs:
       - run: mix compile --warnings-as-errors
       - run: mix lint
       - run: mix test
+        env:
+          NEXT_CHOICE_TRACES: ${{ runner.temp }}/next-choice
+      - name: Check that each ranking saw identical prefixes, pools and hidden answers
+        run: |
+          traces="$RUNNER_TEMP/next-choice"
+          for policy in current pulse rating; do
+            test "$(find "$traces/$policy" -name '*.txt' | wc -l)" -eq 72
+          done
+          node test/rigs/compare.mjs "$traces/current" "$traces/pulse"
+          node test/rigs/compare.mjs "$traces/current" "$traces/rating"
 
   audio-python:
     name: audio analysis (Python CPU)
@@ -79,6 +89,11 @@ jobs:
           python-version: '3.11'
           cache: pip
           cache-dependency-path: priv/scripts/requirements-audio.txt
+      - name: Enable file decoding and listening-sheet comparisons
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+          command -v ffmpeg
+          command -v ffprobe
       - run: python -m pip install -r priv/scripts/requirements-audio.txt
       - run: python -m unittest discover -s priv/scripts -p '*_test.py' -v
 
@@ -157,6 +172,9 @@ jobs:
         run: |
           npm install --no-save --no-package-lock --prefix "$GITHUB_WORKSPACE/../playwright" "playwright@$PLAYWRIGHT_VERSION"
           "$GITHUB_WORKSPACE/../playwright/node_modules/.bin/playwright" install --with-deps --only-shell webkit chromium
+
+      - name: Mark a synthetic recording in offline WebKit
+        run: node test/browser/listening_check.mjs
 
       # set_timeline.exs generates its fixture audio with ffmpeg.
       - name: Install ffmpeg

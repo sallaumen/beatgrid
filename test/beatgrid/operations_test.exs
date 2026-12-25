@@ -73,6 +73,87 @@ defmodule Beatgrid.OperationsTest do
     end
   end
 
+  describe "recording operations in one millisecond" do
+    @earlier "019b76da-a800-7000-8000-000000000002"
+    @later "019b76da-a800-7000-8000-000000000001"
+
+    defp record_at_tick(track, kind, id) do
+      Repo.insert!(%Operations.Operation{
+        track_id: track.id,
+        kind: kind,
+        id: id,
+        batch_id: id,
+        inserted_at: ~U[2026-01-01 00:00:00Z]
+      })
+    end
+
+    test "status updates and caller-supplied order cannot rewrite the evidence" do
+      attrs = %{
+        track_id: insert(:track).id,
+        kind: :gain,
+        batch_id: @earlier,
+        source_sha256: String.duplicate("1", 64),
+        recording_sha256: String.duplicate("2", 64),
+        recorded_order: -1
+      }
+
+      assert {:ok, op} = Operations.record(attrs)
+      assert is_integer(op.recorded_order) and op.recorded_order > 0
+
+      edits = %{source_sha256: nil, recording_sha256: nil, recorded_order: -2, status: :undone}
+      row = op |> Operations.Operation.changeset(edits) |> Repo.update!() |> Repo.reload!()
+      assert row.status == :undone
+      assert row.source_sha256 == attrs.source_sha256
+      assert row.recording_sha256 == attrs.recording_sha256
+      assert row.recorded_order == op.recorded_order
+    end
+
+    test "the backup and the panel select the last gain, not the greater random suffix" do
+      track = insert(:track)
+      first = record_at_tick(track, :gain, @earlier)
+      last = record_at_tick(track, :gain, @later)
+      assert Operations.latest_gain_operation(track.id).id == last.id
+      assert [batch] = Operations.gain_batches()
+      assert batch.batch_ids == [last.id, first.id]
+    end
+
+    test "restoring the first gain supersedes the adoption that came after it" do
+      track = insert(:track)
+      gain = record_at_tick(track, :gain, @earlier)
+      record_at_tick(track, :adopt, @later)
+      assert Operations.adopted_since?(gain)
+      assert :ok = Operations.supersede_adoption(gain)
+      assert Operations.latest_adoption(track.id).status == :failed
+    end
+
+    test "a gain applied to the adopted copy does not supersede it" do
+      track = insert(:track)
+      record_at_tick(track, :adopt, @earlier)
+      gain = record_at_tick(track, :gain, @later)
+      refute Operations.adopted_since?(gain)
+      assert :ok = Operations.supersede_adoption(gain)
+      assert Operations.latest_adoption(track.id).status == :applied
+    end
+
+    test "manual moves and batch history use the same order as recovery" do
+      track = insert(:track)
+      first = record_at_tick(track, :move, @earlier)
+      last = record_at_tick(track, :move, @later)
+      assert Operations.OperationQuery.latest_move_since(first) == {last.id, :applied}
+      assert [latest, previous] = Operations.recent_batches()
+      assert latest.batch_id == last.batch_id
+      assert previous.batch_id == first.batch_id
+    end
+
+    test "the latest adoption belongs to the last operation" do
+      track = insert(:track)
+      record_at_tick(track, :adopt, @earlier)
+      last = record_at_tick(track, :adopt, @later)
+      assert Operations.latest_adoption(track.id).id == last.id
+      refute Operations.adopted_since?(last)
+    end
+  end
+
   describe "recent_batches/1" do
     test "groups the disk writes into batches a DJ can still undo" do
       track = insert(:track)
@@ -110,7 +191,7 @@ defmodule Beatgrid.OperationsTest do
       refute only.undoable?
     end
 
-    test "same-second batches fall back to the time-ordered batch_id" do
+    test "legacy same-second batches fall back to the original batch_id order" do
       track = insert(:track)
       # Hand-picked v7-shaped ids where byte order is unambiguous.
       low = "01900000-0000-7000-8000-000000000001"
@@ -120,7 +201,13 @@ defmodule Beatgrid.OperationsTest do
         {:ok, _} = Operations.record(%{track_id: track.id, kind: :rename, batch_id: batch})
       end
 
-      # Same inserted_at second for both — only the id can order them.
+      import Ecto.Query
+
+      # A row predating the sequence has no trustworthy order within a second.
+      Repo.update_all(from(o in Operations.Operation, where: o.track_id == ^track.id),
+        set: [recorded_order: nil, inserted_at: ~U[2026-01-01 00:00:00Z]]
+      )
+
       assert [first, second] = Operations.recent_batches(limit: 5)
       assert first.batch_id == high
       assert second.batch_id == low

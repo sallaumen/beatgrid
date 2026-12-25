@@ -46,7 +46,11 @@ the music never lives in this repository.
 
 ### Update on your schedule
 
-Finish your set and let **Fila de tarefas** empty. Choose **Beatgrid → Verificar atualizações…** and review the versions. Choose **Atualizar agora** to download the new version and restart, or **Cancelar** to keep playing. After setup, opening the app skips GitHub entirely. Upgrades save a database copy before migrations. Back up your music separately.
+Finish your set and let **Fila de tarefas** empty. Choose **Beatgrid → Verificar atualizações…** and review the versions. Choose **Atualizar agora** to download the new version and restart, or **Cancelar** to keep playing. After setup, opening the app skips GitHub entirely. Upgrades save a database copy before migrations. To cover disk loss, keep the entire library on another disk.
+
+**Before the party.** Go to **Manutenção → Backup da curadoria**, click **Fazer backup agora** and check that the new backup appears. The archive in `_Backups/DB` stores curation data. Recordings live in the music folders. With the queue empty and the app closed, copy the entire library folder to a separate disk, including `_Backups`. Preserve file names and subfolders.
+
+**After disk loss.** Recover the entire folder into an empty destination. Before importing or reorganizing, restore the matching curation archive into an empty database and check standalone tracks, set order and markers. Ask for help if you are unsure which database will receive the data. The restore command replaces data.
 
 - **Offline**, you can reopen an existing installation and play local files. If setup fails, reconnect and choose **Tentar abrir novamente**.
 - **Encerrar Beatgrid** stops the service. Closing your browser leaves it running. Use **Abrir Beatgrid** or [open the local library](http://localhost:4317/).
@@ -238,6 +242,19 @@ mix lint     # format + credo --strict + sobelow + dialyzer
 To check the analysis without starting the app, use Python with the [audio dependencies](priv/scripts/requirements-audio.txt) and run `python3 priv/scripts/analysis_accuracy_test.py -v`. The test creates synthetic signals in memory and in a temporary directory. It does not read the library or use the database. With `ffmpeg` and `ffprobe` on PATH, it also compares BPM for the same WAV in track, set segment and marker analysis.
 
 A detected beat counts as a hit within 35 ms of its target. Precision measures the share of detections that were correct. Recall measures the share of expected beats found. Each tested section must reach at least 95% on both measures. The test also checks key, silent breaks and entry timing. Choosing an entry on a real recording still requires listening.
+
+#### Compare a recording with listening marks
+
+1. Open [tools/escuta.html](tools/escuta.html) in a browser from the downloaded project. Pick a local recording. The page works offline and starts paused.
+2. Listen first. Use the waveform and the 10 ms arrows to adjust the position. Press `E` for the first sustained sound and `B` for each beat you can identify. Pause to fine-tune the marks. Tapping during playback includes your reaction time. Enter the tempo and key if known.
+3. Choose **Salvar marcações**. The file `marcacoes.json` identifies the recording by its bytes. Keep it private with the original recording.
+4. With the analysis dependencies above, run this from the project directory. Replace both file names with your paths.
+
+```sh
+python3 priv/scripts/compare_marks.py "track.wav" "marcacoes.json"
+```
+
+Both grids report hits within 35 ms and the offset for each mark in order. Positive means late. The sample measures only the points you marked. The command accepts `--json` and rejects a different recording even if it has the same name.
 
 CI runs `mix hex.audit` separately. If it reports dependency issues or the audit fails, GitHub shows a warning and continues with lint and tests. The local command keeps its original exit status.
 

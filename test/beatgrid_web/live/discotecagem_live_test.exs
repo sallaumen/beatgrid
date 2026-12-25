@@ -38,6 +38,22 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     view
   end
 
+  test "standby only offers unblocked records on a vacant deck and never starts it", %{conn: conn} do
+    {set, [first]} = set_with_tracks([{"Agora", 110.0}])
+    other = insert(:track, tag_title: "Depois", status: :present)
+    bad = insert(:track, tag_title: "Quebrada", integrity_status: :corrupt, status: :present)
+    view = open_console(conn, set)
+    refute has_element?(view, "[data-standby]")
+    render_hook(view, "set_loop", %{"on" => false})
+    render_click(view, "play_set", %{})
+    refute has_element?(view, "[data-standby][phx-value-track_id='#{first.id}']")
+    refute has_element?(view, "[data-standby][phx-value-track_id='#{bad.id}']")
+    assert_push_event(view, "dj_load", %{deck: "a", autoplay: true})
+    view |> element("[data-standby][phx-value-track_id='#{other.id}']") |> render_click()
+    assert_push_event(view, "dj_load", %{deck: "b", autoplay: false})
+    assert Playback.now_playing() == %{track_id: first.id, set_id: set.id}
+  end
+
   test "same-name sets stay distinguishable in the booth picker and open by id", %{conn: conn} do
     {:ok, first} = Sets.create_filled("Baile", [insert(:track, tag_title: "Feira de Mangaio")])
     {:ok, second} = Sets.create_filled("Baile", [insert(:track, tag_title: "Sala de Reboco")])
@@ -1316,8 +1332,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert_push_event(view, "dj_hint", %{track: %{title: "Um"}, position: 1, transition: passage})
     assert passage["enabled"]
 
-    render_click(view, "toggle_loop", %{})
-    assert_push_event(view, "dj_loop", %{on: false})
+    render_hook(view, "set_loop", %{"on" => false})
     assert_push_event(view, "dj_hint_clear", %{})
     assert has_element?(view, "#dj-set-loop[aria-pressed=false]")
 
@@ -2594,6 +2609,32 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     render_hook(view, "track_ended", %{"track_id" => b.id})
     refute Playback.quiet_mode_active?()
+  end
+
+  for terminal <- ~w(track_ended deck_error) do
+    test "an old tab reporting #{terminal} cannot take the same track from the current tab",
+         %{conn: conn} do
+      {set, [track]} = set_with_tracks([{"Um", 100.0}])
+      first = open_console(conn, set)
+      second = open_console(conn, set)
+      start = %{"deck" => "a", "track_id" => track.id}
+
+      for view <- [first, second] do
+        render_click(view, "play_set")
+        render_hook(view, "deck_started", start)
+      end
+
+      pointer = %{track_id: track.id, set_id: set.id}
+      assert Playback.now_playing() == pointer
+
+      render_hook(first, unquote(terminal), Map.put(start, "was_playing", true))
+      assert Playback.now_playing() == pointer
+      assert Playback.quiet_mode_active?()
+
+      render_hook(second, "track_ended", start)
+      assert Playback.now_playing() == %{track_id: track.id, set_id: nil}
+      refute Playback.quiet_mode_active?()
+    end
   end
 
   test "a deck report naming no real deck is ignored", %{conn: conn} do

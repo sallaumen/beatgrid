@@ -35,9 +35,11 @@ h1{font-size:22px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:h
 .quiet:active,.loud:active{transform:translateY(1px)}
 svg{display:block;flex:none}
 
-.stage{position:relative;min-height:0;overflow:hidden}
-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#night-recs{list-style:none;padding:0;position:absolute;inset:0}
+/* Only the record list spans the full night. Its two drawing layers follow
+   the visible rows, even for a group much taller than the workspace. */
+.stage{display:grid;grid-template-columns:minmax(0,1fr);position:relative;min-height:0;overflow:hidden auto}
+.stage canvas{grid-area:1/1;position:sticky;top:0;align-self:start;width:100%;height:var(--night-window,100%);pointer-events:none}
+#night-recs{grid-area:1/1;list-style:none;margin:0;padding:0;position:relative}
 .rec{position:absolute;background:none;border:0;padding:0;cursor:pointer;text-align:left;border-radius:5px}
 .rec:focus-visible{outline-offset:-1px;z-index:2}
 .rec i{position:absolute;top:0;left:var(--at,0);width:1px;height:calc(100% - var(--labels));background:rgba(238,240,245,.55);opacity:0;pointer-events:none}
@@ -80,6 +82,10 @@ footer .dot{margin:0}
 kbd{font:500 10px var(--font-mono);color:var(--color-ink-secondary);border:1px solid rgba(255,255,255,.10);border-radius:5px;padding:1px 5px}
 @media (max-width:1700px){footer .keys{display:none}}
 /* A phone or a narrow window: the name, what is playing and the controls stack. */
+@media (max-width:559px){
+  .stage{height:clamp(21rem,60svh,42rem)}
+  .rec span{right:auto;width:calc(100vw - 166px)}
+}
 @media (max-width:900px){
   header{grid-template-columns:minmax(0,1fr);gap:10px;padding:12px 16px 8px}
   #night-now{max-width:none;min-height:0;text-align:left}
@@ -110,7 +116,7 @@ kbd{font:500 10px var(--font-mono);color:var(--color-ink-secondary);border:1px s
   cursor: none;
 }
 #night-hall canvas { position: static; width: 100%; height: 100%; }
-#night-portrait #night-hall-top { display: flex; justify-content: space-between; gap: 4vw; padding: 0; color: var(--color-ink-muted); font-size: clamp(1rem, 1.7vw, 3rem); }
+#night-portrait #night-hall-top { display: flex; justify-content: space-between; gap: 4vw; padding: 0; color: var(--color-ink); font-size: clamp(1.5rem, 2.1vw, 4rem); }
 #night-hall-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #night-hall-clock { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 #night-hall-card { align-self: center; min-width: 0; }
@@ -123,4 +129,97 @@ kbd{font:500 10px var(--font-mono);color:var(--color-ink-secondary);border:1px s
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
-#night-hall-artist { margin-top: 1.5vh; color: var(--color-ink-secondary); font-size: clamp(1.5rem, min(3.4vw, 6.5vh), 6rem); line-height: 1.2; }
+#night-hall-artist { margin-top: 1.5vh; overflow-wrap: anywhere; font-size: clamp(1.5rem, min(3.4vw, 6.5vh), 6rem); line-height: 1.2; }
+
+/* Handoffs use the same start time and block order as the portrait. */
+#night-changes {
+  margin: auto;
+  width: min(48rem, 100% - 1.5rem);
+  max-height: min(48rem, 92svh);
+  max-width: none;
+  padding: 1rem 1.25rem;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-body);
+}
+#night-changes[open] { display: flex; flex-direction: column; }
+#night-changes::backdrop { background: rgb(0 0 0 / 68%); }
+#night-changes :is(.turns-heading, .turns-actions) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+#night-changes-note { margin-block: .375rem .875rem; color: var(--color-ink-secondary); }
+#night-changes ol { overflow: auto; overscroll-behavior: contain; margin-bottom: .75rem; }
+#night-changes li button {
+  display: grid;
+  grid-template-columns: 5.25rem 1fr 1fr;
+  gap: 0 .75rem;
+  width: 100%;
+  text-align: left;
+  border-top: 1px solid rgb(255 255 255 / 9%);
+  padding: .625rem .375rem;
+}
+#night-changes li button:hover, #night-changes li button:focus-visible { background: var(--color-surface-2); }
+#night-changes li button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+#night-changes li button > .mono { grid-row: 1 / span 4; font-weight: 600; }
+#night-changes .turn-track { display: grid; grid-row: 1 / span 4; grid-template-rows: subgrid; align-content: start; min-width: 0; overflow-wrap: anywhere; }
+#night-changes small { display: block; font-size: var(--text-body-sm); color: var(--color-ink-muted); }
+#night-changes strong { margin-top: .125rem; font-size: var(--text-body-lg); font-weight: 600; }
+#night-changes .turn-track span { color: var(--color-ink-secondary); }
+#night-changes .turn-track .mono { margin-top: .25rem; font-size: var(--text-body-sm); }
+#night-changes .turn-track[data-missing] .mono { color: var(--color-coral-soft); }
+#night-changes [role=status] { color: var(--color-ink-secondary); }
+@media (max-width: 36rem) {
+  #night-changes { padding: .75rem; }
+  #night-changes li button { grid-template-columns: 1fr 1fr; }
+  #night-changes li button > .mono { grid-row: 1; grid-column: span 2; margin-bottom: .375rem; display: flex; gap: .5rem; }
+  #night-changes .turn-track { grid-row: 2 / span 4; }
+  #night-changes .quiet, #night-turns { height: 2.75rem; }
+}
+
+
+/* The audience reads across the short edge of a rotated display. */
+@media (orientation: portrait) {
+  #night-portrait #night-hall-top { font-size: clamp(1.25rem, 3.4vw, 4rem); }
+  #night-hall-title { font-size: clamp(2rem, min(12vw, max(6.5vw, 220vw / var(--chars, 12))), 12rem); }
+  #night-hall-artist { font-size: clamp(1.5rem, 4.5vw, 6rem); }
+}
+
+#night-book {
+  margin: auto;
+  max-width: 96vw;
+  max-height: 96dvh;
+  color: var(--color-ink);
+  background: var(--color-base);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+#night-book::backdrop { background: rgb(0 0 0 / 80%); }
+#night-book[open] { display: flex; align-items: center; }
+#night-book section {
+  width: 19rem;
+  flex: none;
+  display: grid;
+  gap: .75rem;
+  background: var(--color-surface);
+  padding: 1.5rem;
+  align-self: stretch;
+  align-content: center;
+}
+#night-book h2 { font-size: var(--text-heading); font-weight: 600; }
+#night-book p { color: var(--color-ink-secondary); min-height: 1.5em; }
+#night-book canvas { position: static; height: auto; width: auto; max-height: 94dvh; max-width: 100%; }
+#night-book [data-poster=art] { min-width: 0; }
+.night-book-pages { display: flex; justify-content: space-between; gap: .5rem; }
+#night-book label { display: flex; flex-direction: column; gap: .5rem; margin-block: .5rem; }
+#night-book input { font-family: var(--font-mono); padding: .5rem; background: var(--color-input); color-scheme: dark; }
+#night-book :focus-visible { outline: 2px solid var(--color-primary-soft); outline-offset: 3px; }
+@media (max-width: 42rem) {
+  #night-book[open] { flex-direction: column; }
+  #night-book section { width: auto; padding: 1rem; }
+  #night-book canvas { max-height: 50dvh; }
+}

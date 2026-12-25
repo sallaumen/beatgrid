@@ -31,6 +31,7 @@ defmodule Beatgrid.Sets do
     Presets,
     RecSet,
     RecSetQuery,
+    Seam,
     SetTrack,
     TrackConnection,
     TransitionChooser,
@@ -635,6 +636,16 @@ defmodule Beatgrid.Sets do
     else
       timing
     end
+  end
+
+  @doc """
+  Preview each candidate against one reference, including the outgoing side
+  alone under the reference ID. Library rows have their songs preloaded.
+  """
+  @spec seams(Track.t(), [Track.t()]) :: %{Ecto.UUID.t() => Seam.t() | nil}
+  def seams(reference, tracks) do
+    lines = Lyrics.lines_for([reference.id | Enum.map(tracks, & &1.id)])
+    Seam.page(reference, tracks, lines)
   end
 
   @doc """
@@ -1868,20 +1879,10 @@ defmodule Beatgrid.Sets do
     Mixing.rank(rank_opts(set, opts))
   end
 
-  @doc """
-  Opening candidates for an empty set: ranked by style + an opening-strength
-  intensity + rating (no previous track, so no harmony/BPM).
-  """
-  @spec suggest_opening(RecSet.t(), keyword()) :: [Mixing.suggestion()]
-  def suggest_opening(%RecSet{} = set, opts \\ []) do
-    set
-    |> rank_opts(opts)
-    |> Keyword.put(:prev, nil)
-    |> Keyword.put(
-      :target_intensity,
-      opts[:target_intensity] || Mixing.target_intensity("abertura")
-    )
-    |> Mixing.rank()
+  @doc "The same shortlist for display only, without cue points and analysis arrays."
+  @spec panel_candidates(RecSet.t(), keyword()) :: [Mixing.suggestion()]
+  def panel_candidates(%RecSet{} = set, opts) do
+    set |> rank_opts(opts) |> Keyword.put(:projection, :set_panel) |> Mixing.rank()
   end
 
   @doc "Extends the set with up to `:count` tracks using the console filters, weights and trio planner."

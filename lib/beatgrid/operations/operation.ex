@@ -28,6 +28,9 @@ defmodule Beatgrid.Operations.Operation do
     field :batch_id, Uniq.UUID
     field :suggestion_id, Uniq.UUID
     field :error, :string
+    field :recording_sha256, :string
+    field :source_sha256, :string
+    field :recorded_order, :integer, read_after_writes: true
 
     belongs_to :track, Track, foreign_key: :track_id
 
@@ -39,10 +42,16 @@ defmodule Beatgrid.Operations.Operation do
   @spec changeset(t() | Ecto.Changeset.t(), map()) :: Ecto.Changeset.t()
   def changeset(operation, attrs) do
     operation
-    |> cast(attrs, @castable)
+    |> cast(attrs, castable(operation))
     |> validate_required([:track_id, :kind, :batch_id])
     |> assoc_constraint(:track)
   end
+
+  # Status updates must not rewrite the evidence captured on publication.
+  defp castable(%__MODULE__{__meta__: %{state: :built}}),
+    do: [:source_sha256, :recording_sha256 | @castable]
+
+  defp castable(_), do: @castable
 
   @doc "Allowed `kind` values."
   def kinds, do: @kinds

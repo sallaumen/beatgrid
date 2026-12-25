@@ -332,10 +332,6 @@ defmodule Beatgrid.Library do
 
   def toggle_gold(%Track{} = track), do: Tracks.update(track, %{gold_manual: nil})
 
-  @doc "Limpa o override manual (volta ao automático)."
-  @spec clear_gold_manual(Track.t()) :: {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
-  def clear_gold_manual(%Track{} = track), do: Tracks.update(track, %{gold_manual: nil})
-
   @doc "Identity of the catalogue file shown in a permanent deletion prompt."
   @spec deletion_version(Track.t()) :: String.t()
   def deletion_version(%Track{} = track) do
