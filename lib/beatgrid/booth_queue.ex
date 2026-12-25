@@ -97,6 +97,7 @@ defmodule Beatgrid.BoothQueue do
       case place do
         :end -> Sets.append(set, track)
         :next -> Sets.play_next(set, track, pointer, predecessors)
+        {:next, order} -> Sets.play_next(set, track, pointer, predecessors, order)
         position -> Sets.queue_at(set, track, position)
       end
 

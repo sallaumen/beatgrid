@@ -122,7 +122,8 @@ export function mountQueueEdit(booth, push, say = () => {}) {
     if (member(track_id)?.matches("[aria-current=step]")) return fail("Essa é a faixa no ar.")
     const before = quiet ? order() : announcement?.textContent
     const params = {set_id, track_id, at}
-    if (quiet) params.quiet = true
+    // Only offer Undo for an edit based on the same order the server locked.
+    if (quiet) Object.assign(params, {quiet: true, order: before})
     Promise.resolve(push("queue_add", params)).then(result => {
       if (!quiet) {
         const text = announcement?.textContent

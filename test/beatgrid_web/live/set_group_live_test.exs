@@ -167,10 +167,25 @@ defmodule BeatgridWeb.SetGroupLiveTest do
       "set_id" => session.id,
       "track_id" => a.id,
       "at" => "next",
-      "quiet" => true
+      "quiet" => true,
+      "order" => [first, second]
     })
 
     [request, ^first, ^second] = order.()
+    assert_reply view, %{id: ^request, position: 1}
+
+    # A second arrival card still sees the two original occurrences.
+    render_hook(view, "queue_add", %{
+      "set_id" => session.id,
+      "track_id" => a.id,
+      "at" => "next",
+      "quiet" => true,
+      "order" => [first, second]
+    })
+
+    assert order.() == [request, first, second]
+    assert_reply view, %{error: "A fila mudou. Confira a ordem."}
+
     undo = %{"set_id" => session.id, "track_id" => request, "order" => order.()}
 
     {:ok, _} = GroupSessions.move(session, request, 2, :booth)

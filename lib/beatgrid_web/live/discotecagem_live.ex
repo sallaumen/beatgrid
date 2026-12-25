@@ -286,7 +286,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
          %{} = track <- get_track(id),
          false <- quiet and on_air_recording?(socket, track.id),
          {:ok, added} <- queue_add(socket.assigns, track, place) do
-      socket = announce_queue(socket, added, if(place == :next, do: :next, else: :added))
+      socket = announce_queue(socket, added, if(quiet or place == :next, do: :next, else: :added))
 
       if quiet do
         key = playback_id(added)
@@ -298,6 +298,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
     else
       true ->
         {:reply, %{error: "Essa é a faixa no ar."}, socket}
+
+      {:error, %{code: :stale_order}} when quiet ->
+        {:reply, %{error: "A fila mudou. Confira a ordem."},
+         refresh_queue(socket, BoothQueue.entries(set))}
 
       _when_missing when quiet ->
         {:reply, %{error: "Não foi possível colocar na fila."}, socket}
@@ -1266,6 +1270,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp refresh_opening(socket, _id), do: socket
 
+  # Arrival is the only caller that builds its own Undo from the visible queue.
+  defp queue_place(%{"quiet" => true, "at" => "next", "order" => order}) when is_list(order),
+    do: {:ok, {:next, order}}
+
+  defp queue_place(%{"quiet" => true}), do: :invalid
   defp queue_place(%{"at" => "end"}), do: {:ok, :end}
   defp queue_place(%{"at" => "next"}), do: {:ok, :next}
 

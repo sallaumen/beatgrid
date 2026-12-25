@@ -1130,10 +1130,16 @@ defmodule Beatgrid.Sets do
   follow its nearest surviving predecessor. With neither, start at the first record.
   Returns the one-based position the track now holds.
   """
-  @spec play_next(RecSet.t(), Library.Track.t(), Ecto.UUID.t() | nil, [Ecto.UUID.t()] | nil) ::
+  @spec play_next(
+          RecSet.t(),
+          Library.Track.t(),
+          Ecto.UUID.t() | nil,
+          [Ecto.UUID.t()] | nil,
+          [Ecto.UUID.t()] | :unchecked
+        ) ::
           {:ok, pos_integer()} | {:error, Error.t()}
-  def play_next(set, track, after_track_id, predecessors \\ nil) do
-    queue_track(set, track, fn rows, index ->
+  def play_next(set, track, after_track_id, predecessors \\ nil, order \\ :unchecked) do
+    queue_track(set, track, order, fn rows, index ->
       anchor = predecessor_position(rows, [after_track_id | predecessors || []], & &1.track_id)
       if index < anchor, do: anchor, else: anchor + 1
     end)
@@ -1144,11 +1150,11 @@ defmodule Beatgrid.Sets do
           {:ok, pos_integer()} | {:error, Error.t()}
   def queue_at(set, track, position), do: queue_track(set, track, fn _, _ -> position end)
 
-  defp queue_track(%RecSet{id: id}, track, target) do
+  defp queue_track(%RecSet{id: id}, track, order \\ :unchecked, target) do
     result =
       with_locked_set(id, fn _set ->
         rows = RecSetQuery.lock_rows(id)
-        queue_member(rows, id, track, target)
+        with :ok <- check_order(rows, order), do: queue_member(rows, id, track, target)
       end)
 
     with {:ok, {position, changed?}} <- result do
@@ -1431,21 +1437,24 @@ defmodule Beatgrid.Sets do
     end
   end
 
+  defp check_order(_rows, :unchecked), do: :ok
+
+  defp check_order(rows, order) do
+    if Enum.map(rows, & &1.track_id) == order,
+      do: :ok,
+      else: {:error, Error.new(:stale_order, "The queue order has changed")}
+  end
+
   defp edit_order_quiet(set_id, track_id, action, order \\ :unchecked) do
     with_locked_set(set_id, fn _set ->
       rows = RecSetQuery.lock_rows(set_id)
 
-      index = Enum.find_index(rows, &(&1.track_id == track_id))
-
-      cond do
-        order != :unchecked and Enum.map(rows, & &1.track_id) != order ->
-          {:error, Error.new(:stale_order, "The queue order has changed")}
-
-        is_nil(index) ->
-          {:error, Error.new(:track_not_in_set, "Track is no longer in this set")}
-
-        true ->
-          apply_order_edit(rows, index, action)
+      with :ok <- check_order(rows, order),
+           index when is_integer(index) <- Enum.find_index(rows, &(&1.track_id == track_id)) do
+        apply_order_edit(rows, index, action)
+      else
+        nil -> {:error, Error.new(:track_not_in_set, "Track is no longer in this set")}
+        error -> error
       end
     end)
   end
