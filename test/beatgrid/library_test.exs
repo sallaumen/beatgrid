@@ -314,6 +314,73 @@ defmodule Beatgrid.LibraryTest do
     end
 
     @tag :tmp_dir
+    test "a song the app itself levelled can still be deleted, an outside replacement cannot", %{
+      tmp_dir: root
+    } do
+      stub(Beatgrid.Audio.LoudnessMock, :measure, fn _ ->
+        {:ok, %{lufs: -20.0, true_peak: -8.0}}
+      end)
+
+      stub(Beatgrid.Audio.GainApplierMock, :apply, fn path, _ -> File.write(path, "levelled") end)
+      path = Path.join(root, "take.mp3")
+      File.write!(path, "original")
+
+      track =
+        insert(:track,
+          rel_path: "take.mp3",
+          filename: "take.mp3",
+          content_sha256: Library.FileInfo.sha256(path)
+        )
+
+      assert {:ok, _} = Beatgrid.Loudness.apply_gain(track)
+      levelled = Tracks.get(track.id)
+      version = Library.deletion_version(levelled)
+
+      File.write!(path, "someone else's file")
+      assert {:error, :source_changed} = Library.prepare_deletion(levelled, version)
+
+      File.write!(path, "levelled")
+      assert {:ok, warning} = Library.prepare_deletion(levelled, version)
+      assert {:ok, _} = Library.hard_delete(levelled, warning)
+      refute File.exists?(path)
+      refute Tracks.get(track.id)
+    end
+
+    @tag :tmp_dir
+    test "a song filed under a genre by the app can still be deleted", %{tmp_dir: root} do
+      File.write!(Path.join(root, "filed.mp3"), "tagged by the app")
+      track = insert(:track, rel_path: "filed.mp3", content_sha256: "imported")
+
+      {:ok, _} =
+        Beatgrid.Operations.record(%{
+          track_id: track.id,
+          kind: :tag,
+          to: "Forró",
+          batch_id: Uniq.UUID.uuid7()
+        })
+
+      assert {:ok, _} = Library.hard_delete(track)
+      refute File.exists?(Path.join(root, "filed.mp3"))
+    end
+
+    @tag :tmp_dir
+    test "a library folder that is a link to another disk can still delete its songs", %{
+      tmp_dir: tmp
+    } do
+      disk = Path.join(tmp, "disk")
+      link = Path.join(tmp, "DJ")
+      File.mkdir_p!(disk)
+      File.ln_s!(disk, link)
+      :ok = isolate_library_root(%{tmp_dir: link})
+      path = Path.join(link, "take.mp3")
+      File.write!(path, "take")
+      track = insert(:track, rel_path: "take.mp3", content_sha256: Library.FileInfo.sha256(path))
+
+      assert {:ok, _} = Library.hard_delete(track)
+      refute File.exists?(path)
+    end
+
+    @tag :tmp_dir
     test "a confirmed path cannot delete a different file revision", %{tmp_dir: root} do
       track = insert(:track, rel_path: "take.mp3", content_sha256: "first")
       path = Path.join(root, track.rel_path)

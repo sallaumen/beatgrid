@@ -686,6 +686,62 @@ defmodule Beatgrid.RescueTest do
       assert File.read!(ctx.path) == "fresh copy"
     end
 
+    test "a copy the app levelled can take the missing file's place and go back", ctx do
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+
+      stub(Beatgrid.Audio.GainApplierMock, :apply, fn path, _ ->
+        File.write(path, "levelled copy")
+      end)
+
+      assert {:ok, _} = Beatgrid.Loudness.apply_gain(ctx.copy)
+      assert [%{source: :library, blocked: nil}] = Rescue.candidates(ctx.ghost)
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      assert File.read!(ctx.dest) == "levelled copy"
+
+      assert {:ok, _ghost} = Rescue.undo_adoption(adopted)
+      assert File.read!(ctx.path) == "levelled copy"
+      # The import still recognizes the original it came from.
+      assert %{status: :present, content_sha256: sha} = Library.Tracks.get(ctx.copy.id)
+      assert sha == ctx.copy.content_sha256
+    end
+
+    test "a levelled copy replaced outside the app is still refused", ctx do
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+
+      stub(Beatgrid.Audio.GainApplierMock, :apply, fn path, _ ->
+        File.write(path, "levelled copy")
+      end)
+
+      assert {:ok, _} = Beatgrid.Loudness.apply_gain(ctx.copy)
+      File.write!(ctx.path, "another song.")
+      assert {:error, :copy_changed} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      assert File.read!(ctx.path) == "another song."
+    end
+
+    test "a swap undone by mistake can be done again", ctx do
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      assert {:ok, ghost} = Rescue.undo_adoption(adopted)
+      assert [%{source: :library, take: {:same, _}, blocked: nil}] = Rescue.candidates(ghost)
+      assert {:ok, _} = Rescue.adopt(ghost, :library, ctx.copy.id)
+      assert File.read!(ctx.dest) == "fresh copy"
+    end
+
+    test "a disk without hard links still moves the copy, never over another file", ctx do
+      {:ok, stat} = File.lstat(ctx.path, time: :posix)
+      no_links = fn _from, _to -> {:error, :enotsup} end
+      move = &Rescue.Transfer.move(ctx.copy.rel_path, ctx.ghost.rel_path, stat, &1)
+
+      write_file(ctx.ghost.rel_path, "new arrival")
+      assert {:error, :path_occupied} = move.(no_links)
+      assert File.read!(ctx.dest) == "new arrival"
+
+      File.rm!(ctx.dest)
+      assert {:error, :eacces} = move.(fn _from, _to -> {:error, :eacces} end)
+      assert :ok = move.(no_links)
+      assert File.read!(ctx.dest) == "fresh copy"
+      refute File.exists?(ctx.path)
+    end
+
     test "a destination folder redirected outside the library cannot receive a copy", ctx do
       # Both roots stay inside ExUnit's temporary directory.
       outside = Path.join(ctx.tmp_dir, "outside")
@@ -840,6 +896,47 @@ defmodule Beatgrid.RescueTest do
       assert seat == ctx.ghost.id
       # the sync-conflict copy that was not chosen stays exactly where it was
       assert File.read!(ctx.conflict) == "conflict-audio"
+    end
+
+    test "a quarantined song the app had levelled still repairs the missing one", ctx do
+      judge_files()
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+      stub(Beatgrid.Audio.GainApplierMock, :apply, fn path, _ -> File.write(path, "levelled") end)
+      rel = "MPB/ao vivo.mp3"
+      path = write_file(rel, "original take")
+
+      song =
+        insert(:track,
+          status: :present,
+          tag_artist: "Edmilson Sanfoneiro",
+          tag_title: "Agora Vou Dançar",
+          norm_artist: "edmilson sanfoneiro",
+          norm_title: "agora vou dancar",
+          rel_path: rel,
+          filename: "ao vivo.mp3",
+          content_sha256: Library.FileInfo.sha256(path)
+        )
+
+      assert {:ok, _} = Beatgrid.Loudness.apply_gain(song)
+
+      assert {:ok, aside} =
+               Library.quarantine_by_hand(Library.Tracks.get(song.id), Uniq.UUID.uuid7())
+
+      assert {:ok, _} = Rescue.adopt(ctx.ghost, :quarantine, aside.id)
+      assert File.read!(Path.join(root(), ctx.ghost.rel_path)) == "levelled"
+    end
+
+    test "a library folder that is a link to another disk can bring a copy back", ctx do
+      disk = Path.join(ctx.tmp_dir, "disk")
+      link = Path.join(ctx.tmp_dir, "DJ")
+      File.mkdir_p!(disk)
+      File.ln_s!(disk, link)
+      Application.put_env(:beatgrid, :library_root, link)
+      write_file(ctx.twin.rel_path, "the-real-audio")
+      judge_files()
+
+      assert {:ok, _} = Rescue.adopt(ctx.ghost, :quarantine, ctx.twin.id)
+      assert File.read!(Path.join(root(), ctx.ghost.rel_path)) == "the-real-audio"
     end
 
     test "the reviewed quarantine recording cannot be swapped for other bytes of equal size",
