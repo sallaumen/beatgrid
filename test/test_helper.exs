@@ -15,5 +15,6 @@ File.rm_rf!(test_library)
 File.mkdir_p!(test_library)
 Application.put_env(:beatgrid, :library_root, test_library)
 
-ExUnit.start(exclude: [:ffprobe, :ffmpeg, :mp3gain, :librosa])
+# `:whole_booth` needs Node and jsdom: .github/workflows/nights.yml plays it.
+ExUnit.start(exclude: [:ffprobe, :ffmpeg, :mp3gain, :librosa, :whole_booth])
 Ecto.Adapters.SQL.Sandbox.mode(Beatgrid.Repo, :manual)
