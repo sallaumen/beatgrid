@@ -162,6 +162,13 @@ defmodule Beatgrid.LibraryTest do
       assert {:error, :source_changed} = Library.hard_delete(track)
       assert File.read!(path) == "BBBB"
       assert Tracks.get(track.id).content_sha256 == digest
+
+      # A subsequent scan can reconcile a legitimate tag or gain write.
+      assert {:ok, scanned} =
+               Tracks.update(track, %{content_sha256: Library.FileInfo.sha256(path)})
+
+      assert {:ok, _warning} =
+               Library.prepare_deletion(scanned, Library.deletion_version(scanned))
     end
 
     @tag :tmp_dir

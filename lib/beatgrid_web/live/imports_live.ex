@@ -592,19 +592,11 @@ defmodule BeatgridWeb.ImportsLive do
       when event in ~w(prepare_delete cancel_delete delete),
       do: {:noreply, assign(socket, deletion: nil)}
 
-  defp deletion_error(socket, error) do
+  defp deletion_error(socket, nil), do: deletion_error(socket, {:error, :source_missing})
+
+  defp deletion_error(socket, {:error, reason}) do
     socket = socket |> assign(deletion: nil) |> load()
-
-    case error do
-      nil ->
-        {:noreply, changed_import(socket)}
-
-      {:error, code} when code in [:source_missing, :source_changed] ->
-        {:noreply, changed_import(socket)}
-
-      {:error, _} ->
-        {:noreply, put_flash(socket, :error, "Não foi possível apagar a faixa.")}
-    end
+    {:noreply, put_flash(socket, :error, DeletionPrompt.error_message(reason))}
   end
 
   defp visible_import(assigns, id) do
@@ -614,9 +606,6 @@ defmodule BeatgridWeb.ImportsLive do
           do: Enum.find(playlist.tracks, &(&1.id == id))
       end)
   end
-
-  defp changed_import(socket),
-    do: put_flash(socket, :error, "A lista mudou. Confira o arquivo antes de apagar.")
 
   defp show_download_batch(socket, batch) do
     catalog = socket.assigns.spotify

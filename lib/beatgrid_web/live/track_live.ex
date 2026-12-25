@@ -501,20 +501,12 @@ defmodule BeatgridWeb.TrackLive do
       when event in ~w(prepare_delete cancel_delete delete_track),
       do: {:noreply, assign(socket, deletion: nil)}
 
-  defp deletion_error(socket, code) when code in [:source_missing, :source_changed] do
-    {:noreply,
-     socket
-     |> reload()
-     |> assign(
-       deletion: nil,
-       toast: {:error, "A faixa mudou. Confira o arquivo antes de apagar."}
-     )}
-  end
+  defp deletion_error(socket, reason) do
+    socket = if reason in [:source_missing, :source_changed], do: reload(socket), else: socket
 
-  defp deletion_error(socket, _reason),
-    do:
-      {:noreply,
-       assign(socket, deletion: nil, toast: {:error, "Não foi possível apagar a faixa."})}
+    {:noreply,
+     assign(socket, deletion: nil, toast: {:error, DeletionPrompt.error_message(reason)})}
+  end
 
   @impl true
   def handle_info(
