@@ -51,7 +51,7 @@ O servidor recomeça sem lembrar de nada. Na volta, o navegador manda um só rel
 | como uma passagem soa | a função com o nome dela em `engine.js` |
 | nome, cor e família de um efeito | `assets/js/dj/fx_traits.js` |
 | o ensaio de passagens (marcação) | `components/booth_rehearsal.ex` |
-| um botão ou painel | `render` em `discotecagem_live.ex` e o módulo `assets/js/dj/` que o acende |
+| um botão ou painel | o arquivo com o nome dele em `lib/beatgrid_web/components/booth_*.ex` (decks, fila, ensaio, bandeja de efeitos, Modo Viagem) ou `render` em `discotecagem_live.ex`; depois, o módulo `assets/js/dj/` que o acende |
 
 ## Como saber que nada quebrou
 
