@@ -662,12 +662,20 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # O DJ cancelou a transição que acabou de disparar (tecla X): a faixa
   # resgatada volta a ser o ponteiro do set e a dica seguinte é re-armada — o
   # deck derrubado acabou de silenciar, então o preload o reencontra livre.
-  def handle_event("transition_cancelled", %{"track_id" => id, "deck" => deck}, socket)
+  def handle_event("transition_cancelled", %{"track_id" => id, "deck" => deck} = params, socket)
       when deck in ["a", "b"] do
-    {socket, next} =
-      adopt_started_deck(socket, deck, id, {:back_from, socket.assigns.place.on_air})
+    previous = socket.assigns.place.on_air
+    {socket, next} = adopt_started_deck(socket, deck, id, {:back_from, previous})
 
-    {:noreply, arm(socket, next)}
+    # A failed landing rewinds and skips in one reply. Never preload the broken
+    # receiver while waiting for a second message from the browser.
+    if previous && previous != id && params["failed_track_id"] == previous && next &&
+         playback_id(next.track) == previous do
+      socket = update(socket, :place, &Place.failed(&1, previous))
+      {:noreply, arm(socket, next_after_failed(socket, previous))}
+    else
+      {:noreply, arm(socket, next)}
+    end
   end
 
   # O cliente armou a dica num deck concreto — cabeçalho do deck + card Próxima.

@@ -1360,6 +1360,16 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           return
         } catch { /* the device refused the voice: this is a real failure */ }
       }
+      // A landed receiver failed during the overlap. Revoke the old fade and
+      // release before reporting the rewind: the callback can reload this deck.
+      const outgoing = decks[otherId(deck.id)]
+      if (roomAvailable && state.activeDeck === deck.id && deck.wantsPlayback && !deck.playPending &&
+          !state.cancelEntry && !state.breatherGap && !deckHeld(deck.id) && !deckHeld(outgoing.id) &&
+          ownsOutgoing(outgoing, state.transitionToken) && !state.rescue.done && outgoing.audible()) {
+        passage.fail()
+        undoTransition(state.faderVersion !== faderVersion, deck.trackId)
+        return
+      }
       // Capture transport intent before pause() clears it. A media failure on
       // a manually paused source must not command playback of the other deck.
       const trackId = deck.trackId
@@ -3178,14 +3188,16 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     return undoTransition(keepFader)
   }
 
-  function undoTransition(keepFader) {
+  function undoTransition(keepFader, failedTrackId) {
     const rescue = state.rescue
     if (!rescue) return {ok: false, reason: "nothing"}
     const rescued = decks[rescue.deck]
     const dropped = decks[otherId(rescue.deck)]
     if (!rescued.trackId || rescued.loadToken !== rescue.load) return {ok: false, reason: "nothing"}
     restoreOutgoing(rescued, dropped, keepFader ? xfade.pos : sideOf(rescued.id), false)
-    emit("transitionCancelled", {trackId: rescued.trackId, deck: rescued.id})
+    const event = {trackId: rescued.trackId, deck: rescued.id}
+    if (failedTrackId) event.failedTrackId = failedTrackId
+    emit("transitionCancelled", event)
     return {ok: true}
   }
 
@@ -3211,7 +3223,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // A brake mid-flight left the rate collapsed — restore the deck's own.
     rescued.el.preservesPitch = !rescued.vinylMode
     rescued.el.playbackRate = rescued.baseRate
-    if (rescued.el.paused) {
+    if (rescued.el.paused && !rescued.entry) {
       if (recording && head < recording.duration) {
         rescued.play(head * 1000)
         rescued.playDecoded(recording, head)

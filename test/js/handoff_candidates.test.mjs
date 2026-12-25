@@ -1,8 +1,8 @@
-// Copy beside the engine rig of the reference revision. See test/rigs/README.md.
+// Copy beside the engine rig of the reference revision. See docs/ensaio-de-passagem.md.
 import assert from "node:assert/strict"
 import test from "node:test"
 import {writeFileSync} from "node:fs"
-import {engineRig} from "../js/support/sim_rig.mjs"
+import {engineRig} from "./support/sim_rig.mjs"
 
 // Signal on the dry path only. No claim about wet tails, filtering or speakers.
 function gain(deck) {
@@ -11,7 +11,7 @@ function gain(deck) {
   return deck.mediaGain.gain.value * deck.dry.gain.value * deck.gain.gain.value * side.gain.value
 }
 
-const trials = process.env.BASELINE ? ["retry", "cut", "fader", "undo"] : ["candidate"]
+const trials = process.env.HANDOFF_BASELINE ? ["retry", "cut", "fader", "undo"] : ["candidate"]
 for (const effect of ["crossfade", "fade", "bass_swap", "filter", "echo"]) {
   for (const strategy of trials) {
     for (const lag of [10, 350, 5000]) {
@@ -55,13 +55,14 @@ for (const effect of ["crossfade", "fade", "bass_swap", "filter", "echo"]) {
         assert.ok(loaded)
         const floor = engine.decks[engine.programDeck()]?.trackId ?? "none"
         t.diagnostic(`HANDOFF ${effect} ${strategy} ${lag} gap=${longest} quiet=${quiet} loaded=${loaded} floor=${floor}`)
-        if (effect === "echo" && lag === 10 && process.env.PROOF) {
-          writeFileSync(`${process.env.PROOF}/${strategy}.json`, JSON.stringify(signal))
+        if (effect === "echo" && lag === 10 && process.env.HANDOFF_TRACE) {
+          writeFileSync(`${process.env.HANDOFF_TRACE}/${strategy}.json`, JSON.stringify(signal))
         }
         if (strategy === "candidate") {
           assert.deepEqual(events, ["a", "broken"])
           assert.equal(floor, "original")
           assert.equal(longest, 0)
+          assert.equal(quiet, 0)
           assert.equal(loaded, lag)
         }
       })
