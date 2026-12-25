@@ -366,8 +366,9 @@ defmodule Beatgrid.Library.TrackQuery do
   `bpm_min`/`bpm_max` and `energy_min`/`energy_max` (both ranges over the effective
   value — Soundcharts, falling back to detected for bpm; energy is Soundcharts-only
   and the UI sends 0–100), `camelot` (+ `camelot_compatible` to widen to the
-  harmonic neighbors), `unclassified` (no genre folder), `search`. Used by the
-  Biblioteca screen.
+  harmonic neighbors), `unclassified` (no genre folder), `search` (the phrase as
+  typed, or its words in any order, each starting a word of the artist or the
+  title). Used by the Biblioteca screen.
 
   With `lyrics: true` the search also finds a track by a sung phrase, and each
   track found that way carries the matching lines in `lyric_hits`; `lyric_only`
@@ -621,7 +622,7 @@ defmodule Beatgrid.Library.TrackQuery do
 
   # A sung phrase widens the text search; every other filter still applies.
   defp search(q, %{lyric_ids: [_ | _] = ids, search: phrase}),
-    do: where(q, ^dynamic([t], ^text_match(String.trim(phrase)) or t.id in ^ids))
+    do: where(q, ^dynamic([t], ^search_match(String.trim(phrase)) or t.id in ^ids))
 
   defp search(q, filters), do: filter(q, :search, filters)
 
@@ -721,8 +722,30 @@ defmodule Beatgrid.Library.TrackQuery do
       # Ecto also casts any 16-byte binary; only a printed UUID is an id here.
       {:ok, id} when byte_size(term) == 36 -> where(q, [t], t.id == ^id)
       _ when term == "" -> q
-      _ -> where(q, ^text_match(term))
+      _ -> where(q, ^search_match(term))
     end
+  end
+
+  # What the DJ types is rarely the whole name. `lyric_only` keeps asking
+  # `text_match/1`, so a loose hit never hides that the phrase is a sung verse.
+  defp search_match(term) do
+    case term |> latin_term() |> String.split() do
+      [] ->
+        text_match(term)
+
+      words ->
+        loose =
+          words |> Enum.map(&word_start/1) |> Enum.reduce(fn w, all -> dynamic(^all and ^w) end)
+
+        dynamic(^text_match(term) or ^loose)
+    end
+  end
+
+  defp word_start(word) do
+    dynamic(
+      [t],
+      ilike(fragment("concat_ws(' ', '', ?, ?)", t.norm_artist, t.norm_title), ^"% #{word}%")
+    )
   end
 
   defp text_match(term) do
@@ -733,14 +756,15 @@ defmodule Beatgrid.Library.TrackQuery do
           fragment("strpos(lower(coalesce(?, ?)), lower(?)) > 0", t.tag_title, t.filename, ^term)
       )
 
-    # The dedup normalizer drops non-Latin letters. Keep those searches literal.
-    normalized = Normalize.normalize(term)
-
-    if normalized == "" or Regex.match?(~r/(?!\p{Latin})\p{L}/u, term) do
-      literal
-    else
-      dynamic(^literal or ^normalized_match(normalized))
+    case latin_term(term) do
+      "" -> literal
+      normalized -> dynamic(^literal or ^normalized_match(normalized))
     end
+  end
+
+  # The dedup normalizer drops non-Latin letters. Keep those searches literal.
+  defp latin_term(term) do
+    if Regex.match?(~r/(?!\p{Latin})\p{L}/u, term), do: "", else: Normalize.normalize(term)
   end
 
   # Preserve substrings within each field. Across the artist/title boundary,
