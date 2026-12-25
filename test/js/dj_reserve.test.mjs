@@ -66,6 +66,14 @@ test("a set on repeat never runs out and never loops here forever", async () => 
   assert.equal(reserve.ahead("a").records, 2)
 })
 
+test("the record on air, loaded on both decks, is not what follows itself", async () => {
+  const {reserve} = shelf()
+  reserve.set([hint("a", "a"), hint("a", "b"), hint("b", "a")])
+  await settle()
+  assert.equal(reserve.after("a").track.id, "b")
+  assert.equal(reserve.after("b").track.id, "a")
+})
+
 test("a copy leaves with its record, unless a deck still plays from it", async () => {
   let playing = "blob:/audio/b"
   const {reserve, revoked} = shelf({inUse: url => url === playing})
