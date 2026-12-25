@@ -3,7 +3,7 @@ defmodule BeatgridWeb.TrackLive do
   use BeatgridWeb, :live_view
 
   import BeatgridWeb.UI
-  import BeatgridWeb.UI.Format, only: [counted: 3, timecode: 1]
+  import BeatgridWeb.UI.Format, only: [timecode: 1]
   import BeatgridWeb.RecommendationComponents, only: [rec_row: 1]
 
   alias Beatgrid.Analysis
