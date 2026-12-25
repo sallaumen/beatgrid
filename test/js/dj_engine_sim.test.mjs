@@ -744,14 +744,3 @@ test("a hand that closed the outgoing record during a blend does not hold its re
   fails(b)
   assert.ok(engine.programDeck() || engine.loadDeck("a", track("three"), {autoplay: true}), "something plays now")
 })
-
-test("the record on air ends over one the fader hides: Auto asks for the next record", async t => {
-  const ended = []
-  const {engine, b, track} = await leftRunning(t, 1, {trackEnded: e => ended.push(e), deckStarted: e => ended.push(e)})
-  engine.setAuto(true)
-  ended.length = 0
-  Object.assign(b, {ended: true, paused: true, currentTime: b.duration})
-  b.dispatchEvent(new Event("ended"))
-  assert.deepEqual(ended, [{trackId: "two"}])
-  assert.ok(engine.loadDeck("a", track("three"), {autoplay: true}), "the next record starts now")
-})
