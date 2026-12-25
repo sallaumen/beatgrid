@@ -311,6 +311,8 @@ defmodule BeatgridWeb.ImportsLiveTest do
       insert(:track,
         status: :present,
         source_playlist: "youtube",
+        tag_artist: "Trio da Praça",
+        tag_title: "Noite de sábado",
         rel_path: "_Inbox/del.mp3",
         filename: "del.mp3"
       )
@@ -318,6 +320,9 @@ defmodule BeatgridWeb.ImportsLiveTest do
     {:ok, view, _} = live(conn, ~p"/importados")
     view |> element("#prepare-delete-#{t.id}") |> render_click()
     assert has_element?(view, "[role=alertdialog]", "O arquivo sai do disco e não tem volta.")
+    assert has_element?(view, "#delete-question", "Noite de sábado")
+    assert has_element?(view, "#delete-credit", "Trio da Praça")
+    assert has_element?(view, "#delete-path", "_Inbox/del.mp3")
     assert File.exists?(path)
     view |> element("button[phx-click=delete][phx-value-id='#{t.id}']") |> render_click()
 

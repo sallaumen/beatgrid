@@ -355,6 +355,8 @@ defmodule Beatgrid.Library do
           rel_path: String.t(),
           version: String.t(),
           token: String.t(),
+          title: String.t() | nil,
+          artist: String.t() | nil,
           file: :absent | {tuple(), String.t()}
         }
 
@@ -368,6 +370,8 @@ defmodule Beatgrid.Library do
        %{
          id: track.id,
          rel_path: track.rel_path,
+         title: track.tag_title,
+         artist: track.tag_artist,
          version: version,
          token: Uniq.UUID.uuid7(),
          file: file
@@ -423,9 +427,7 @@ defmodule Beatgrid.Library do
   @spec hard_delete(Track.t(), term()) :: {:ok, Track.t()} | {:error, term()}
   def hard_delete(%Track{id: id} = track, %{id: id, version: version, file: file}) do
     with :ok <- check_deletion(track, version) do
-      BoothQueue.record_leaves(track, fn ->
-        Repo.transact(fn -> delete_locked(track, version, file) end)
-      end)
+      BoothQueue.record_leaves(track, fn -> delete_confirmed(track, version, file) end)
     end
   end
 
@@ -436,6 +438,10 @@ defmodule Beatgrid.Library do
   def hard_delete(%Track{} = track) do
     with {:ok, prompt} <- prepare_deletion(track, deletion_version(track)),
          do: hard_delete(track, prompt)
+  end
+
+  defp delete_confirmed(track, version, file) do
+    Repo.transact(fn -> delete_locked(track, version, file) end)
   end
 
   defp delete_locked(track, version, file) do

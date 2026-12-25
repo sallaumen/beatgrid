@@ -19,13 +19,24 @@ defmodule BeatgridWeb.DeletionPrompt do
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="delete-question"
-        aria-describedby="delete-consequence"
+        aria-describedby="delete-credit delete-path delete-consequence"
         phx-mounted={JS.focus(to: "#cancel-delete")}
         class="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-lg border border-white/10 bg-surface p-5"
       >
         <h2 id="delete-question" class="[overflow-wrap:anywhere] text-heading font-semibold text-ink">
-          Apagar “{@prompt.rel_path}” de vez?
+          {if @prompt.title in [nil, ""],
+            do: "Apagar esta faixa de vez?",
+            else: "Apagar “#{@prompt.title}” de vez?"}
         </h2>
+        <p id="delete-credit" class="text-body-lg text-ink-secondary [overflow-wrap:anywhere]">
+          {@prompt.artist}
+        </p>
+        <p
+          id="delete-path"
+          class="mt-2 text-body-sm font-mono text-ink-muted [overflow-wrap:anywhere]"
+        >
+          {@prompt.rel_path}
+        </p>
         <p id="delete-consequence" class="mt-2 text-body text-ink-secondary">
           <%= if @prompt.file == :absent do %>
             O arquivo não foi encontrado. Só o registro será apagado. Isso não tem volta.
