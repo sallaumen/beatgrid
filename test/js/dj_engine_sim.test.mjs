@@ -478,27 +478,43 @@ test("a failed PLAY still opening over the floor returns it before reporting the
   assert.equal(engine.armHint({source_track_id: "one", track: track("next")}), "b")
 })
 
-test("a failed PLAY after canplay but before the first frame also returns the floor", async t => {
-  const events = []
-  const {engine, a, b, run} = await onAir(t, 9, {
-    deckStarted: ({trackId}) => events.push(["started", trackId]),
-    deckError: ({trackId, wasPlaying}) => events.push(["error", trackId, wasPlaying]),
+for (const ready of [false, true]) {
+  test(`a failed PLAY before the first frame returns the floor, ${ready ? "ready" : "waiting for canplay"}`, async t => {
+    const events = []
+    const {engine, a, b, run} = await onAir(t, 9, {
+      deckStarted: ({trackId}) => events.push(["started", trackId]),
+      deckError: ({trackId, wasPlaying}) => events.push(["error", trackId, wasPlaying]),
+    })
+    let reject
+    b.readyState = ready ? 3 : 0
+    b.play = () => new Promise((_, fail) => { reject = fail })
+    engine.playPause("b")
+    if (!ready) {
+      b.readyState = 3
+      b.dispatchEvent(new Event("canplay"))
+    }
+    events.length = 0
+    b.error = {code: 3}
+    b.dispatchEvent(new Event("error"))
+    reject(new Error("decoder refused the first frame"))
+    await Promise.resolve()
+    run(500)
+    assert.equal(engine.snapshot().activeDeck, "a")
+    assert.deepEqual(events, [["started", "one"], ["error", "two", false]])
+    assert.ok(a.currentTime > 9.4)
   })
-  let reject
-  b.readyState = 0
-  b.play = () => new Promise((_, fail) => { reject = fail })
+}
+
+test("a record that started before its file failed still reports a failure on air", async t => {
+  const errors = []
+  const {engine, b, run} = await onAir(t, 9, {deckError: error => errors.push(error)})
   engine.playPause("b")
-  b.readyState = 3
-  b.dispatchEvent(new Event("canplay"))
-  events.length = 0
+  await Promise.resolve()
+  run(200)
+  assert.ok(b.currentTime > 0)
   b.error = {code: 3}
   b.dispatchEvent(new Event("error"))
-  reject(new Error("decoder refused the first frame"))
-  await Promise.resolve()
-  run(500)
-  assert.equal(engine.snapshot().activeDeck, "a")
-  assert.deepEqual(events, [["started", "one"], ["error", "two", false]])
-  assert.ok(a.currentTime > 9.4)
+  assert.deepEqual(errors, [{trackId: "two", deck: "b", wasPlaying: true}])
 })
 
 for (const sounding of [false, true]) {
