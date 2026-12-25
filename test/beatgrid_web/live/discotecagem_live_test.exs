@@ -1818,6 +1818,25 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     end
   end
 
+  test "the record the DJ loaded stays when the one it replaced leaves the queue", %{conn: conn} do
+    {set, [_a, b, c]} = set_with_tracks([{"Sai", 100.0}, {"Ruim", 104.0}, {"Depois", 104.0}])
+    manual = insert(:track, tag_title: "Escolhida", duration_ms: 100_000)
+    {manual_id, c_id} = {manual.id, c.id}
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{})
+
+    render_hook(view, "deck_loaded", %{
+      "deck" => "b",
+      "track_id" => manual.id,
+      "replaced_hint_id" => b.id
+    })
+
+    Beatgrid.Repo.update!(Ecto.Changeset.change(b, status: :quarantined))
+    Sets.broadcast_set_changed(set.id)
+    assert_push_event(view, "dj_hint", %{track: %{id: ^manual_id}, planned_track_id: ^c_id})
+  end
+
   test "saved marker edits reach a loaded deck without loading its audio again", %{conn: conn} do
     {set, [track]} = set_with_tracks([{"Um", 120.0}])
     view = open_console(conn, set)
@@ -2535,6 +2554,61 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert render(view) =~ "Discotecagem"
   end
 
+  describe "a booth coming back from an outage" do
+    test "goes on with a set that ran dry with Auto on", %{conn: conn} do
+      {set, [a, b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 121.0}])
+      view = open_console(conn, set)
+
+      render_hook(view, "console_resync", %{
+        "set_id" => set.id,
+        "auto" => true,
+        "decks" => %{"a" => a.id, "b" => nil},
+        "ended" => %{"deck" => "a", "track_id" => a.id}
+      })
+
+      id = b.id
+      assert_push_event(view, "dj_load", %{deck: "b", autoplay: true, track: %{id: ^id}})
+    end
+
+    test "keeps the next record of a paused one that lost its seat", %{conn: conn} do
+      {set, [a, b, c]} = set_with_tracks([{"Um", 120.0}, {"Dois", 121.0}, {"Três", 122.0}])
+      :ok = Sets.remove(set, b)
+      view = open_console(conn, set)
+
+      render_hook(view, "console_resync", %{
+        "set_id" => set.id,
+        "auto" => true,
+        "decks" => %{"a" => b.id, "b" => c.id},
+        "paused_deck" => "a",
+        "has_hint" => true,
+        "armed" => %{"source_track_id" => b.id, "planned_track_id" => c.id}
+      })
+
+      id = c.id
+      assert_push_event(view, "dj_hint", %{track: %{id: ^id}})
+      refute is_nil(a)
+    end
+
+    test "hears what was written about its records meanwhile", %{conn: conn} do
+      {set, [a, _b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 121.0}])
+      lines = [%{"ms" => 12_000, "end_ms" => 15_000, "label" => "Olha pro céu"}]
+      Repo.insert!(%TrackLyrics{track_id: a.id, sha256: "a", file: %{}, lines: lines})
+      {:ok, _} = Tracks.update(a, %{beat_times_ms: [500, 1_000]})
+      view = open_console(conn, set)
+
+      render_hook(view, "console_resync", %{
+        "set_id" => set.id,
+        "deck" => "a",
+        "playing_track_id" => a.id,
+        "decks" => %{"a" => a.id, "b" => nil}
+      })
+
+      id = a.id
+      assert_push_event(view, "dj_lyrics", %{track_id: ^id, lyrics: ^lines, transcribed: true})
+      assert_push_event(view, "dj_grid", %{recording_id: ^id, beats: [500, 1_000]})
+    end
+  end
+
   describe "the reserve a booth without a server plays from" do
     defp reserved(view) do
       assert_push_event(view, "dj_reserve", %{hints: [_ | _] = hints}, 2_000)
@@ -3008,6 +3082,25 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       assert html =~ "Fora da biblioteca"
       assert html =~ "O deck B não foi alterado."
       assert has_element?(view, "#dj-queue-track-#{track.id} button[phx-value-deck=b][disabled]")
+    end
+
+    test "Auto passes over records the DJ took out of the library, before and during the set", %{
+      conn: conn
+    } do
+      [gone, a, bad, c] = Enum.map(~w(Saiu Um Dois Três), &titled/1)
+      set = health_set([gone, a, bad, c])
+      Repo.update!(Ecto.Changeset.change(gone, status: :quarantined))
+      view = open_console(conn, set)
+      {a_id, bad_id, c_id} = {a.id, bad.id, c.id}
+
+      render_click(view, "play_set", %{})
+      assert_push_event(view, "dj_load", %{track: %{id: ^a_id}, autoplay: true})
+      assert_push_event(view, "dj_hint", %{planned_track_id: ^bad_id})
+
+      Repo.update!(Ecto.Changeset.change(bad, status: :quarantined))
+      Sets.broadcast_set_changed(set.id)
+      assert_push_event(view, "dj_hint", %{planned_track_id: ^c_id})
+      assert has_element?(view, "#dj-queue-track-#{bad.id}")
     end
 
     test "a problem shows as a chip on the row and counts in the Fila header", %{conn: conn} do

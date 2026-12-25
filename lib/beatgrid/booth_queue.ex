@@ -1,11 +1,29 @@
 defmodule Beatgrid.BoothQueue do
   @moduledoc "Route booth edits to exactly one owner. Individual sets retain their existing editing contract."
   alias Beatgrid.{GroupSessions, Sets}
-  alias Beatgrid.GroupSessions.Session
+  alias Beatgrid.GroupSessions.{Session, SessionQuery}
   alias Beatgrid.Library.{Track, Tracks}
-  alias Beatgrid.Sets.RecSet
+  alias Beatgrid.Sets.{RecSet, RecSetQuery}
 
   def get(id), do: Sets.get(id) || GroupSessions.get(id)
+
+  @doc """
+  Runs `take_out`, which removes a record from the library, and tells every booth whose
+  queue holds it. A booth with that record armed would otherwise put it on the floor, or
+  go silent when its file is gone.
+  """
+  @spec record_leaves(Track.t(), (-> result)) :: result
+        when result: {:ok, term()} | {:error, term()}
+  def record_leaves(%Track{id: id}, take_out) do
+    # Read first: a deleted track takes its seats along.
+    queues =
+      Enum.map(RecSetQuery.rows_for_track(id), & &1.rec_set_id) ++
+        Enum.map(SessionQuery.holding(id), & &1.id)
+
+    result = take_out.()
+    if match?({:ok, _}, result), do: Enum.each(queues, &Sets.broadcast_set_changed/1)
+    result
+  end
 
   @doc "Carry the currently sounding opener into a private queue without restarting its audio."
   def handoff(%Session{}, [%{track: %{id: id} = first} | _], %{id: id}),

@@ -56,7 +56,7 @@ defmodule BeatgridWeb.RescueLive do
       damaged: Rescue.damaged(),
       quarantined: quarantined,
       selected: MapSet.intersection(socket.assigns.selected, restorable),
-      quiet: QuietMode.active?(),
+      quiet: QuietMode.sounding?(),
       blocked: BeatgridWeb.Navigation.blocked_count()
     )
     |> advance_check()
