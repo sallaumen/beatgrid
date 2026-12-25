@@ -26,12 +26,8 @@ jobs:
         with:
           version-file: .tool-versions
           version-type: strict
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            deps
-            _build
-          key: ${{ runner.os }}-${{ runner.arch }}-mix-${{ hashFiles('.tool-versions') }}-${{ hashFiles('mix.lock') }}
+      # The general cache includes a dev scorer from another checkout.
+      # Build from this commit, just like an installation after upgrade.
       - name: Compare synthetic set choices and check privacy on failure
         run: |
           echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
