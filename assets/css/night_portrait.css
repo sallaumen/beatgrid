@@ -130,3 +130,53 @@ kbd{font:500 10px var(--font-mono);color:var(--color-ink-secondary);border:1px s
   overflow-wrap: anywhere;
 }
 #night-hall-artist { margin-top: 1.5vh; color: var(--color-ink-secondary); font-size: clamp(1.5rem, min(3.4vw, 6.5vh), 6rem); line-height: 1.2; }
+
+/* Handoffs use the same start time and block order as the portrait. */
+#night-changes {
+  margin: auto;
+  width: min(48rem, 100% - 1.5rem);
+  max-height: min(48rem, 92svh);
+  max-width: none;
+  padding: 1rem 1.25rem;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-body);
+}
+#night-changes[open] { display: flex; flex-direction: column; }
+#night-changes::backdrop { background: rgb(0 0 0 / 68%); }
+#night-changes :is(.turns-heading, .turns-actions) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+#night-changes-note { margin-block: .375rem .875rem; color: var(--color-ink-secondary); }
+#night-changes ol { overflow: auto; overscroll-behavior: contain; margin-bottom: .75rem; }
+#night-changes li button {
+  display: grid;
+  grid-template-columns: 5.25rem 1fr 1fr;
+  gap: 0 .75rem;
+  width: 100%;
+  text-align: left;
+  border-top: 1px solid rgb(255 255 255 / 9%);
+  padding: .625rem .375rem;
+}
+#night-changes li button:hover, #night-changes li button:focus-visible { background: var(--color-surface-2); }
+#night-changes li button:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+#night-changes li button > .mono { grid-row: 1 / span 4; font-weight: 600; }
+#night-changes .turn-track { display: grid; grid-row: 1 / span 4; grid-template-rows: subgrid; align-content: start; min-width: 0; overflow-wrap: anywhere; }
+#night-changes small { display: block; font-size: var(--text-body-sm); color: var(--color-ink-muted); }
+#night-changes strong { margin-top: .125rem; font-size: var(--text-body-lg); font-weight: 600; }
+#night-changes .turn-track span { color: var(--color-ink-secondary); }
+#night-changes .turn-track .mono { margin-top: .25rem; font-size: var(--text-body-sm); }
+#night-changes .turn-track[data-missing] .mono { color: var(--color-coral-soft); }
+#night-changes [role=status] { color: var(--color-ink-secondary); }
+@media (max-width: 36rem) {
+  #night-changes { padding: .75rem; }
+  #night-changes li button { grid-template-columns: 1fr 1fr; }
+  #night-changes li button > .mono { grid-row: 1; grid-column: span 2; margin-bottom: .375rem; display: flex; gap: .5rem; }
+  #night-changes .turn-track { grid-row: 2 / span 4; }
+  #night-changes .quiet, #night-turns { height: 2.75rem; }
+}

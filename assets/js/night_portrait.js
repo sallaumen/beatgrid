@@ -1,4 +1,5 @@
 import {followOnAir} from "./dj/on_air.js"
+import {mountHandoffs} from "./night_handoffs.js"
 import {mountHall} from "./night_hall.js"
 
 // The whole night of one set as a single landscape: every record's real waveform on one
@@ -575,6 +576,7 @@ $('copy').onclick = () => navigator.clipboard.writeText(trackList(night, clock))
   () => toast('Lista copiada.'), () => toast('O navegador não deixou copiar a lista.', CORAL))
 $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen()
 if (!el.requestFullscreen) $('full').hidden = true
+if (sets > 1) mountHandoffs(el, night, () => start, focusRec, life.signal)
 const hall = mountHall($('hall'), night, {signal: life.signal,
   opening: () => `${clock(0)} · ${night.tracks.length} ${night.tracks.length === 1 ? 'música' : 'músicas'}`})
 $('hall-open').onclick = () => { paintHall(); hall.show(true) }
