@@ -863,6 +863,22 @@ defmodule Beatgrid.RescueTest do
       refute File.exists?(ctx.conflict)
     end
 
+    test "remeasuring a restored backup cannot let undo return it as the folder copy", ctx do
+      gain_backup!(ctx.ghost, "lost-original")
+      judge_files()
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}} end)
+
+      rel = Path.relative_to(ctx.conflict, root())
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :folder, rel)
+      assert :undone = Operations.undo_operation(Operations.latest_gain_operation(adopted.id))
+      restored = Library.Tracks.get(adopted.id)
+      assert {:ok, measured} = Beatgrid.Loudness.measure_track(restored)
+      assert measured.loudness_measurement_origin == :library_file
+      assert {:error, :undo_failed} = Rescue.undo_adoption(measured)
+      assert File.read!(Path.join(root(), measured.rel_path)) == "lost-original"
+      refute File.exists?(ctx.conflict)
+    end
+
     test "the adopted copy gets its own volume, not the lost file's", ctx do
       gain_backup!(ctx.ghost, "lost-original")
 
