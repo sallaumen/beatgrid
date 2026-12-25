@@ -2,6 +2,7 @@ defmodule Beatgrid.Library.TracksTest do
   use Beatgrid.DataCase, async: true
 
   alias Beatgrid.Library.{Health, Marker, Tracks}
+  alias Beatgrid.Playback
 
   test "single ratings apply to the chosen record and reject stale Library rows" do
     track = insert(:track, rating: 3)
@@ -361,6 +362,29 @@ defmodule Beatgrid.Library.TracksTest do
   end
 
   describe "markers" do
+    test "every edit tells the screens that hold the track, and a refused one says nothing" do
+      Playback.subscribe_markers()
+      %{id: id} = track = insert(:track, cue_points: [], duration_ms: 200_000)
+
+      edits = [
+        &Tracks.add_marker(&1, 30_000),
+        &Tracks.set_marker_type(&1, 30_000, "outro"),
+        &Tracks.rename_marker(&1, 30_000, "Saída"),
+        &Tracks.move_marker(&1, 30_000, 40_000),
+        &Tracks.remove_marker(&1, 40_000),
+        &Tracks.set_sacred_ending(&1, true, origin: :track_detail)
+      ]
+
+      Enum.reduce(edits, track, fn edit, track ->
+        assert {:ok, track} = edit.(track)
+        assert_received {:markers_changed, ^id}
+        track
+      end)
+
+      assert {:error, _} = Tracks.add_marker(%{track | content_sha256: "another file"}, 30_000)
+      refute_received {:markers_changed, ^id}
+    end
+
     test "add_marker appends a cue point (sorted by position); remove_marker drops it" do
       {:ok, track} = Tracks.upsert_by_path(attrs())
 

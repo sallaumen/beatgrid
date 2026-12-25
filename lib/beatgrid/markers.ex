@@ -10,7 +10,6 @@ defmodule Beatgrid.Markers do
   alias Beatgrid.Library
   alias Beatgrid.Library.{EndingVoice, MusicalOpening, RepeatedCue, Track, Tracks}
   alias Beatgrid.Lyrics
-  alias Beatgrid.Playback
   alias Beatgrid.Workers.MarkerAnalyzeWorker
 
   # NOT "markers": that topic already carries {:markers_changed, id} to the
@@ -31,7 +30,7 @@ defmodule Beatgrid.Markers do
              Beatgrid.Audio.MarkerDetectorCli
            )
 
-  @doc "Detects markers for a track and persists them (auto markers), then broadcasts."
+  @doc "Detects markers for a track and persists them (auto markers)."
   @spec detect(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def detect(track) do
     with {:ok, detection} <- @adapter.detect(abs_path(track)),
@@ -40,7 +39,6 @@ defmodule Beatgrid.Markers do
            Tracks.replace_auto_markers(track, fn cues ->
              auto_markers(detection, %{track | cue_points: cues}, lines)
            end) do
-      Playback.broadcast_markers_changed(updated.id)
       broadcast_tick()
       {:ok, updated}
     end

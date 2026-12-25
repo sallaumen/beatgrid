@@ -57,7 +57,7 @@ defmodule Beatgrid.LyricsTest do
       assert Lyrics.lines(track) == [first, corrected]
       assert {:ready, [^first, ^corrected]} = VocalReview.status(track)
       assert_receive {:lyrics_changed, ^track_id}
-      refute_received {:markers_changed, _}
+      refute_received {:markers_changed, ^track_id}
       assert File.read!(path) == "primeira gravação"
 
       assert %{^track_id => [%{ms: 9_000, label: "Luz no salão"}]} =
@@ -117,15 +117,18 @@ defmodule Beatgrid.LyricsTest do
     end
 
     test "a cue the DJ already reworded keeps its own words", %{track: track} do
+      track_id = track.id
       intro = %{"ms" => 9_000, "type" => "intro", "source" => "manual"}
       track = track |> Ecto.Changeset.change(cue_points: [intro]) |> Repo.update!()
       {:ok, confirmed} = VocalReview.confirm(track, 9_000, "Lua no salão", origin: :user)
       {:ok, renamed} = Tracks.rename_vocal_marker(confirmed, 9_000, "Refrão da luz")
-      assert_receive {:markers_changed, _}
+      # The DJ confirmed it and then renamed it: two edits, each announced.
+      assert_receive {:markers_changed, ^track_id}
+      assert_receive {:markers_changed, ^track_id}
 
       assert {:ok, _} = Lyrics.correct_line(track, 9_000, "Luz no salão", origin: :user)
       assert Tracks.get(track.id).cue_points == renamed.cue_points
-      refute_received {:markers_changed, _}
+      refute_received {:markers_changed, ^track_id}
 
       # A phrase riding a structural point follows too, and the point keeps its role.
       {:ok, _} = VocalReview.confirm(track, 4_000, "Vem dançar", origin: :user)
@@ -144,7 +147,8 @@ defmodule Beatgrid.LyricsTest do
       assert {:ok, _} = Lyrics.correct_line(track, 9_000, "Luz no salão", origin: :user)
 
       assert Tracks.get(track.id).cue_points == [moved]
-      refute_received {:markers_changed, _}
+      track_id = track.id
+      refute_received {:markers_changed, ^track_id}
     end
 
     test "a row stored under older line rules does not block a correction", %{track: track} do

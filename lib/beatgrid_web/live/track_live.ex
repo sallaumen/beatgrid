@@ -168,8 +168,6 @@ defmodule BeatgridWeb.TrackLive do
 
     case Tracks.set_sacred_ending(track, not track.sacred_ending, origin: :track_detail) do
       {:ok, _} ->
-        # The booth plans its exits from this flag.
-        Playback.broadcast_markers_changed(track.id)
         {:noreply, reload(socket)}
 
       {:error, _changeset} ->
@@ -312,7 +310,6 @@ defmodule BeatgridWeb.TrackLive do
 
     case MarkerEvents.apply_edit(track, event, params) do
       {:ok, _} ->
-        Playback.broadcast_markers_changed(track.id)
         {:noreply, socket |> assign(marker_error: nil, reviewing: nil) |> reload()}
 
       {:error, %Beatgrid.Error{message: message}} ->
@@ -334,7 +331,6 @@ defmodule BeatgridWeb.TrackLive do
     with {:cuts_phrase, %{suggested_ms: ms}} when is_integer(ms) <- socket.assigns.verdict,
          %{} = outro <- Marker.outro(track),
          {:ok, _} <- Tracks.move_marker(track, {outro["ms"], Marker.edit_key(outro)}, ms) do
-      Playback.broadcast_markers_changed(track.id)
       {:noreply, socket |> assign(marker_error: nil) |> reload()}
     else
       _ -> {:noreply, assign(socket, marker_error: "A saída mudou. Confira a marca de novo.")}
@@ -622,7 +618,6 @@ defmodule BeatgridWeb.TrackLive do
 
         true ->
           {:ok, _} = Tracks.confirm_marker(track, {point["ms"], Marker.edit_key(point)})
-          Playback.broadcast_markers_changed(track.id)
           reload(socket)
       end
 
@@ -632,7 +627,6 @@ defmodule BeatgridWeb.TrackLive do
   defp review_step(socket, point, "Backspace") do
     track = socket.assigns.track
     {:ok, _} = Tracks.remove_marker(track, {point["ms"], Marker.edit_key(point)})
-    Playback.broadcast_markers_changed(track.id)
     socket |> reload() |> review_next(point["ms"])
   end
 
@@ -646,7 +640,6 @@ defmodule BeatgridWeb.TrackLive do
              updated.cue_points,
              &(&1["ms"] == ms and Marker.type(&1) == Marker.type(point))
            ) do
-      Playback.broadcast_markers_changed(track.id)
       socket |> reload() |> audition(moved)
     else
       _ -> assign(socket, marker_error: "Use uma posição dentro da faixa.")
