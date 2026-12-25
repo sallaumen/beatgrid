@@ -54,6 +54,77 @@ defmodule BeatgridWeb.LibraryLiveTest do
     refute has_element?(view, ~s(#{wave}[data-levels="#{hd(drawn)}"]))
   end
 
+  describe "around a reference" do
+    setup %{conn: conn} do
+      song = fn title, bpm, key ->
+        insert(:track, tag_title: title, tag_artist: title, bpm_manual: bpm, camelot_manual: key)
+      end
+
+      ref = song.("Referência", 100.0, "8A")
+      close = song.("Vizinha", 104.0, "9A")
+      relative = song.("Relativa", 97.0, "8B")
+      far_key = song.("Outro tom", 101.0, "3B")
+      fast = song.("Mais rápida", 112.0, "8A")
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      %{view: view, ref: ref, close: close, relative: relative, far_key: far_key, fast: fast}
+    end
+
+    test "lists what mixes, in tempo order, with the distance in the DJ's units", c do
+      render_hook(c.view, "refer", %{"id" => c.ref.id})
+      assert_patch(c.view)
+      html = render(c.view)
+
+      assert has_element?(c.view, "#library-reference", "Referência")
+      assert before?(html, "library-track-#{c.relative.id}", "library-track-#{c.ref.id}")
+      assert before?(html, "library-track-#{c.ref.id}", "library-track-#{c.close.id}")
+      refute has_element?(c.view, "#library-track-#{c.far_key.id}")
+      refute has_element?(c.view, "#library-track-#{c.fast.id}")
+
+      assert has_element?(c.view, "#library-track-#{c.close.id} .lib-fader", "+4")
+      assert has_element?(c.view, "#library-track-#{c.close.id}", "vizinho")
+      assert has_element?(c.view, "#library-track-#{c.relative.id} .lib-fader", "−3")
+      assert has_element?(c.view, "#library-track-#{c.relative.id}", "relativo")
+    end
+
+    test "widens the pitch and lets go of the key, then of the reference", c do
+      render_hook(c.view, "refer", %{"id" => c.ref.id})
+      c.view |> element("#library-reference button", "±16%") |> render_click()
+      assert has_element?(c.view, "#library-track-#{c.fast.id}")
+      refute has_element?(c.view, "#library-track-#{c.far_key.id}")
+
+      c.view |> element("#library-reference button", "Qualquer tom") |> render_click()
+      assert has_element?(c.view, "#library-track-#{c.far_key.id}", "fora do tom")
+
+      c.view |> element("#library-reference button", "Soltar") |> render_click()
+      refute has_element?(c.view, "#library-reference")
+      assert has_element?(c.view, "#library-track-#{c.fast.id}")
+    end
+
+    test "a selection made around it keeps to what the list shows", c do
+      render_hook(c.view, "refer", %{"id" => c.ref.id})
+      render_hook(c.view, "select_all", %{})
+      assert render(c.view) =~ "3 selecionadas"
+    end
+
+    test "back in Acervo the whole library returns, and Mixagem keeps the reference", c do
+      render_hook(c.view, "refer", %{"id" => c.ref.id})
+      c.view |> element("#library-filter-section-collection") |> render_click()
+      assert has_element?(c.view, "#library-track-#{c.fast.id}")
+      refute has_element?(c.view, "#library-reference")
+
+      c.view |> element("#library-filter-section-mix") |> render_click()
+      assert has_element?(c.view, "#library-reference", "Referência")
+    end
+
+    test "a record without tempo says why it cannot be one", c do
+      silent = insert(:track, tag_title: "Sem leitura", bpm_manual: nil, bpm_detected: nil)
+      assert render_hook(c.view, "refer", %{"id" => silent.id}) =~ "Sem BPM não há referência"
+      refute has_element?(c.view, "#library-reference")
+      assert render_hook(c.view, "refer", %{"id" => "nada"}) =~ "Sem BPM não há referência"
+    end
+  end
+
   test "sorts by duration from the ruler", %{conn: conn} do
     insert(:track, tag_title: "Longa", tag_artist: "A", duration_ms: 250_000)
     insert(:track, tag_title: "Curta", tag_artist: "B", duration_ms: 120_000)

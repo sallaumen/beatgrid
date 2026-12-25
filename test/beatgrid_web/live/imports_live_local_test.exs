@@ -10,6 +10,8 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
   alias Beatgrid.Audio.Metadata
   alias Beatgrid.Library
   alias Beatgrid.Library.Tracks
+  alias Beatgrid.Playback
+  alias Beatgrid.Sets
   alias Beatgrid.Workers.ImportWorker
 
   # A local preview reads and hashes the source files and checks the catalog.
@@ -428,6 +430,86 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
     view |> element("#local-import-recent-link") |> render_click()
     assert_patch(view, ~p"/importados?origem=local")
     refute has_element?(view, "#local-import-batch-status")
+  end
+
+  @tag :tmp_dir
+  test "a confirmed pair opens an ordered set only on request and while idle", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    {view, job} = completed_pair(conn, root)
+    assert has_element?(view, "#local-first-pair", "Criar set e abrir na cabine")
+    assert Sets.list() == []
+
+    [first, second] = job.args["items"]
+    hashes = [first["sha256"], second["sha256"]]
+    matches = Tracks.present_track_ids_by_hashes(hashes)
+    [id] = matches[first["sha256"]]
+
+    Playback.set_now_playing(%{track_id: id})
+
+    try do
+      view |> element("#local-first-pair") |> render_click()
+      assert has_element?(view, "#local-pair [role=alert]", "feche o player")
+      assert Sets.list() == []
+      assert Playback.now_playing().track_id == id
+    after
+      Playback.clear_now_playing()
+    end
+
+    view |> element("#local-first-pair") |> render_click()
+    assert [set] = Sets.list()
+    assert_redirect(view, ~p"/discotecagem?set=#{set.id}")
+    assert Enum.map(Sets.tracks(set), & &1.content_sha256) == hashes
+    assert [_, %{transition: %{"enabled" => true}}] = Sets.entries(set)
+    assert is_nil(Playback.now_playing().track_id)
+  end
+
+  @tag :tmp_dir
+  test "an ambiguous copy arriving after the receipt cannot silently replace a deck", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    {view, job} = completed_pair(conn, root)
+    assert has_element?(view, "#local-first-pair")
+    [first | _] = job.args["items"]
+    insert(:track, content_sha256: first["sha256"])
+    view |> element("#local-first-pair") |> render_click()
+    assert has_element?(view, "#local-pair [role=alert]", "Confira")
+    assert Sets.list() == []
+  end
+
+  @tag :tmp_dir
+  test "a copied file missing on disk prevents a silent handoff to an empty deck", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    {view, job} = completed_pair(conn, root)
+    assert has_element?(view, "#local-first-pair")
+    last = List.last(job.args["items"])
+    hash = last["sha256"]
+    %{^hash => [id]} = Tracks.present_track_ids_by_hashes([hash])
+    track = Tracks.get(id)
+    File.rename!(Path.join(root, track.rel_path), Path.join(root, "displaced.mp3"))
+    view |> element("#local-first-pair") |> render_click()
+    assert has_element?(view, "#local-pair [role=alert]", "Confira")
+    assert Sets.list() == []
+  end
+
+  defp completed_pair(conn, root) do
+    src = Path.join(root, "pair")
+    File.mkdir_p!(src)
+    File.write!(Path.join(src, "primeira.mp3"), "first take")
+    File.write!(Path.join(src, "segunda.mp3"), "second take")
+
+    stub(Beatgrid.Audio.Mock, :read_metadata, fn _ ->
+      {:ok, %Metadata{artist: "Trio", title: "Mesmo nome", duration_ms: 180_000}}
+    end)
+
+    {:ok, view, _} = live(conn, ~p"/importados?origem=local")
+    {job, _path} = confirm_local_batch(view, src)
+    assert %{imported: 2} = Library.import_files(job.args["items"], job.args["batch_id"])
+    {view, job}
   end
 
   defp confirm_local_batch(view, source) do

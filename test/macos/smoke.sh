@@ -3,6 +3,7 @@
 set -euo pipefail
 : "${1:?path to a packaged release}"
 pkg=$(cd "$1" && pwd -P)
+bash "$(dirname "$0")/guardrails.sh" "$pkg/desktop"
 export HOME
 HOME=$(mktemp -d)
 export BEATGRID_MAC_PORT=24317 BEATGRID_MAC_DB_PORT=25437

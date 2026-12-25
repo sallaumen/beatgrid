@@ -5,13 +5,13 @@ defmodule BeatgridWeb.LibraryNavigation do
   alias Beatgrid.Soundcharts.Camelot
 
   @text_filters ~w(search artist genre_folder tag)a
-  @flag_filters ~w(unclassified gold camelot_compatible)a
+  @flag_filters ~w(unclassified gold camelot_compatible any_key)a
   @integer_filters ~w(rating_min rating_max)a
   @number_filters ~w(bpm_min bpm_max energy_min energy_max)a
   @filter_keys @text_filters ++
                  @flag_filters ++
                  @integer_filters ++
-                 @number_filters ++ ~w(confidence camelot gain quality_issue problema)a
+                 @number_filters ++ ~w(confidence camelot gain quality_issue problema ref span)a
   @sort_fields ~w(artist folder duration bpm key energy rating loudness confidence state)a
   # `:not_in_library` cannot happen to a row of the Library, which lists present tracks.
   @problems Map.new(Health.problems() -- [:not_in_library], &{Atom.to_string(&1), &1})
@@ -26,7 +26,12 @@ defmodule BeatgridWeb.LibraryNavigation do
       {key, value}
     end
     |> canonical_truncated()
+    |> canonical_reference()
   end
+
+  # Without a reference its reach means nothing and must not linger in the address.
+  defp canonical_reference(%{ref: _id} = filters), do: filters
+  defp canonical_reference(filters), do: Map.drop(filters, [:span, :any_key])
 
   # `quality_issue=truncated` and `problema=truncated` list the same tracks. Pendências
   # is the filter the screens link to; a saved link with the old name still opens.
@@ -43,6 +48,8 @@ defmodule BeatgridWeb.LibraryNavigation do
   defp normalize(key, value) when key in @flag_filters and value in [true, "true"], do: true
   defp normalize(:confidence, value) when value in ~w(high medium low), do: value
   defp normalize(:gain, "below_target"), do: "below_target"
+  defp normalize(:ref, value), do: focus(%{"focus" => value})
+  defp normalize(:span, value) when value in ~w(10 16), do: value
 
   defp normalize(:problema, value) when is_map_key(@problems, value), do: value
   defp normalize(:quality_issue, value) when value in ~w(truncated low_bitrate), do: value

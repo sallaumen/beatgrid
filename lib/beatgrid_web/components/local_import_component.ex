@@ -4,6 +4,7 @@ defmodule BeatgridWeb.LocalImportComponent do
 
   import BeatgridWeb.UI.Format, only: [counted: 3]
 
+  alias Beatgrid.Imports.OpeningPair
   alias Beatgrid.Library
   alias Beatgrid.Library.{SourceBrowser, Tracks}
   alias Beatgrid.Workers.ImportWorker
@@ -17,6 +18,7 @@ defmodule BeatgridWeb.LocalImportComponent do
        local_progress: %{},
        local_batches: %{},
        local_result: nil,
+       pair_error: nil,
        stored_receipt: nil
      )}
   end
@@ -28,7 +30,9 @@ defmodule BeatgridWeb.LocalImportComponent do
     socket = assign(socket, assigns)
 
     socket =
-      if receipt_changed?, do: assign(socket, stored_receipt: stored_receipt(job)), else: socket
+      if receipt_changed?,
+        do: assign(socket, stored_receipt: stored_receipt(job), pair_error: nil),
+        else: socket
 
     socket = if progress_changed?, do: track_local_progress(socket, progress), else: socket
 
@@ -69,7 +73,8 @@ defmodule BeatgridWeb.LocalImportComponent do
         result={@visible_result}
         batch={@batch}
         job={@job}
-        stored_receipt={@stored_receipt}
+        receipt={receipt(@visible_result, @stored_receipt)}
+        pair_error={@pair_error}
         target={@myself}
       />
       <.local_import_panel
@@ -151,6 +156,32 @@ defmodule BeatgridWeb.LocalImportComponent do
 
   def handle_event("dismiss_import_toast", _params, socket),
     do: {:noreply, assign(socket, local_result: nil)}
+
+  def handle_event(
+        "open_pair",
+        %{"batch" => batch, "first" => a, "second" => b},
+        %{assigns: %{active: true, batch: batch} = assigns} = socket
+      )
+      when is_binary(batch) do
+    result = scoped_result(assigns.local_result, batch, assigns.job)
+    pair = opening_pair(batch, result, assigns.job, receipt(result, assigns.stored_receipt))
+
+    with [%{ids: [^a]}, %{ids: [^b]}] <- pair,
+         {:ok, set} <- OpeningPair.create(pair, :local_import) do
+      {:noreply, push_navigate(socket, to: ~p"/discotecagem?set=#{set.id}")}
+    else
+      {:error, error} -> {:noreply, assign(socket, pair_error: error.message)}
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("open_pair", _params, socket), do: {:noreply, socket}
+
+  defp receipt(result, stored), do: (result && result.receipt) || stored
+
+  defp opening_pair(batch, result, job, receipt) do
+    if batch && (result || match?(%{state: "completed"}, job)), do: OpeningPair.preview(receipt)
+  end
 
   defp local_draft(socket, source, params) do
     Map.merge(socket.assigns.local_import, %{
@@ -260,7 +291,11 @@ defmodule BeatgridWeb.LocalImportComponent do
     matches = Tracks.present_track_ids_by_hashes(hashes)
 
     for %{"source_path" => path} = item <- items, is_binary(path) do
-      %{filename: Path.basename(path), ids: Map.get(matches, item["sha256"], [])}
+      %{
+        filename: Path.basename(path),
+        sha: item["sha256"],
+        ids: Map.get(matches, item["sha256"], [])
+      }
     end
   end
 
@@ -437,17 +472,14 @@ defmodule BeatgridWeb.LocalImportComponent do
   attr :result, :map, default: nil
   attr :batch, :string, default: nil
   attr :job, :map, default: nil
-  attr :stored_receipt, :list, default: nil
+  attr :receipt, :list, default: nil
+  attr :pair_error, :string, default: nil
 
   attr :target, :any, required: true
 
   defp local_import_activity(assigns) do
-    assigns =
-      assign(
-        assigns,
-        :receipt,
-        (assigns.result && assigns.result.receipt) || assigns.stored_receipt
-      )
+    pair = opening_pair(assigns.batch, assigns.result, assigns.job, assigns.receipt)
+    assigns = assign(assigns, :pair, pair)
 
     ~H"""
     <section
@@ -523,6 +555,45 @@ defmodule BeatgridWeb.LocalImportComponent do
           Fechar aviso
         </button>
       </div>
+      <section
+        :if={@pair}
+        id="local-pair"
+        aria-labelledby="local-pair-title"
+        class="mt-3 shrink-0 border-y border-white/10 py-3"
+      >
+        <% [%{ids: [first]}, %{ids: [second]}] = @pair %>
+        <h3 id="local-pair-title" class="booth-context text-body-lg font-semibold">
+          Primeira passagem
+        </h3>
+        <ol class="my-2 space-y-1">
+          <li
+            :for={{row, deck} <- Enum.zip(@pair, ~w(A B))}
+            class="flex items-baseline gap-2 text-body"
+          >
+            <span class="font-mono font-semibold text-primary-soft">{deck}</span>
+            <span class="min-w-0 [overflow-wrap:anywhere]">{row.filename}</span>
+          </li>
+        </ol>
+        <button
+          type="button"
+          id="local-first-pair"
+          phx-target={@target}
+          phx-click="open_pair"
+          phx-value-batch={@batch}
+          phx-value-first={first}
+          phx-value-second={second}
+          phx-disable-with="Criando set…"
+          aria-describedby="local-pair-help"
+          class="booth-feedback booth-press min-h-9 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white"
+        >
+          Criar set e abrir na cabine
+        </button>
+        <p id="local-pair-help" class="mt-2 text-body-sm text-ink-muted">
+          Abre em silêncio. Use <kbd class="font-mono text-ink">T</kbd> para tocar A.
+          Quando B estiver pronta, use <kbd class="font-mono text-ink">T</kbd> de novo para passar.
+        </p>
+        <p :if={@pair_error} role="alert" class="mt-2 text-body text-amber">{@pair_error}</p>
+      </section>
       <div
         :if={@receipt}
         id="local-import-receipt"

@@ -6,6 +6,33 @@ defmodule BeatgridWeb.SetGroupLiveTest do
   alias Beatgrid.{GroupSessions, SetGroups, Sets}
   alias Beatgrid.Library.Track
 
+  test "the planner locates both ends of a repeat and refreshes when the order changes", %{
+    conn: conn
+  } do
+    a = insert(:track, tag_title: "Volta", duration_ms: 130_000)
+    b = insert(:track, tag_title: "Volta", duration_ms: 180_000)
+    {:ok, first} = Sets.create_filled("Início", [a, b])
+    {:ok, last} = Sets.create_filled("Fim", [a])
+    {:ok, group} = SetGroups.create("Baile", :planner)
+    for set <- [first, last], do: SetGroups.link(group.id, set.id, nil, :planner)
+    [left, right] = SetGroups.plan(group.id).blocks
+    {:ok, view, _} = live(conn, ~p"/grupos/#{group.id}?bloco=#{right.id}")
+    view |> element("#group-repeats") |> render_click()
+    assert has_element?(view, "#repeat-breakdown li", "1 faixa entre elas")
+    assert has_element?(view, "#repeat-breakdown li", "0:03:00")
+
+    for block <- [left, right] do
+      path = ~p"/set/#{block.set_id}?#{%{grupo: group.id, bloco: block.id, faixa: a.id}}"
+      assert has_element?(view, ~s|#repeat-breakdown a[href="#{path}"]|)
+    end
+
+    {:ok, _} = SetGroups.move(group.id, right.id, 1, :planner)
+    assert has_element?(view, "#repeat-breakdown li", "Em seguida")
+    view |> element("#repeats-back") |> render_click()
+    assert has_element?(view, "#detail-#{right.id}")
+    assert GroupSessions.list(group.id) == []
+  end
+
   test "the planner links real sets, restores the selection and hands off a fresh queue", %{
     conn: conn
   } do
