@@ -18,7 +18,7 @@ test("request shortcuts belong to the visible card, never the editor, modal or a
   assert.equal(arrivalKey({...event, key: "f"}, true, false), "listen")
 })
 
-test("offline Undo can be retried with the same receipt, even at the dismissal deadline", t => {
+for (const remount of [false, true]) test("remount=" + remount + " offline Undo can be retried with the same receipt, even at the dismissal deadline", t => {
   t.mock.timers.enable({apis: ["setTimeout"]})
   const sent = [], pushes = [], desk = new EventTarget()
   const panel = {
@@ -34,7 +34,9 @@ test("offline Undo can be retried with the same receipt, even at the dismissal d
       querySelector: () => ({dataset: {loadedDeck: "b"}}),
     },
   }
+  const storage = new Map()
   const globals = {
+    sessionStorage: {setItem: (k,v) => storage.set(k,v), getItem: k => storage.get(k), removeItem: k => storage.delete(k)},
     document: {
       createElement: tagName => ({tagName, dataset: {}}),
       getElementById: id => nodes[id],
@@ -49,7 +51,7 @@ test("offline Undo can be retried with the same receipt, even at the dismissal d
     t.after(() => old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key])
   }
   let online = true
-  const hook = Object.assign(Object.create(Arrival), {
+  let hook = Object.assign(Object.create(Arrival), {
     el: {dataset: {job: "1", track: "song"}, querySelector: selector => nodes[selector.slice(1)]},
     liveSocket: {isConnected: () => online},
     pushEvent: event => pushes.push(event),
@@ -69,7 +71,21 @@ test("offline Undo can be retried with the same receipt, even at the dismissal d
   assert.deepEqual(panel.children.filter(node => node.dataset.action).map(node => node.dataset.action), ["undo", "pfl"])
   assert.equal(sent.length, 1)
   online = true
-  hook.reconnected()
+  if (remount) {
+    const {el, liveSocket} = hook
+    hook.reset()
+    delete el.dataset.job
+    delete el.dataset.track
+    hook = Object.assign(Object.create(Arrival), {el, liveSocket, pushEvent(name, args) {
+      pushes.push(name)
+      if (name === "recover" && args.job === 1) Object.assign(el.dataset, {job: "1", track: "song"})
+    }})
+    hook.updated()
+    hook.recover()
+    hook.updated()
+    assert.equal(el.dataset.done, "")
+    assert.match(panel.querySelector("p").textContent, /próxima/)
+  } else hook.reconnected()
   t.mock.timers.tick(200)
   assert.ok(!pushes.includes("dismiss"))
   hook.act("undo")

@@ -9,6 +9,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
   alias Beatgrid.Playback
   alias Beatgrid.Repo
   alias Beatgrid.Sets
+  alias Beatgrid.Sets.RecSetQuery
 
   defp set_with_tracks(names_bpms) do
     {:ok, set} = Sets.create("Festa")
@@ -2991,6 +2992,40 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       assert queue_titles(set) == ["Um", "Dois", "Pedido"]
       assert_reply view, %{error: "A fila mudou. Confira a ordem."}
       assert has_element?(view, "#dj-queue-track-#{request.id}[data-position='3']")
+    end
+
+    test "Undo cannot remove another editor's replacement in the very same position", %{
+      conn: conn
+    } do
+      {set, [a, b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
+      request = insert(:track, status: :present, tag_title: "Pedido")
+      view = open_console(conn, set)
+      render_click(view, "play_set", %{})
+
+      render_hook(view, "queue_add", %{
+        "set_id" => set.id,
+        "track_id" => request.id,
+        "at" => "next",
+        "quiet" => true,
+        "order" => [a.id, b.id]
+      })
+
+      [_, original, _] = RecSetQuery.rows(set.id)
+      :ok = Sets.remove(set, request)
+      {:ok, 2} = Sets.play_next(set, request, a.id)
+      [_, replacement, _] = RecSetQuery.rows(set.id)
+      refute original.id == replacement.id
+
+      render_hook(view, "queue_remove", %{
+        "set_id" => set.id,
+        "track_id" => request.id,
+        "order" => [a.id, request.id, b.id],
+        "seat" => original.id
+      })
+
+      assert queue_titles(set) == ["Um", "Pedido", "Dois"]
+      seat = original.id
+      assert_reply view, %{seat: ^seat}
     end
 
     test "Undo of an added request leaves another tab's newer queue untouched", %{conn: conn} do

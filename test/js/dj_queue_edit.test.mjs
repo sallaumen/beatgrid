@@ -332,7 +332,7 @@ for (const existing of [true, false]) {
     const editor = mountQueueEdit(booth, async (event, payload) => {
       sent.push([event, payload])
       order = event === "queue_add" ? committed : before
-      return {id: "song", position: 2}
+      return {id: "song", position: 2, seat: "original"}
     })
     const request = undo => new Promise(answer => {
       const detail = {track: "song", at: "next", quiet: true, undo, answer}
@@ -341,6 +341,7 @@ for (const existing of [true, false]) {
     const result = await request()
     assert.deepEqual(await request(result.undo), {restored: true})
     assert.equal(sent[1][0], existing ? "queue_move" : "queue_remove")
+    assert.equal(sent[1][1].seat, "original")
     assert.deepEqual(sent[1][1].order, committed, "the server must detect a newer edit after dispatch")
     editor.destroy()
   })

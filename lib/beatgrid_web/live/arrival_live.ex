@@ -61,13 +61,18 @@ defmodule BeatgridWeb.ArrivalLive do
     end
   end
 
-  def handle_event("recover", %{"since" => ms}, socket) when is_integer(ms) do
+  def handle_event("recover", %{"since" => ms} = params, socket) when is_integer(ms) do
     case DateTime.from_unix(ms, :millisecond) do
       {:ok, since} ->
+        # A confirmed seat can predate the outage. Recover just its own card,
+        # never widen the window to unrelated, already dismissed downloads.
+        job = params["job"]
+        receipt_job = if is_integer(job) and job in 1..9_007_199_254_740_991, do: job, else: 0
+
         # Replaying the chronological tail cannot dislodge a newer live result.
         messages =
           since
-          |> YouTube.recent_arrivals()
+          |> YouTube.recent_arrivals(receipt_job)
           |> Enum.reverse()
           |> Enum.take_while(&(key(&1) not in socket.assigns.seen))
 

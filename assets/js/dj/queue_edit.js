@@ -105,6 +105,7 @@ export function mountQueueEdit(booth, push, say = () => {}) {
     if (current.join() === undo.before.join()) return answer({restored: true})
     // Another tab can edit after this check, before the server gets the lock.
     const params = {set_id, track_id, order: current}
+    if (undo.seat) params.seat = undo.seat
     const edit = undo.position
       ? push("queue_move", {...params, to: String(undo.position)})
       : push("queue_remove", params)
@@ -135,7 +136,7 @@ export function mountQueueEdit(booth, push, say = () => {}) {
       if (!result?.position || current[result.position - 1] !== result.id ||
           booth.querySelector("#dj-console")?.dataset.setId !== set_id) return fail(changed)
       const position = before.indexOf(result.id) + 1
-      answer({...result, undo: {set: set_id, id: result.id, order: current, before, position}})
+      answer({...result, undo: {set: set_id, id: result.id, seat: result.seat, order: current, before, position}})
     }, () => quiet && fail("Sem conexão. Confira a fila quando voltar."))
   }, options)
 
