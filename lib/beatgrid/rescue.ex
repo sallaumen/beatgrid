@@ -14,11 +14,12 @@ defmodule Beatgrid.Rescue do
 
   alias Beatgrid.Audio.IntegrityChecker
   alias Beatgrid.Library
-  alias Beatgrid.Library.{FileInfo, GenreFolders, Track, Tracks}
+  alias Beatgrid.Library.{FileInfo, GenreFolders, Health, Track, Tracks}
   alias Beatgrid.Loudness
   alias Beatgrid.Operations
   alias Beatgrid.Operations.Operation
-  alias Beatgrid.Rescue.RescueQuery
+  alias Beatgrid.Playback.QuietMode
+  alias Beatgrid.Rescue.{RescueQuery, SameTake}
   alias Beatgrid.Sets
 
   alias Beatgrid.Workers.{
@@ -93,9 +94,12 @@ defmodule Beatgrid.Rescue do
   @spec progress() :: %{atom() => non_neg_integer()}
   defdelegate progress, to: RescueQuery, as: :integrity_counts
 
-  @typedoc "A copy on disk that could take a ghost's place; `track` is its quarantined row, if any."
+  @typedoc "A copy on disk. Present copies carry a timing verdict and any reason to refuse."
   @type candidate :: %{
-          source: :quarantine | :folder,
+          optional(:take) => SameTake.verdict(),
+          optional(:blocked) =>
+            :in_set | :different_take | :format_mismatch | :unverified_copy | nil,
+          source: :quarantine | :folder | :library,
           rel: String.t(),
           track: Track.t() | nil,
           size: non_neg_integer()
@@ -114,7 +118,7 @@ defmodule Beatgrid.Rescue do
   def damaged do
     tracks = RescueQuery.damaged()
     gains = Operations.current_gains(Enum.map(tracks, & &1.id))
-    copies = quarantined_copies()
+    copies = find_copies(tracks)
 
     for track <- tracks do
       %{
@@ -126,33 +130,77 @@ defmodule Beatgrid.Rescue do
   end
 
   @doc "Present-library census facts for the page header."
+  defdelegate seats(id), to: RescueQuery
   defdelegate last_checked_at, to: RescueQuery
   defdelegate checked_since(started_at), to: RescueQuery
 
   @doc """
   The copies that could take a ghost's place: quarantined rows of the same
   recording (same artist and title, or quarantined from the ghost's own path),
-  then loose files beside it whose name is the ghost's plus a suffix, such as
+  present copies with the same credits and a timing verdict, and loose files
+  beside it whose name is the ghost's plus a suffix, such as
   a Syncthing `.sync-conflict-*` or a ` (2)`. A track whose file is on disk has none.
   """
   @spec candidates(Track.t()) :: [candidate()]
-  def candidates(%Track{} = track), do: candidates(track, quarantined_copies())
+  def candidates(%Track{} = track), do: candidates(track, find_copies([track]))
+
+  defp find_copies(tracks) do
+    present = tracks |> RescueQuery.twins() |> Enum.reject(&Health.blocking_problem/1)
+
+    %{
+      quarantine: quarantined_copies(),
+      library: Enum.group_by(present, & &1.norm_title),
+      assigned: RescueQuery.assigned_ids(Enum.map(present, & &1.id))
+    }
+  end
 
   defp candidates(%Track{status: :present} = track, copies) do
-    if File.exists?(abs_path(track.rel_path)) do
-      []
-    else
+    if vacant(abs_path(track.rel_path)) == :ok do
       rows =
-        for %{track: copy, restore_rel: origin, file?: true} <- copies,
+        for %{track: copy, restore_rel: origin, file?: true} <- copies.quarantine,
             origin == track.rel_path or same_recording?(copy, track) do
           %{source: :quarantine, rel: copy.rel_path, track: copy, size: file_size(copy.rel_path)}
         end
 
-      rows ++ loose_files(track, Enum.map(rows, & &1.rel))
+      present =
+        for copy <- Map.get(copies.library, track.norm_title, []),
+            copy.id != track.id and same_recording?(copy, track),
+            {:ok, %{type: :regular, size: size}} <- [File.lstat(abs_path(copy.rel_path))] do
+          take = SameTake.compare(track, copy)
+
+          %{
+            source: :library,
+            rel: copy.rel_path,
+            track: copy,
+            size: size,
+            take: take,
+            blocked: blocked(track, copy, take, copies.assigned)
+          }
+        end
+
+      rows ++ present ++ loose_files(track, Enum.map(rows, & &1.rel))
+    else
+      []
     end
   end
 
   defp candidates(_track, _copies), do: []
+
+  defp blocked(ghost, copy, take, assigned) do
+    cond do
+      not same_format?(ghost, copy) -> :format_mismatch
+      not match?({:same, _}, take) -> :different_take
+      copy.id in assigned -> :in_set
+      copy.content_sha256 in [nil, ""] -> :unverified_copy
+      true -> nil
+    end
+  end
+
+  defp same_format?(ghost, copy) do
+    ghost.format == copy.format and ghost.format != :other and
+      String.downcase(Path.extname(ghost.rel_path)) ==
+        String.downcase(Path.extname(copy.rel_path))
+  end
 
   defp same_recording?(%Track{norm_title: title, norm_artist: artist}, other),
     do: title not in [nil, ""] and title == other.norm_title and artist == other.norm_artist
@@ -182,58 +230,163 @@ defmodule Beatgrid.Rescue do
   ghost and its row waits as `:missing`, holding its path. Nothing is deleted from
   disk, and the recorded `:adopt` operation moves the file back to its row.
   """
-  @spec adopt(Track.t(), :quarantine | :folder, String.t()) ::
+  @spec adopt(Track.t(), :quarantine | :folder | :library, String.t()) ::
           {:ok, Track.t()} | {:error, term()}
   def adopt(%Track{} = ghost, source, ref) do
-    chosen = fn c -> c.source == source and ref in [c.rel, c.track && c.track.id] end
+    chosen = fn
+      %{source: :library, track: copy} -> source == :library and copy.id == ref
+      c -> c.source == source and ref in [c.rel, c.track && c.track.id]
+    end
 
-    with %{} = candidate <- Enum.find(candidates(ghost), chosen) || {:error, :no_candidate},
-         facts = FileInfo.audio_facts(abs_path(candidate.rel)),
-         {:ok, adopted} <-
-           Library.transact_publication(fn -> publish_adoption(ghost, candidate, facts) end),
-         do: recheck(adopted)
+    with :ok <- quiet_for_swap(),
+         %{} = candidate <- Enum.find(candidates(ghost), chosen) || {:error, :no_candidate},
+         do: adopt_copy(ghost, candidate)
   end
 
-  # The rename comes last: every catalogue failure rolls back before a file moves.
-  defp publish_adoption(ghost, %{rel: rel, track: twin}, facts) do
-    dest = abs_path(ghost.rel_path)
+  defp adopt_copy(_ghost, %{blocked: reason}) when not is_nil(reason), do: {:error, reason}
 
-    with %Track{} = current <- Tracks.lock_at_path(ghost.id, ghost.rel_path),
-         false <- File.exists?(dest),
-         {:ok, _seats} <- adopt_twin(twin, current),
-         {:ok, adopted} <- Tracks.replace_recording(current, facts),
-         {:ok, _job} <- LoudnessWorker.enqueue(current.id),
-         {:ok, _job} <- AnalyzeWorker.enqueue(current.id, prepare: true),
-         {:ok, _op} <-
-           Operations.record(%{
-             track_id: current.id,
-             kind: :adopt,
-             from: rel,
-             to: current.rel_path,
-             batch_id: Uniq.UUID.uuid7()
-           }),
-         :ok <- File.mkdir_p(Path.dirname(dest)),
-         :ok <- File.rename(abs_path(rel), dest) do
+  defp adopt_copy(ghost, %{source: :library} = candidate) do
+    path = abs_path(candidate.rel)
+
+    with :ok <- decodes(path),
+         {:ok, %Track{} = adopted} <- scan_and_publish(ghost, candidate, path) do
+      broadcast({:integrity_checked, adopted.id})
       {:ok, adopted}
     else
-      nil -> {:error, :source_missing}
-      true -> {:error, :path_occupied}
+      {:ok, :gone} -> {:error, :source_missing}
       {:error, _reason} = error -> error
     end
   end
 
-  defp adopt_twin(nil, _ghost), do: {:ok, 0}
+  defp adopt_copy(ghost, candidate) do
+    facts = FileInfo.audio_facts(abs_path(candidate.rel))
+    with {:ok, adopted} <- publish_adoption(ghost, candidate, facts), do: recheck(adopted)
+  end
 
-  defp adopt_twin(twin, ghost) do
+  # Keep the source open through publication. The digest binds the timing
+  # measurements to these bytes, the file version binds those bytes to the path.
+  defp scan_and_publish(ghost, candidate, path) do
+    FileInfo.with_scan_file(path, fn attrs, version ->
+      facts =
+        attrs
+        |> Map.take(~w(content_sha256 file_size_bytes format bitrate_kbps sample_rate_hz
+                      channels duration_ms quality_issues)a)
+        |> Map.merge(integrity_attrs(:ok))
+
+      publish_adoption(ghost, Map.put(candidate, :version, version), facts)
+    end)
+  end
+
+  defp decodes(path) do
+    case @adapter.check(path) do
+      :ok -> :ok
+      {:error, :enoent} -> {:error, :source_missing}
+      {:error, {:corrupt, _}} -> {:error, :copy_corrupt}
+      {:error, {:unchecked, _}} -> {:error, :unverified_copy}
+    end
+  end
+
+  # The rename comes last: every catalogue failure rolls back before a file moves.
+  defp publish_adoption(ghost, candidate, facts) do
+    Library.transact_publication(fn ->
+      with %Track{status: :present} = current <- Tracks.lock_at_path(ghost.id, ghost.rel_path),
+           :ok <- vacant(abs_path(current.rel_path)),
+           {:ok, _} <- retire_copy(candidate, current, facts),
+           {:ok, adopted} <- Tracks.replace_recording(current, facts),
+           {:ok, _job} <- LoudnessWorker.enqueue(current.id),
+           {:ok, _job} <- AnalyzeWorker.enqueue(current.id, prepare: true),
+           {:ok, _op} <-
+             Operations.record(%{
+               track_id: current.id,
+               kind: :adopt,
+               from: candidate.rel,
+               to: current.rel_path,
+               batch_id: Uniq.UUID.uuid7()
+             }),
+           :ok <- transfer(candidate.rel, current.rel_path, Map.get(candidate, :version)) do
+        {:ok, adopted}
+      else
+        {:error, _reason} = error -> error
+        _gone -> {:error, :source_missing}
+      end
+    end)
+  end
+
+  # Unlike a quarantined twin, a playable library copy may have its own seats.
+  # We cannot restore them without a snapshot, so never move or merge them here.
+  defp retire_copy(%{source: :library, track: twin}, ghost, facts) do
+    with %Track{status: :present} = copy <- Tracks.lock_at_path(twin.id, twin.rel_path),
+         true <- same_recording?(ghost, copy) and is_nil(Health.blocking_problem(copy)),
+         true <- copy.content_sha256 == twin.content_sha256 and verified_copy?(copy, facts),
+         take = SameTake.compare(ghost, copy),
+         nil <- blocked(ghost, copy, take, RescueQuery.assigned_ids([copy.id])) do
+      Tracks.update(copy, %{status: :missing})
+    else
+      reason when reason in [:different_take, :format_mismatch, :in_set, :unverified_copy] ->
+        {:error, reason}
+
+      _ ->
+        {:error, :copy_changed}
+    end
+  end
+
+  defp retire_copy(%{track: nil}, _ghost, _facts), do: {:ok, 0}
+
+  defp retire_copy(%{track: twin}, ghost, _facts) do
     with {:ok, seats} <- Sets.adopt_memberships(twin.id, ghost.id),
          {:ok, _row} <- Tracks.update(twin, %{status: :missing}),
          do: {:ok, seats}
   end
 
-  defp return_twin(rel) do
+  defp verified_copy?(copy, facts) do
+    copy.content_sha256 == facts.content_sha256 and copy.format == facts.format and
+      copy.duration_ms == Map.get(facts, :duration_ms)
+  end
+
+  defp quiet_for_swap, do: if(QuietMode.sounding?(), do: {:error, :sounding}, else: :ok)
+
+  defp vacant(path) do
+    case File.lstat(path) do
+      {:error, :enoent} -> :ok
+      _ -> {:error, :path_occupied}
+    end
+  end
+
+  defp transfer(from, to, version) do
+    src = abs_path(from)
+    dest = abs_path(to)
+
+    with :ok <- File.mkdir_p(Path.dirname(dest)),
+         :ok <- quiet_for_swap(),
+         {:ok, %{type: :regular}} <- File.lstat(src),
+         true <- is_nil(version) or FileInfo.scan_version(src, version) == {:ok, :current},
+         :ok <- vacant(dest) do
+      File.rename(src, dest)
+    else
+      {:error, _reason} = error -> error
+      _ -> {:error, :copy_changed}
+    end
+  end
+
+  defp return_twin(rel, current) do
     case Tracks.get_by_path(rel) do
-      %Track{status: :missing} = twin -> Tracks.update(twin, %{status: :quarantined})
-      _loose_file -> {:ok, nil}
+      %Track{status: :missing} = twin -> restore_twin(twin, current)
+      nil -> {:ok, nil}
+      _ -> {:error, :path_changed}
+    end
+  end
+
+  defp restore_twin(%Track{rel_path: "_Quarantine/" <> _} = twin, _current),
+    do: Tracks.update(twin, %{status: :quarantined})
+
+  defp restore_twin(twin, current) do
+    with %Track{status: :missing, content_sha256: sha} = locked when is_binary(sha) <-
+           Tracks.lock_at_path(twin.id, twin.rel_path),
+         true <-
+           sha == current.content_sha256 and sha == FileInfo.sha256(abs_path(current.rel_path)) do
+      Tracks.update(locked, %{status: :present})
+    else
+      _ -> {:error, :copy_changed}
     end
   end
 
@@ -253,7 +406,7 @@ defmodule Beatgrid.Rescue do
 
   @doc """
   Undoes an adoption: the file goes back to where it was found (`dest_rel`), to its
-  own quarantined row if it had one, and the track is a ghost again. Refuses to
+  own library or quarantine row if it had one, and the track is a ghost again. Refuses to
   overwrite anything at `dest_rel`.
   """
   @spec release_adopted(Track.t(), String.t()) :: {:ok, Track.t()} | {:error, term()}
@@ -261,15 +414,13 @@ defmodule Beatgrid.Rescue do
     missing = integrity_attrs({:error, :enoent})
 
     Library.transact_publication(fn ->
-      src = abs_path(track.rel_path)
-      dest = abs_path(dest_rel)
-
-      with %Track{} = current <- Tracks.lock_at_path(track.id, track.rel_path),
-           true <- File.exists?(src) and not File.exists?(dest),
+      with %Track{status: :present} = current <- Tracks.lock_at_path(track.id, track.rel_path),
+           :ok <- quiet_for_swap(),
+           :ok <- vacant(abs_path(dest_rel)),
+           {:ok, version} <- File.lstat(abs_path(track.rel_path), time: :posix),
+           {:ok, _copy} <- return_twin(dest_rel, current),
            {:ok, ghost} <- Tracks.replace_recording(current, missing),
-           {:ok, _copy} <- return_twin(dest_rel),
-           :ok <- File.mkdir_p(Path.dirname(dest)),
-           :ok <- File.rename(src, dest) do
+           :ok <- transfer(track.rel_path, dest_rel, version) do
         broadcast({:integrity_checked, ghost.id})
         {:ok, ghost}
       else

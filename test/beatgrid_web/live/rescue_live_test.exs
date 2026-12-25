@@ -476,6 +476,124 @@ defmodule BeatgridWeb.RescueLiveTest do
     refute has_element?(view, "#quarantine-batch")
   end
 
+  describe "comparison with a library copy" do
+    setup do
+      song = [
+        tag_title: "Chuva",
+        tag_artist: "Banda",
+        norm_title: "chuva",
+        norm_artist: "banda",
+        beat_times_ms: Enum.map(1..300, &(&1 * 500)),
+        duration_ms: 170_000
+      ]
+
+      ghost =
+        insert(
+          :track,
+          song ++
+            [
+              rel_path: "Raiz/Chuva.mp3",
+              integrity_status: :missing_file,
+              personal_note: "abertura",
+              cue_points: [
+                %{"type" => "intro", "ms" => 9_000},
+                %{"type" => "cue", "ms" => 12_000, "label" => "Virada"}
+              ]
+            ]
+        )
+
+      {:ok, set} = Beatgrid.Sets.create("Sexta")
+      {:ok, _} = Beatgrid.Sets.append(set, ghost)
+      rel = "_Inbox/Chuva.mp3"
+      File.mkdir_p!(Path.dirname(root_path(rel)))
+      File.write!(root_path(rel), "audio")
+      hash = Library.FileInfo.sha256(root_path(rel))
+      copy = insert(:track, song ++ [rel_path: rel, content_sha256: hash, integrity_status: :ok])
+
+      stub(Beatgrid.Audio.Mock, :read_metadata, fn _ ->
+        {:ok, %Beatgrid.Audio.Metadata{duration_ms: 170_000}}
+      end)
+
+      stub(IntegrityCheckerMock, :check, fn _ -> :ok end)
+
+      %{
+        ghost: ghost,
+        copy: copy,
+        open: "#compare-#{ghost.id}-#{copy.id}",
+        event: %{"source" => "library", "track" => ghost.id, "ref" => copy.id}
+      }
+    end
+
+    test "only the open comparison can apply a swap, and undo returns the same copy", ctx do
+      {:ok, view, _} = live(ctx.conn, ~p"/resgate")
+      assert has_element?(view, "[data-candidate=library]", "Na biblioteca")
+      refute has_element?(view, "[data-candidate=library] canvas")
+      render_click(view, "adopt", ctx.event)
+      assert Tracks.get(ctx.copy.id).status == :present
+      view |> element(ctx.open, "Comparar e trocar") |> render_click()
+
+      assert has_element?(view, "[data-swap-panel]", "Parece a mesma gravação")
+      assert has_element?(view, "[data-swap-panel]", "Sexta")
+      assert has_element?(view, "[data-swap-panel]", "abertura")
+      assert has_element?(view, "[data-swap-panel]", "Virada")
+      assert has_element?(view, "[data-swap-panel] audio[src='/audio/#{ctx.copy.id}']")
+
+      assert has_element?(
+               view,
+               "[data-swap-panel] canvas[data-url='/audio/#{ctx.copy.id}/waveform']"
+             )
+
+      refute has_element?(
+               view,
+               "[data-swap-panel] canvas[data-url='/audio/#{ctx.ghost.id}/waveform']"
+             )
+
+      view |> element("[data-swap-close]") |> render_click()
+      refute has_element?(view, "[data-swap-panel]")
+      view |> element(ctx.open) |> render_click()
+      view |> element("[data-swap-confirm]", "Trocar pela cópia boa") |> render_click()
+
+      assert Tracks.get(ctx.copy.id).status == :missing
+      assert has_element?(view, "#resolvida-#{ctx.ghost.id}", "A cópia assumiu o lugar")
+      view |> element("#resolvida-#{ctx.ghost.id} button", "Desfazer") |> render_click()
+      assert Tracks.get(ctx.copy.id).status == :present
+      assert has_element?(view, ctx.open)
+    end
+
+    test "a show starting after comparison blocks forced preview and confirmation", ctx do
+      {:ok, view, _} = live(ctx.conn, ~p"/resgate")
+      view |> element(ctx.open) |> render_click()
+      :ok = QuietMode.activate()
+
+      try do
+        send(view.pid, :show_started)
+        assert has_element?(view, "[data-swap-panel]", "Tem música no ar")
+        assert has_element?(view, "[data-swap-listen][disabled]")
+        refute has_element?(view, "[data-swap-panel] audio")
+        assert has_element?(view, "[data-swap-confirm][disabled]")
+        render_hook(view, "preview_copy", ctx.event)
+        assert_reply view, %{allowed: false}
+        render_click(view, "adopt", ctx.event)
+        assert Tracks.get(ctx.copy.id).status == :present
+      after
+        QuietMode.deactivate()
+      end
+
+      send(view.pid, {:now_playing, %{track_id: nil, set_id: nil}})
+      assert has_element?(view, "[data-swap-confirm]:not([disabled])")
+    end
+
+    test "a longer recording can be compared but cannot assume the old marks", ctx do
+      {:ok, _} = Tracks.update(ctx.copy, %{duration_ms: 184_000})
+      {:ok, view, _} = live(ctx.conn, ~p"/resgate")
+      view |> element(ctx.open) |> render_click()
+      assert has_element?(view, "[data-swap-panel]", "14 s mais longa")
+      refute has_element?(view, "[data-swap-confirm]")
+      render_click(view, "adopt", ctx.event)
+      assert Tracks.get(ctx.copy.id).status == :present
+    end
+  end
+
   describe "a ghost with copies on disk" do
     setup do
       ghost =

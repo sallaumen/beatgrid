@@ -485,6 +485,186 @@ defmodule Beatgrid.RescueTest do
     end
   end
 
+  describe "adopting a present library copy" do
+    setup do
+      recording = [
+        tag_artist: "Banda",
+        tag_title: "Baile",
+        norm_artist: "banda",
+        norm_title: "baile",
+        duration_ms: 180_000,
+        beat_times_ms: Enum.map(1..300, &(&1 * 500))
+      ]
+
+      ghost =
+        insert(
+          :track,
+          recording ++
+            [
+              rel_path: "Raiz/Baile.mp3",
+              integrity_status: :missing_file,
+              personal_note: "abre o baile",
+              cue_points: [%{"ms" => 12_000, "type" => "intro"}],
+              gold_status: :confirmed,
+              rating: 9,
+              bpm_manual: 120.0
+            ]
+        )
+
+      {:ok, set} = Beatgrid.Sets.create("Sábado")
+      {:ok, _} = Beatgrid.Sets.append(set, ghost)
+      rel = "_Inbox/Baile.mp3"
+      path = write_file(rel, "fresh copy")
+
+      copy =
+        insert(
+          :track,
+          recording ++
+            [rel_path: rel, integrity_status: :ok, content_sha256: Library.FileInfo.sha256(path)]
+        )
+
+      judge_files()
+      stub(AudioMock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 180_000}} end)
+      %{ghost: ghost, copy: copy, path: path, dest: Path.join(root(), ghost.rel_path), set: set}
+    end
+
+    test "keeps the old ID, set position and DJ marks, undo returns the library row", ctx do
+      assert [%{candidates: [%{source: :library, take: {:same, 100}, blocked: nil}]}] =
+               Rescue.damaged()
+
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      assert adopted.id == ctx.ghost.id
+      assert adopted.rating == 9
+      assert adopted.personal_note == "abre o baile"
+      assert adopted.bpm_manual == 120.0
+      assert adopted.gold_status == :confirmed
+      assert adopted.cue_points == ctx.ghost.cue_points
+      assert [%{position: 1}] = RecSetQuery.rows_for_track(adopted.id)
+      assert Library.Tracks.get(ctx.copy.id).status == :missing
+      assert File.read!(ctx.dest) == "fresh copy"
+      refute File.exists?(ctx.path)
+
+      assert {:ok, ghost} = Rescue.undo_adoption(adopted)
+      assert ghost.integrity_status == :missing_file
+      assert ghost.cue_points == ctx.ghost.cue_points
+      assert Library.Tracks.get(ctx.copy.id).status == :present
+      assert File.read!(ctx.path) == "fresh copy"
+      refute File.exists?(ctx.dest)
+    end
+
+    test "shows alternatives but refuses another take, format or unverified source", ctx do
+      for {attrs, blocked} <- [
+            {%{duration_ms: 194_000}, :different_take},
+            {%{duration_ms: 180_000, format: :m4a}, :format_mismatch},
+            {%{format: :mp3, content_sha256: nil}, :unverified_copy}
+          ] do
+        {:ok, _} = Library.Tracks.update(Library.Tracks.get(ctx.copy.id), attrs)
+        assert [%{blocked: ^blocked}] = Rescue.candidates(ctx.ghost)
+        assert {:error, ^blocked} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      end
+
+      refute File.exists?(ctx.dest)
+      assert File.read!(ctx.path) == "fresh copy"
+    end
+
+    test "won't retire a copy another set needs", ctx do
+      {:ok, set} = Beatgrid.Sets.create("Domingo")
+      {:ok, _} = Beatgrid.Sets.append(set, ctx.copy)
+      assert [%{blocked: :in_set}] = Rescue.candidates(ctx.ghost)
+      assert {:error, :in_set} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      assert [%{position: 1}] = RecSetQuery.rows_for_track(ctx.copy.id)
+      assert File.read!(ctx.path) == "fresh copy"
+    end
+
+    test "a saved group queue still owns its copy, even without a set seat", ctx do
+      {:ok, group} = SetGroups.create("Festa", :planner)
+      {:ok, _} = SetGroups.link(group.id, ctx.set.id, nil, :planner)
+      {:ok, session} = GroupSessions.start(group.id, :planner)
+      [opener] = GroupSessions.entries(session)
+      {:ok, _} = GroupSessions.replace(session, opener.track, ctx.copy, 1, :booth)
+
+      assert {:error, :in_set} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      assert Enum.map(GroupSessions.entries(session), & &1.track.id) == [ctx.copy.id]
+    end
+
+    test "doesn't trust a preview after a same-size external replacement", ctx do
+      assert [%{blocked: nil}] = Rescue.candidates(ctx.ghost)
+      File.write!(ctx.path, "other copy")
+      assert {:error, :copy_changed} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      assert File.read!(ctx.path) == "other copy"
+      refute File.exists?(ctx.dest)
+    end
+
+    test "checks decoding again even after a healthy census", ctx do
+      stub(IntegrityCheckerMock, :check, fn _ -> {:error, {:corrupt, "bad frame"}} end)
+      assert {:error, :copy_corrupt} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      refute File.exists?(ctx.dest)
+    end
+
+    test "rolls back the operation and both rows if the copy vanishes during probing", ctx do
+      stub(AudioMock, :read_metadata, fn path ->
+        File.rename!(path, path <> ".moved")
+        {:ok, %Metadata{duration_ms: 180_000}}
+      end)
+
+      assert {:error, _} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      assert File.read!(ctx.path <> ".moved") == "fresh copy"
+      refute File.exists?(ctx.dest)
+      assert Library.Tracks.get(ctx.ghost.id).integrity_status == :missing_file
+      assert Library.Tracks.get(ctx.copy.id).status == :present
+      assert Operations.list_by(track_id: ctx.ghost.id, kind: :adopt) == []
+    end
+
+    test "rechecks the destination after the slow check", ctx do
+      stub(IntegrityCheckerMock, :check, fn _ ->
+        write_file(ctx.ghost.rel_path, "it came back")
+        :ok
+      end)
+
+      assert {:error, :path_occupied} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      assert File.read!(ctx.dest) == "it came back"
+      assert File.read!(ctx.path) == "fresh copy"
+      assert Library.Tracks.get(ctx.copy.id).status == :present
+      assert Operations.list_by(track_id: ctx.ghost.id, kind: :adopt) == []
+    end
+
+    test "a stale ghost cannot authorize a swap with an old beat grid", ctx do
+      {:ok, _} = Library.Tracks.update(ctx.ghost, %{beat_times_ms: [200, 700, 1200]})
+      assert {:error, :different_take} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      assert File.read!(ctx.path) == "fresh copy"
+      refute File.exists?(ctx.dest)
+    end
+
+    test "a forced request cannot move the file during playback", ctx do
+      :ok = QuietMode.activate()
+
+      try do
+        assert {:error, :sounding} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+        refute File.exists?(ctx.dest)
+      after
+        QuietMode.deactivate()
+      end
+    end
+
+    test "undo refuses an external replacement of the adopted file", ctx do
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      File.write!(ctx.dest, "other copy")
+      assert {:error, :undo_failed} = Rescue.undo_adoption(adopted)
+      assert File.read!(ctx.dest) == "other copy"
+      refute File.exists?(ctx.path)
+      assert Library.Tracks.get(ctx.copy.id).status == :missing
+    end
+
+    test "undo never overwrites the copy's old path", ctx do
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      File.write!(ctx.path, "new file")
+      assert {:error, :undo_failed} = Rescue.undo_adoption(adopted)
+      assert File.read!(ctx.path) == "new file"
+      assert File.read!(ctx.dest) == "fresh copy"
+      assert Library.Tracks.get(ctx.copy.id).status == :missing
+    end
+  end
+
   describe "ghost adoption" do
     setup do
       ghost =
