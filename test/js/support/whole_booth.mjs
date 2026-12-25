@@ -176,7 +176,8 @@ function heard() {
   const snap = hook.engine.snapshot(), deck = hook.engine.sessionDeck(), {next} = hook.session
   return {
     on_air: hook.session.report(snap, deck).playing_track_id, playing: !!deck, active: snap.activeDeck, a: snap.a.trackId, b: snap.b.trackId,
-    next: next?.track.id ?? null, auto: snap.auto, passing: !!snap.transitioning, longest_silence_ms: longestSilenceMs,
+    next: next?.track.id ?? null, auto: snap.auto, loop: hook.storedLoop(),
+    passing: !!snap.transitioning, longest_silence_ms: longestSilenceMs,
   }
 }
 function answer() {
