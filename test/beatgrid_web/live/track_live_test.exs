@@ -325,6 +325,18 @@ defmodule BeatgridWeb.TrackLiveTest do
     assert Process.alive?(view.pid)
   end
 
+  test "a confirmation in an older detail cannot follow a renamed file", %{conn: conn} do
+    t = insert(:track, rel_path: "before.mp3", analyzed_at: ~U[2026-01-01 00:00:00Z])
+    {:ok, view, _} = live(conn, ~p"/track/#{t.id}")
+    button = "button[phx-click=delete_track]"
+    assert has_element?(view, "#{button}[data-confirm*='before.mp3']")
+    {:ok, _} = Tracks.update(t, %{rel_path: "after.mp3"})
+    view |> element(button) |> render_click()
+    assert has_element?(view, "#{button}[data-confirm*='after.mp3']")
+    render_click(view, "delete_track", %{"version" => Beatgrid.Library.deletion_version(t)})
+    assert Tracks.get(t.id).rel_path == "after.mp3"
+  end
+
   test "Apagar removes the track and navigates back to the library", %{conn: conn} do
     track =
       insert(:track,

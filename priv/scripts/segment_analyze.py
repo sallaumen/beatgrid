@@ -26,9 +26,8 @@ import librosa
 from scipy.signal import find_peaks
 
 from audio_decode import check_duration, decode_command, decode_pcm, duration_ms, samples
-
-MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
-MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
+from beat_tracking import tempo_and_beats
+from pitch_class import measure
 
 SR = 22050           # per-segment analysis rate
 COARSE_SR = 11025    # coarse pass rate (cheaper)
@@ -173,17 +172,9 @@ def analyze_window(path, start_ms, end_ms):
     y = decode_window(path, inner_a, inner_b - inner_a, SR)
     if len(y) < SR:  # < 1 s decoded: too short
         return None, None, None
-    tempo, _ = librosa.beat.beat_track(y=y, sr=SR)
-    bpm = round(float(np.atleast_1d(tempo)[0]), 2)
-    bpm = None if bpm == 0.0 else bpm
-    chroma = librosa.feature.chroma_cqt(y=y, sr=SR).mean(axis=1)
-    maj_i = int(np.argmax([np.corrcoef(np.roll(MAJOR, i), chroma)[0, 1] for i in range(12)]))
-    min_i = int(np.argmax([np.corrcoef(np.roll(MINOR, i), chroma)[0, 1] for i in range(12)]))
-    maj_c = np.corrcoef(np.roll(MAJOR, maj_i), chroma)[0, 1]
-    min_c = np.corrcoef(np.roll(MINOR, min_i), chroma)[0, 1]
-    if np.isnan(min_c):  # silence has a flat chroma, which correlates with no key
-        return bpm, None, None
-    return (bpm, maj_i, 1) if maj_c >= min_c else (bpm, min_i, 0)
+    tempo, _ = tempo_and_beats(y, SR)
+    key, mode = measure(y, SR)
+    return round(tempo, 2) or None, key, mode
 
 
 def run_segment(path, boundaries):
