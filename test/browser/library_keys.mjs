@@ -45,6 +45,36 @@ try {
   await page.keyboard.press('j');
   assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
 
+  // A turn of the wheel before the delayed comparison wins over the old cursor.
+  const reference = await page.locator('[data-row]').nth(29).getAttribute('data-row');
+  const comparisons = [];
+  const observe = socket => socket.on('framereceived', ({payload}) => {
+    if (typeof payload === 'string' && payload.includes('library-seam-')) comparisons.push(payload.length);
+  });
+  page.on('websocket', observe);
+  await page.goto(base + '/?view=mix&ref=' + reference + '&span=16&any_key=true');
+  await connected();
+  const mix = page.locator('#library-rows');
+  comparisons.length = 0;
+  await mix.focus();
+  await mix.evaluate(pane => {
+    pane.scrollTop = 0;
+    pane.dispatchEvent(new KeyboardEvent('keydown', {key: 'j', bubbles: true}));
+    pane.scrollTop = 900;
+  });
+  await page.waitForTimeout(420);
+  assert.equal(await mix.locator('.lib-seam').count(), 0, 'a departed record must not open a comparison');
+  assert(await mix.evaluate(pane => pane.scrollTop >= 880), 'an old reply must not take the DJ back');
+  assert.equal(comparisons.length, 0);
+  await scrollTo(0);
+  await page.keyboard.press('j');
+  await mix.locator('[data-cursor] .lib-seam').waitFor();
+  page.off('websocket', observe);
+  assert.equal(comparisons.length, 1);
+  assert(comparisons[0] < 24000, 'a comparison should not resend every record');
+  await page.keyboard.press('Escape');
+  await mix.locator('.lib-seam').waitFor({state: 'detached'});
+
   // Typing 140 digit by digit in Mixagem keeps the selection.
   await page.goto(base + '/?view=mix');
   await connected();

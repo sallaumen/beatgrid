@@ -1742,11 +1742,15 @@ defmodule BeatgridWeb.LibraryLive do
                 this.cancelSeam();
                 if (!this.liveSocket.isConnected()) return;
                 if (id === ref) return this.pushEvent("close_seam", {});
+                // Scrolling away cancels a pending preview. A reply already on the
+                // wire must not pull the record back under the pointer either.
+                const position = this.pane.scrollTop;
+                const current = () => this.cursor === id && this.el.dataset.referenceId === ref;
                 this.seamTimer = setTimeout(() => {
-                  if (id !== this.cursor || this.el.dataset.referenceId !== ref) return;
+                  if (!current() || (!play && this.pane.scrollTop !== position)) return;
                   this.pushEvent("open_seam", {id}, () => {
-                    if (!panel() || id !== this.cursor || this.el.dataset.referenceId !== ref) return;
-                    panel().scrollIntoView({block: "nearest"});
+                    if (!panel() || !current()) return;
+                    if (this.pane.scrollTop === position) panel().scrollIntoView({block: "nearest"});
                     if (play) listen();
                   });
                 }, play ? 0 : 120);
@@ -2233,6 +2237,20 @@ defmodule BeatgridWeb.LibraryLive do
     """
   end
 
+  # Bind the derived values in the keyed comprehension. Local HEEx assignments
+  # make every row dirty even when only one comparison opens.
+  defp table_rows(tracks, path, suggestions, reference, reach, open_seam) do
+    for track <- tracks do
+      pitch =
+        reference && TempoReference.nearest(Library.effective(track).bpm, reference.bpm, reach)
+
+      waiting = Map.get(suggestions, track.id, %{move: nil, rename: nil})
+
+      {track, LibraryNavigation.focus_path(path, track.id), waiting,
+       track.tag_title || track.filename, pitch, open_seam == track.id}
+    end
+  end
+
   attr :tracks, :list, required: true
   attr :mixing?, :boolean, required: true
   attr :library_path, :string, required: true
@@ -2314,7 +2332,11 @@ defmodule BeatgridWeb.LibraryLive do
         <span></span>
       </div>
       <div
-        :for={track <- @tracks}
+        :for={
+          {track, return_path, waiting, title, pitch, open?} <-
+            table_rows(@tracks, @library_path, @suggestions, @reference, @reach, @open_seam)
+        }
+        :key={track.id}
         id={"library-track-#{track.id}"}
         data-row={track.id}
         class={[
@@ -2327,9 +2349,6 @@ defmodule BeatgridWeb.LibraryLive do
           end
         ]}
       >
-        <% return_path = LibraryNavigation.focus_path(@library_path, track.id) %>
-        <% waiting = Map.get(@suggestions, track.id, %{move: nil, rename: nil}) %>
-        <% title = track.tag_title || track.filename %>
         <button
           type="button"
           phx-click="toggle_select"
@@ -2471,15 +2490,13 @@ defmodule BeatgridWeb.LibraryLive do
         >
           {track.tag_album}
         </span>
-        <% pitch =
-          @reference && TempoReference.nearest(Library.effective(track).bpm, @reference.bpm, @reach) %>
         <.tempo_fader :if={pitch} pitch={pitch} />
         <BeatgridWeb.Seam.gap
           :if={@reference}
           reference={@reference}
           track={track}
           reading={@seams[track.id]}
-          open={@open_seam == track.id}
+          open={open?}
         />
         <span
           :if={@mixing?}
@@ -2577,7 +2594,7 @@ defmodule BeatgridWeb.LibraryLive do
           return_path={return_path}
         />
         <BeatgridWeb.Seam.comparison
-          :if={@reference && @open_seam == track.id}
+          :if={@reference && open?}
           outgoing={@reference.track}
           incoming={track}
           reading={@seams[track.id]}
