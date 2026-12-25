@@ -1,3 +1,4 @@
+import {mountAfterParty} from "./night_after.js"
 import {mountPoster, posterPages} from "./night_poster.js"
 import {followOnAir} from "./dj/on_air.js"
 import {mountHandoffs} from "./night_handoffs.js"
@@ -34,6 +35,8 @@ function mountPortrait(el) {
 const $ = id => el.querySelector('#night-' + id)
 const life = new AbortController()
 const on = (target, event, fn) => target.addEventListener(event, fn, {signal: life.signal})
+mountAfterParty(el, life.signal)
+if (el.id === "night-empty") return {destroy: () => life.abort(), nowPlaying() {}}
 const calm = matchMedia('(prefers-reduced-motion:reduce)')
 // ---------- the night: real durations and silences, in seconds from the first beat ----------
 const night = JSON.parse(el.dataset.night)
