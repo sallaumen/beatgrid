@@ -2562,6 +2562,44 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     refute has_element?(view, "#dj-lib-clear")
   end
 
+  test "an ending can request only a hint still in flight for this record", %{conn: conn} do
+    {set, [a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set")
+    assert_push_event(view, "dj_load", %{deck: "a"})
+    render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
+    assert_push_event(view, "dj_hint", %{track: %{id: next_id}})
+    assert next_id == b.id
+
+    render_hook(view, "track_ended", %{"track_id" => b.id, "awaiting_next" => true})
+    refute_push_event(view, "dj_load", _)
+
+    render_hook(view, "track_ended", %{"track_id" => a.id, "awaiting_next" => true})
+    id = a.id
+
+    assert_push_event(view, "dj_load", %{
+      deck: "b",
+      autoplay: true,
+      after_end: ^id,
+      track: %{id: ^next_id}
+    })
+
+    render_hook(view, "track_ended", %{"track_id" => a.id, "awaiting_next" => true})
+    refute_push_event(view, "dj_load", _)
+  end
+
+  test "an acknowledged hint cannot be restarted by a late request", %{conn: conn} do
+    {set, [a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set")
+    assert_push_event(view, "dj_load", %{deck: "a"})
+    render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
+    render_hook(view, "hint_armed", %{"deck" => "b", "track_id" => b.id})
+    render_hook(view, "track_ended", %{"track_id" => a.id, "awaiting_next" => true})
+    refute_push_event(view, "dj_load", _)
+    refute Playback.quiet_mode_active?()
+  end
+
   test "track_ended clears the playing state (end of set keeps auto on)", %{conn: conn} do
     {set, [a, _b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
     view = open_console(conn, set)

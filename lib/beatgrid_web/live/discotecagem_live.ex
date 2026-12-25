@@ -674,6 +674,19 @@ defmodule BeatgridWeb.DiscotecagemLive do
       when not is_nil(on_air) and on_air != id,
       do: {:noreply, socket}
 
+  # Both decks ended inside one round trip. Only complete an unacknowledged
+  # handoff for this exact seat, never replay a hint already on a deck.
+  def handle_event(
+        "track_ended",
+        %{"track_id" => id, "awaiting_next" => true},
+        %{assigns: %{auto?: true, active_deck: deck, place: place}} = socket
+      )
+      when deck in ["a", "b"] and place.on_air == id and
+             place.armed.source_track_id == id and is_nil(place.armed.deck),
+      do:
+        {:noreply,
+         socket |> disarm() |> go_silent(id) |> start_on_free_deck(deck, place.armed, id)}
+
   def handle_event("track_ended", %{"track_id" => id}, socket),
     do: {:noreply, go_silent(socket, id)}
 
@@ -897,14 +910,20 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   # The client queues the load if the other deck is still releasing a ramp.
-  defp start_on_free_deck(socket, deck, next) do
-    push_event(socket, "dj_load", %{
+  defp start_on_free_deck(socket, deck, next, after_end \\ nil) do
+    load = %{
       deck: other_deck(deck),
       track: track_payload(next.track),
       autoplay: true,
       set_id: socket.assigns.set.id,
       at_ms: transition_to_ms(next.transition, next.track)
-    })
+    }
+
+    push_event(
+      socket,
+      "dj_load",
+      if(after_end, do: Map.put(load, :after_end, after_end), else: load)
+    )
   end
 
   defp restore_paused_session(socket, deck, decks, params) do
