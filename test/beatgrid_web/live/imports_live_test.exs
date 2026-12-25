@@ -260,7 +260,13 @@ defmodule BeatgridWeb.ImportsLiveTest do
     view |> element(button) |> render_click()
     assert has_element?(view, "[role=alertdialog]", "before.mp3")
     File.write!(Path.join(root, "after.mp3"), "replacement")
-    {:ok, _} = Tracks.update(t, %{rel_path: "after.mp3"})
+
+    {:ok, _} =
+      Tracks.update(t, %{
+        rel_path: "after.mp3",
+        content_sha256: FileInfo.sha256(Path.join(root, "after.mp3"))
+      })
+
     view |> element(confirm) |> render_click()
     assert has_element?(view, "#flash-error", "Confira o arquivo")
     render_click(view, "prepare_delete", old)
