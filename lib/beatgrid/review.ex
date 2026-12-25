@@ -347,13 +347,9 @@ defmodule Beatgrid.Review do
   end
 
   defp write_genre_tag(track_id, previous_genre, batch_id) do
-    case Tagging.write_genre(Tracks.get(track_id)) do
-      {:ok, tagged} ->
-        record(track_id, :tag, previous_genre, tagged.tag_genre, batch_id: batch_id)
-
-      _ ->
-        :ok
-    end
+    with %{} = track <- Tracks.get(track_id),
+         {:ok, tagged} <- Tagging.holding(track, &Tagging.write_genre/1),
+         do: record(track_id, :tag, previous_genre, tagged.tag_genre, batch_id: batch_id)
   end
 
   defp record(track_id, kind, from, to, opts) do

@@ -37,8 +37,16 @@ defmodule Beatgrid.Rescue do
 
   @topic "rescue"
 
-  # Read from the audio, and what decides whether another copy keeps the DJ's marks in time.
-  @readings [:duration_ms, :beat_times_ms, :bpm_detected, :camelot_detected, :analyzed_at]
+  # Read from the audio: which recording it was, and what decides whether another copy keeps
+  # the DJ's marks in time.
+  @readings [
+    :content_sha256,
+    :duration_ms,
+    :beat_times_ms,
+    :bpm_detected,
+    :camelot_detected,
+    :analyzed_at
+  ]
 
   @doc "Subscribe to census updates (`{:integrity_checked, track_id}`, `{:backups_restored, result}`)."
   @spec subscribe() :: :ok | {:error, term()}
@@ -50,16 +58,18 @@ defmodule Beatgrid.Rescue do
   is out of reach, nothing is stored and `{:error, {:unchecked, reason}}` comes back.
   """
   @spec check(Track.t()) ::
-          {:ok, Track.t()} | {:error, Ecto.Changeset.t() | IntegrityChecker.unchecked()}
+          {:ok, Track.t()}
+          | {:error, :recording_changed | Ecto.Changeset.t() | IntegrityChecker.unchecked()}
   def check(%Track{} = track) do
     case judge(track) do
       {:error, {:unchecked, _reason}} = unchecked ->
         unchecked
 
       verdict ->
-        with {:ok, updated} <- Tracks.update(track, integrity_attrs(verdict)) do
+        with {:ok, updated} <- Tracks.update_reading(track, integrity_attrs(verdict)) do
           broadcast({:integrity_checked, updated.id})
-          {:ok, updated}
+          # The receipt of a swap lives only in the caller's copy.
+          {:ok, %{updated | adoption_id: track.adoption_id}}
         end
     end
   end
@@ -700,6 +710,7 @@ defmodule Beatgrid.Rescue do
   defp still_damaged(track) do
     case check(track) do
       {:ok, %Track{integrity_status: :ok}} -> {:error, :file_healthy}
+      {:error, :recording_changed} = changed -> changed
       _damaged_or_unjudged -> :ok
     end
   end
@@ -887,9 +898,10 @@ defmodule Beatgrid.Rescue do
 
   # The audio is back either way: an unjudged re-check must not read as a
   # failed restore, so the census catches up through the worker instead.
+  # Not judged, or swapped again while it was: the file is in place either way.
   defp recheck(restored) do
     case check(restored) do
-      {:error, {:unchecked, _reason}} ->
+      {:error, reason} when not is_struct(reason) ->
         IntegrityCheckWorker.enqueue(restored.id)
         {:ok, restored}
 

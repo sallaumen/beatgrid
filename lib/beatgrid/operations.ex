@@ -315,9 +315,18 @@ defmodule Beatgrid.Operations do
 
   defp undo_one(%Operation{kind: :tag, from: from} = op) do
     case Tracks.get(op.track_id) do
-      nil -> mark_failed(op, :track_not_found)
-      %{tag_genre: genre} when genre != op.to -> mark_failed(op, :tag_changed)
-      track -> do_undo(op, track, &Tagging.restore_genre(&1, from))
+      nil ->
+        mark_failed(op, :track_not_found)
+
+      %{tag_genre: genre} when genre != op.to ->
+        mark_failed(op, :tag_changed)
+
+      track ->
+        do_undo(
+          op,
+          track,
+          &Tagging.holding(&1, fn current -> Tagging.restore_genre(current, from) end)
+        )
     end
   end
 
