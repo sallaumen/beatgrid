@@ -1,6 +1,7 @@
 // The night as one tape that runs down the set's list. Each record is its own wave, as tall as
 // it is long, hanging at its tempo; between two records the tape bends when the tempo carries,
 // tears with an amber bar as wide as the jump, and rests on a dotted line where the floor does.
+import {glideRows, rowPlaces} from "./glide.js"
 import {levelsOf, loudness, mountWaveReader} from "./wave_reader.js"
 
 const HALF = 26 // px, the widest a wave gets on each side of its tempo
@@ -146,23 +147,21 @@ export function mountSetTape(scroll) {
   // A new order glides from where each record was on screen, so the eye keeps the one that
   // moved. It starts with the next frame, once the page has brought that record into view.
   let was = null, carried = -Infinity
-  const rows = () => [...scroll.querySelectorAll("li[data-track]:not([hidden])")]
-  const places = () => new Map(rows().map((row, n) => [row.id, {row, n, y: row.offsetTop - scroll.scrollTop}]))
+  const places = () => rowPlaces(scroll.querySelectorAll("li[data-track]:not([hidden])"), scroll)
   function glide(before) {
-    const now = places(), moved = [...now].some(([id, {n}]) => before.has(id) && before.get(id).n !== n)
-    if (!moved || matchMedia("(prefers-reduced-motion: reduce)").matches) return
-    const seen = y => y > -100 && y < scroll.clientHeight
-    const duration = 200
-    for (const [id, {row, y}] of now) {
-      // The record in hand is already where the DJ put it, over the ones that make room.
-      if (row.contains(document.activeElement)) { row.animate([{zIndex: 2}, {zIndex: 2}], duration); continue }
-      const old = before.get(id)?.y
-      if (old === undefined || old === y || !seen(y)) continue
-      // From out of sight, only the side it came from.
-      const by = seen(old) ? old - y : Math.sign(old - y) * 48
-      row.animate([{transform: `translateY(${by}px)`}, {transform: "none"}],
-        {duration, easing: "cubic-bezier(.2, 0, 0, 1)"})
+    const now = places()
+    // Filtering and inserting can shift every index without reordering the records in common.
+    const shared = [...before.keys()].filter(id => now.has(id))
+    let index = 0
+    if (![...now.keys()].some(id => before.has(id) && shared[index++] !== id)) return
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    for (const [id, {row}] of now) {
+      if (!row.contains(document.activeElement)) continue
+      row.animate([{zIndex: 2}, {zIndex: 2}], 200)
+      now.delete(id)
+      break
     }
+    glideRows(before, now, scroll)
   }
 
   refresh()
