@@ -1,3 +1,4 @@
+import {mountPoster, posterPages} from "./night_poster.js"
 import {followOnAir} from "./dj/on_air.js"
 import {mountHandoffs} from "./night_handoffs.js"
 import {mountHall} from "./night_hall.js"
@@ -564,13 +565,80 @@ function poster(format = 'feed') {
   })
   return can
 }
-const save = format => poster(format).toBlob(blob => {
-  const a = document.createElement('a'), slug = night.name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-  a.href = URL.createObjectURL(blob); a.download = `${slug || 'set'}${format === 'story' ? '-story' : ''}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
-  toast(`Pôster salvo: ${a.download}`)
+// Typeset the record and performer on separate baselines. The landscape
+// remains the whole night, with the current page picked out at full strength.
+function sheet(format, page, status, chosen) {
+  const {H, top, foot} = FORMATS[format]
+  const W = 1080, M = 56
+  const can = document.createElement('canvas'), c = can.getContext('2d')
+  can.width = W
+  can.height = H
+  c.fillStyle = BASE
+  c.fillRect(0, 0, W, H)
+  function line(text, x, y, font, width = W - M - x) {
+    c.fillStyle = INK
+    c.font = font
+    c.fillText(clip(c, text, width), x, y)
+  }
+  line(night.name, M, top + 94, `600 56px ${SANS}`)
+  const tracks = page.tracks
+  const range = `${tracks[0].i + 1}–${tracks.at(-1).i + 1} de ${night.tracks.length} músicas`
+  line(status || range, M, top + 150, `500 34px ${SANS}`)
+  const bonus = chosen ? 54 : 0
+  const step = Math.min(155, (H - foot - top - 480) / tracks.length)
+  const rowTop = H - foot - M - step * tracks.length - bonus
+  const land = layout(W, rowTop - top - 225, {left: M, right: M, labels: 0, pad: 6, breath: 10, tall: 420})
+  c.save()
+  c.translate(0, top + 180)
+  drawLand(c, land, {discText: false})
+  c.fillStyle = BASE
+  c.globalAlpha = .7
+  for (const r of land.recs) {
+    if (r.t.i < tracks[0].i || r.t.i > tracks.at(-1).i)
+      c.fillRect(r.x, r.line.y, r.w, land.lineH)
+  }
+  c.restore()
+  let y = rowTop
+  tracks.forEach((track, i) => {
+    const marked = track === chosen
+    c.fillStyle = INK
+    c.globalAlpha = marked ? .1 : .2
+    c.fillRect(M, y, W - 2 * M, marked ? step + bonus : 1)
+    c.globalAlpha = 1
+    const baseline = y + (marked ? 65 : 45)
+    if (marked) {
+      c.fillStyle = GOLD
+      c.fillRect(M - 18, baseline - 33, 10, 32)
+    }
+    line(page.timed[i] ? clock(track.at) : '—', M, baseline, `600 ${marked ? 46 : 36}px ${MONO}`)
+    const x = M + (marked ? 168 : 150)
+    line(track.title, x, baseline, `600 ${marked ? 48 : 40}px ${SANS}`)
+    line(track.artist || '', x, baseline + (marked ? 52 : 41), `400 ${marked ? 40 : 34}px ${SANS}`)
+    y += step + (marked ? bonus : 0)
+  })
+  return can
+}
+function save(canvas, format, page, done) {
+  canvas.toBlob(blob => {
+    if (!blob) {
+      done?.(false)
+      return toast('Não foi possível gerar a imagem.', CORAL)
+    }
+    const a = document.createElement('a'), slug = night.name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+    a.href = URL.createObjectURL(blob)
+    a.download = `${slug || 'set'}${format === 'story' ? '-story' : ''}${page ? '-' + pad2(page) : ''}.png`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+    done?.(true)
+    toast(`Download de ${a.download} iniciado.`)
+  })
+}
+const book = mountPoster($('book'), {
+  pages: posterPages(night.tracks), draw: sheet, save, start: () => start,
+  compact: format => save(poster(format), format),
 })
-$('save').onclick = () => save('feed')
-$('story').onclick = () => save('story')
+$('save').onclick = () => book('feed')
+$('story').onclick = () => book('story')
 // The answer to "que música era aquela?", ready to paste in a message.
 $('copy').onclick = () => navigator.clipboard.writeText(trackList(night, clock)).then(
   () => toast('Lista copiada.'), () => toast('O navegador não deixou copiar a lista.', CORAL))

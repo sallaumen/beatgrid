@@ -180,3 +180,38 @@ kbd{font:500 10px var(--font-mono);color:var(--color-ink-secondary);border:1px s
   #night-changes .turn-track { grid-row: 2 / span 4; }
   #night-changes .quiet, #night-turns { height: 2.75rem; }
 }
+
+#night-book {
+  margin: auto;
+  max-width: 96vw;
+  max-height: 96dvh;
+  color: var(--color-ink);
+  background: var(--color-base);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+#night-book::backdrop { background: rgb(0 0 0 / 80%); }
+#night-book[open] { display: flex; align-items: center; }
+#night-book section {
+  width: 19rem;
+  flex: none;
+  display: grid;
+  gap: .75rem;
+  background: var(--color-surface);
+  padding: 1.5rem;
+  align-self: stretch;
+  align-content: center;
+}
+#night-book h2 { font-size: var(--text-heading); font-weight: 600; }
+#night-book p { color: var(--color-ink-secondary); min-height: 1.5em; }
+#night-book canvas { position: static; height: auto; width: auto; max-height: 94dvh; max-width: 100%; }
+#night-book [data-poster=art] { min-width: 0; }
+.night-book-pages { display: flex; justify-content: space-between; gap: .5rem; }
+#night-book label { display: flex; flex-direction: column; gap: .5rem; margin-block: .5rem; }
+#night-book input { font-family: var(--font-mono); padding: .5rem; background: var(--color-input); color-scheme: dark; }
+#night-book :focus-visible { outline: 2px solid var(--color-primary-soft); outline-offset: 3px; }
+@media (max-width: 42rem) {
+  #night-book[open] { flex-direction: column; }
+  #night-book section { width: auto; padding: 1rem; }
+  #night-book canvas { max-height: 50dvh; }
+}
