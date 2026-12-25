@@ -354,6 +354,7 @@ defmodule BeatgridWeb.ImportsLive do
             mode: :online,
             review_id: token,
             set_offer: %{provider: :spotify},
+            set_versions: nil,
             search: nil,
             loading: false,
             spotify: %{tracks: tracks}
@@ -365,7 +366,7 @@ defmodule BeatgridWeb.ImportsLive do
     else
       {:noreply,
        socket
-       |> assign(loading: true, error: nil)
+       |> assign(loading: true, error: nil, spotify_index: :set)
        |> start_async(:preview, fn ->
          {:set_versions, {:ok, SpotifySetPreview.prepare(tracks)}}
        end)}
@@ -435,6 +436,7 @@ defmodule BeatgridWeb.ImportsLive do
      socket
      |> cancel_async(:preview)
      |> assign(
+       set_versions: nil,
        search: nil,
        review_id: Uniq.UUID.uuid7(),
        audition_id: nil,
@@ -823,9 +825,13 @@ defmodule BeatgridWeb.ImportsLive do
     """
   end
 
+  defp spotify_focus(:set), do: "#prepare-playlist-set"
+  defp spotify_focus(index) when is_integer(index), do: "#spotify-version-#{index}"
+  defp spotify_focus(_), do: "#spotify-filters [aria-pressed=true]"
+
   attr :catalog, :map, required: true
   attr :filter, :string, required: true
-  attr :last_index, :integer, default: nil
+  attr :focus, :string, required: true
   attr :batch, :string, default: nil
 
   defp spotify_catalog(assigns) do
@@ -847,6 +853,7 @@ defmodule BeatgridWeb.ImportsLive do
     assigns =
       assign(assigns,
         visible: visible,
+        pending: length(review),
         counts:
           [
             {"all", "Todas", length(tracks)},
@@ -899,11 +906,7 @@ defmodule BeatgridWeb.ImportsLive do
         id="spotify-tracks"
         aria-label="Faixas da playlist"
         class="max-h-96 overflow-y-auto desk:min-h-0 desk:max-h-none desk:flex-1"
-        phx-mounted={
-          if is_integer(@last_index),
-            do: JS.focus(to: "#spotify-version-#{@last_index}"),
-            else: JS.focus(to: "#spotify-filters [aria-pressed=true]")
-        }
+        phx-mounted={JS.focus(to: @focus)}
       >
         <li
           :for={{track, i} <- @visible}
@@ -936,6 +939,8 @@ defmodule BeatgridWeb.ImportsLive do
       <p :if={@visible == []} role="status" class="py-3 text-body-sm text-ink-muted">
         {cond do
           @catalog.tracks == [] -> "A prévia pública está vazia."
+          @pending == 1 -> "Ainda há 1 faixa por conferir. Veja se os artistas coincidem."
+          @pending > 1 -> "Ainda há #{@pending} faixas por conferir. Veja se os artistas coincidem."
           @filter == "library" -> "Nenhuma faixa desta prévia foi encontrada na biblioteca."
           true -> "Todas as faixas desta prévia estão na biblioteca."
         end}
@@ -1358,6 +1363,18 @@ defmodule BeatgridWeb.ImportsLive do
                 else: "Mantém a ordem e baixa só as faixas que faltam."}
             </p>
           </div>
+          <button
+            :if={
+              @set_offer && @set_offer.provider == :spotify && !@search && (@loading || @set_versions)
+            }
+            id="back-to-playlist"
+            type="button"
+            phx-mounted={JS.focus()}
+            phx-click="back_to_spotify"
+            class="booth-feedback booth-press mt-1 inline-flex min-h-9 shrink-0 items-center gap-1.5 self-start text-body-sm font-medium text-primary-soft hover:underline"
+          >
+            <.icon name="hero-arrow-left-mini" class="size-4" /> Voltar à playlist
+          </button>
           <BeatgridWeb.PlaylistSetReview.versions
             :if={@set_versions}
             rows={@set_versions}
@@ -1369,7 +1386,7 @@ defmodule BeatgridWeb.ImportsLive do
             catalog={@spotify}
             batch={@batch}
             filter={@spotify_filter}
-            last_index={@spotify_index}
+            focus={spotify_focus(@spotify_index)}
           />
           <div
             :if={track = @spotify && @search && Enum.at(@spotify.tracks, @spotify_index)}

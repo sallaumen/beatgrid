@@ -2,6 +2,8 @@ defmodule BeatgridWeb.PlaylistSetReview do
   @moduledoc "Batch version review for the recordings missing from a Spotify set."
   use BeatgridWeb, :html
 
+  alias BeatgridWeb.MixPresentation
+
   attr :rows, :list, required: true
   attr :review_id, :string, required: true
 
@@ -20,7 +22,7 @@ defmodule BeatgridWeb.PlaylistSetReview do
     <form
       id="playlist-set-versions"
       phx-submit="confirm_playlist_set"
-      class="mt-3 min-h-0 space-y-3 overflow-y-auto"
+      class="mt-2 min-h-0 space-y-2 overflow-y-auto"
     >
       <input type="hidden" name="review_id" value={@review_id} />
       <h3 class="text-body font-semibold">Versões para o set</h3>
@@ -38,16 +40,21 @@ defmodule BeatgridWeb.PlaylistSetReview do
           <p :if={row[:library_review]} class="text-body-sm text-primary-soft">
             Só parte dos artistas coincide. Escolha um arquivo local ou cole um link do YouTube.
           </p>
-          <select
-            :if={row[:local_options]}
-            id={"set-version-#{index}"}
-            name={"versions[#{index}]"}
-            aria-labelledby={"set-version-title-#{index}"}
-            class="mt-1 min-h-9 w-full rounded-sm border border-white/10 bg-input px-2 text-body-sm"
-          >
-            <option :if={row[:library_review]} value="">Escolha uma faixa local</option>
-            <option :for={file <- row.local_options} value={file.id}>{file.rel_path}</option>
-          </select>
+          <div :if={row[:local_options]} class="relative mt-1">
+            <select
+              id={"set-version-#{index}"}
+              name={"versions[#{index}]"}
+              aria-labelledby={"set-version-title-#{index}"}
+              class="h-9 w-full min-w-0 appearance-none truncate rounded-sm border border-white/10 bg-input pl-2 pr-8 text-body-sm"
+            >
+              <option :if={row[:library_review]} value="">Escolha uma faixa local</option>
+              <option :for={file <- row.local_options} value={file.id}>{file.rel_path}</option>
+            </select>
+            <span
+              aria-hidden="true"
+              class="hero-chevron-down pointer-events-none absolute right-2 top-1/2 size-4 -translate-y-1/2 text-ink-secondary"
+            ></span>
+          </div>
           <input
             :if={row[:library_review]}
             id={"set-alternative-#{index}"}
@@ -57,17 +64,22 @@ defmodule BeatgridWeb.PlaylistSetReview do
             placeholder="Link de outra versão no YouTube"
             class="mt-1 min-h-9 w-full rounded-sm border border-white/10 bg-input px-2 text-body-sm"
           />
-          <select
-            :if={!row.library_id && row.versions != []}
-            id={"set-version-#{index}"}
-            aria-labelledby={"set-version-title-#{index}"}
-            name={"versions[#{index}]"}
-            class="mt-1 min-h-9 w-full rounded-sm border border-white/10 bg-input px-2 text-body-sm"
-          >
-            <option :for={video <- row.versions} value={video.id}>
-              {video.title}{if video[:channel], do: " · #{video.channel}"}
-            </option>
-          </select>
+          <div :if={!row.library_id && row.versions != []} class="relative mt-1">
+            <select
+              id={"set-version-#{index}"}
+              aria-labelledby={"set-version-title-#{index}"}
+              name={"versions[#{index}]"}
+              class="h-9 w-full min-w-0 appearance-none truncate rounded-sm border border-white/10 bg-input pl-2 pr-8 text-body-sm"
+            >
+              <option :for={video <- row.versions} value={video.id}>
+                {video_label(video)}
+              </option>
+            </select>
+            <span
+              aria-hidden="true"
+              class="hero-chevron-down pointer-events-none absolute right-2 top-1/2 size-4 -translate-y-1/2 text-ink-secondary"
+            ></span>
+          </div>
           <div :if={!row.library_id && row.versions == []}>
             <p id={"set-version-hint-#{index}"} class="text-body-sm text-ink-muted">
               Nenhuma versão disponível na busca. Cole o link do vídeo para incluir esta faixa.
@@ -93,5 +105,10 @@ defmodule BeatgridWeb.PlaylistSetReview do
       </button>
     </form>
     """
+  end
+
+  defp video_label(video) do
+    time = if video[:duration_s], do: MixPresentation.format_clock(video.duration_s * 1000)
+    Enum.join(Enum.reject([time, video.title, video[:channel]], &is_nil/1), " · ")
   end
 end
