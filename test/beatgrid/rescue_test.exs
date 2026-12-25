@@ -1341,10 +1341,11 @@ defmodule Beatgrid.RescueTest do
       assert [%{args: loudness}] = all_enqueued(worker: LoudnessWorker)
       refute loudness["prepare"]
 
-      # the copy leaves with its measurements
+      # the copy leaves with its measurements, and the lost recording gets its own back
       {:ok, _} = Library.Tracks.update(adopted, %{beat_times_ms: [0, 612], bpm_detected: 98.0})
       assert {:ok, ghost} = Rescue.undo_adoption(adopted)
-      assert %{beat_times_ms: nil, bpm_detected: nil, duration_ms: nil} = ghost
+      assert %{beat_times_ms: [0, 500], bpm_detected: 120.0, duration_ms: 200_000} = ghost
+      assert %{content_sha256: nil, bitrate_kbps: nil, integrity_status: :missing_file} = ghost
       assert by_hand in ghost.cue_points
     end
 
