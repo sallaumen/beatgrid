@@ -23,6 +23,7 @@ defmodule BeatgridWeb.NightPortraitLive do
          page_title: "Retrato · #{source.name}",
          source: Map.take(source, [:name, :back, :origin]),
          set_ids: Enum.map(source.blocks, & &1.set_id),
+         changes: max(0, Enum.count(source.blocks, &(&1.entries != [])) - 1),
          empty?: Enum.all?(source.blocks, &(&1.entries == [])),
          night: Jason.encode!(night(source))
        )}
@@ -172,6 +173,16 @@ defmodule BeatgridWeb.NightPortraitLive do
               <.icon name="hero-arrows-pointing-out" class="size-4" />
             </button>
             <button
+              :if={@changes > 0}
+              id="night-turns"
+              class="quiet"
+              type="button"
+              aria-haspopup="dialog"
+              aria-controls="night-changes"
+            >
+              Trocas <span class="mono">{@changes}</span>
+            </button>
+            <button
               id="night-copy"
               class="quiet"
               type="button"
@@ -191,6 +202,27 @@ defmodule BeatgridWeb.NightPortraitLive do
             <button id="night-save" class="loud" type="button" disabled>Salvar pôster</button>
           </div>
         </header>
+        <dialog
+          :if={@changes > 0}
+          id="night-changes"
+          aria-labelledby="night-changes-label"
+          aria-describedby="night-changes-note"
+        >
+          <div class="turns-heading">
+            <h2 id="night-changes-label" class="text-heading font-semibold">Trocas de set</h2>
+            <form method="dialog"><button class="quiet">Fechar <kbd>Esc</kbd></button></form>
+          </div>
+          <p id="night-changes-note">
+            A conta inclui as faixas inteiras e os respiros. As sobreposições podem adiantar a troca.
+          </p>
+          <ol aria-label="Escolha uma troca para localizar a entrada no retrato"></ol>
+          <div class="turns-actions">
+            <span role="status">↑ ↓ escolhem · Enter localiza a entrada</span>
+            <button type="button" class="quiet" data-copy-turns>
+              {if @changes == 1, do: "Copiar troca", else: "Copiar #{@changes} trocas"}
+            </button>
+          </div>
+        </dialog>
         <div id="night-stage" class="stage write">
           <canvas id="night-land" aria-hidden="true"></canvas>
           <ol id="night-recs" aria-label="Gravações, em ordem"></ol>
