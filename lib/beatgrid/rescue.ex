@@ -330,16 +330,17 @@ defmodule Beatgrid.Rescue do
            {:ok, adopted} <- Tracks.replace_recording(current, facts),
            {:ok, _job} <- LoudnessWorker.enqueue(current.id),
            {:ok, _job} <- AnalyzeWorker.enqueue(current.id, prepare: true),
-           {:ok, _op} <-
+           {:ok, receipt} <-
              Operations.record(%{
                track_id: current.id,
                kind: :adopt,
+               recording_sha256: facts.content_sha256,
                from: candidate.rel,
                to: current.rel_path,
                batch_id: Uniq.UUID.uuid7()
              }),
            :ok <- transfer(candidate.rel, current.rel_path, Map.get(candidate, :version)) do
-        {:ok, adopted}
+        {:ok, %{adopted | adoption_id: receipt.id}}
       else
         {:error, _reason} = error -> error
         _gone -> {:error, :source_missing}
@@ -370,6 +371,8 @@ defmodule Beatgrid.Rescue do
 
   defp retire_copy(%{track: twin}, ghost, facts) do
     with %Track{status: :quarantined} = locked <- Tracks.lock_at_path(twin.id, twin.rel_path),
+         true <- locked.content_sha256 == twin.content_sha256,
+         true <- is_nil(locked.content_sha256) or locked.content_sha256 == facts.content_sha256,
          {:ok, seats} <- Sets.adopt_memberships(locked.id, ghost.id),
          {:ok, _row} <-
            Tracks.update(locked, %{status: :missing, content_sha256: facts.content_sha256}) do
@@ -401,7 +404,6 @@ defmodule Beatgrid.Rescue do
   defp return_twin(rel, current) do
     case Tracks.get_by_path(rel) do
       %Track{status: :missing} = twin -> restore_twin(twin, current)
-      nil when current.loudness_measurement_origin == :restore_backup -> {:error, :copy_changed}
       nil -> {:ok, nil}
       _ -> {:error, :path_changed}
     end
@@ -425,16 +427,19 @@ defmodule Beatgrid.Rescue do
   end
 
   # The last scan may predate a replacement made outside the app.
-  defp check_adopted_file(%Track{content_sha256: sha, rel_path: rel}) do
-    if is_binary(sha) and sha == FileInfo.sha256(abs_path(rel)),
+  defp check_adopted_file(%Track{content_sha256: sha, rel_path: rel}, original) do
+    if is_binary(original) and original == sha and original == FileInfo.sha256(abs_path(rel)),
       do: :ok,
       else: {:error, :copy_changed}
   end
 
-  @doc "Undoes the track's latest adoption through its recorded operation."
+  @doc "Undoes an adoption. A receipt can only undo the exact operation that issued it."
   @spec undo_adoption(Track.t()) :: {:ok, Track.t()} | {:error, :no_adoption | :undo_failed}
-  def undo_adoption(%Track{id: id}) do
+  def undo_adoption(%Track{id: id, adoption_id: receipt}) do
     case Operations.latest_adoption(id) do
+      %Operation{id: other} when is_binary(receipt) and receipt != other ->
+        {:error, :undo_failed}
+
       %Operation{status: :applied} = operation ->
         if Operations.undo_operation(operation) == :undone,
           do: {:ok, Tracks.get(id)},
@@ -459,7 +464,13 @@ defmodule Beatgrid.Rescue do
 
     Library.transact_publication(fn ->
       with %Track{status: :present} = current <- Tracks.lock_at_path(track.id, track.rel_path),
-           %Operation{id: ^id, from: ^dest_rel, to: target, status: :applied}
+           %Operation{
+             id: ^id,
+             from: ^dest_rel,
+             to: target,
+             status: :applied,
+             recording_sha256: original
+           }
            when target == current.rel_path <- Operations.latest_adoption(current.id),
            :ok <- quiet_for_swap(),
            :ok <- Transfer.check_parents(track.rel_path),
@@ -467,7 +478,7 @@ defmodule Beatgrid.Rescue do
            :ok <- vacant(abs_path(dest_rel)),
            {:ok, %{type: :regular} = version} <-
              File.lstat(abs_path(track.rel_path), time: :posix),
-           :ok <- check_adopted_file(current),
+           :ok <- check_adopted_file(current, original),
            {:ok, _copy} <- return_twin(dest_rel, current),
            {:ok, ghost} <- Tracks.replace_recording(current, missing),
            :ok <- transfer(track.rel_path, dest_rel, version) do

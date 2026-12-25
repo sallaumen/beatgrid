@@ -382,16 +382,23 @@ defmodule BeatgridWeb.RescueLive do
     end
   end
 
-  def handle_event("undo", %{"track" => id}, socket) do
+  def handle_event("undo", %{"track" => id} = params, socket) do
+    operation = params["operation"]
     entry = Enum.find(socket.assigns.resolved, &(&1.track.id == id))
 
     {:noreply,
      with_track(socket, id, fn track ->
        result =
          case entry do
-           %{undo: :adopt} -> Rescue.undo_adoption(track)
-           %{undo: :requarantine} -> Rescue.requarantine(track)
-           _nothing_to_undo -> {:error, :nothing_to_undo}
+           %{undo: :adopt, track: %{adoption_id: ^operation} = receipt}
+           when is_binary(operation) ->
+             Rescue.undo_adoption(receipt)
+
+           %{undo: :requarantine} ->
+             Rescue.requarantine(track)
+
+           _nothing_to_undo ->
+             {:error, :nothing_to_undo}
          end
 
        case result do
@@ -757,6 +764,7 @@ defmodule BeatgridWeb.RescueLive do
           type="button"
           phx-click="undo"
           phx-value-track={@entry.track.id}
+          phx-value-operation={@entry.track.adoption_id}
           aria-label={"Desfazer: #{title(@entry.track)}"}
           class={quiet_button()}
         >

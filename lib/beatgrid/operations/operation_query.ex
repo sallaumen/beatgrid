@@ -17,6 +17,10 @@ defmodule Beatgrid.Operations.OperationQuery do
           | {:preload, list()}
           | {:order_by, term()}
 
+  # Writers for one track hold its row lock. Only legacy operations need
+  # the timestamp and UUID fallback, and they precede all ordered writes.
+  @newest [desc_nulls_last: :recorded_order, desc: :inserted_at, desc: :id]
+
   # What "Aplicar no disco" writes. Gain lives in the Painel with its own undo.
   @review_kinds ~w(rename move tag quarantine)a
 
@@ -26,7 +30,7 @@ defmodule Beatgrid.Operations.OperationQuery do
   @spec list_by([list_opt()]) :: [Operation.t()]
   def list_by(opts \\ []) do
     opts
-    |> Keyword.put_new(:order_by, desc: :inserted_at)
+    |> Keyword.put_new(:order_by, @newest)
     |> Enum.reduce(Operation, &reduce_opt/2)
     |> Repo.all()
   end
@@ -57,10 +61,11 @@ defmodule Beatgrid.Operations.OperationQuery do
       at: max(o.inserted_at),
       applied: filter(count(o.id), o.status == :applied)
     })
-    # Timestamps are second-precision, so two batches applied in the same second
-    # tie. batch_id is a UUID v7 — time-ordered by construction — so it breaks
-    # the tie in the same direction instead of leaving the order to the planner.
-    |> order_by([o], desc: max(o.inserted_at), desc: o.batch_id)
+    |> order_by([o],
+      desc_nulls_last: max(o.recorded_order),
+      desc: max(o.inserted_at),
+      desc: o.batch_id
+    )
     |> limit(^limit)
     |> Repo.all()
     |> Enum.map(fn row ->
@@ -92,7 +97,7 @@ defmodule Beatgrid.Operations.OperationQuery do
   def gain_history do
     from(o in Operation,
       where: o.kind == :gain,
-      order_by: [desc: o.inserted_at, desc: o.id],
+      order_by: ^@newest,
       select: struct(o, [:id, :batch_id, :from, :status, :inserted_at])
     )
     |> Repo.all()
@@ -102,7 +107,7 @@ defmodule Beatgrid.Operations.OperationQuery do
   @spec newest_gain_backup() :: Operation.t() | nil
   def newest_gain_backup do
     outstanding_gains()
-    |> order_by([o], desc: o.inserted_at, desc: o.id)
+    |> order_by(^@newest)
     |> limit(1)
     |> select([o], struct(o, [:kind, :status, :batch_id, :to]))
     |> Repo.one()
@@ -114,11 +119,14 @@ defmodule Beatgrid.Operations.OperationQuery do
     current =
       outstanding_gains()
       |> newest_per_track()
-      |> select([o], struct(o, [:id, :track_id, :inserted_at, :kind, :status, :batch_id, :to]))
+      |> select(
+        [o],
+        struct(o, [:id, :track_id, :recorded_order, :inserted_at, :kind, :status, :batch_id, :to])
+      )
 
     from(o in subquery(current),
       where: o.status == :applied and not is_nil(o.to),
-      order_by: [desc: o.inserted_at, desc: o.id],
+      order_by: ^@newest,
       select: struct(o, [:kind, :status, :batch_id, :to])
     )
     |> Repo.stream(max_rows: 32)
@@ -139,10 +147,8 @@ defmodule Beatgrid.Operations.OperationQuery do
   def latest_move_since(move) do
     from(o in Operation,
       where: o.track_id == ^move.track_id and o.kind == :move and o.status != :undone,
-      where:
-        o.inserted_at > ^move.inserted_at or
-          (o.inserted_at == ^move.inserted_at and o.id >= ^move.id),
-      order_by: [desc: o.inserted_at, desc: o.id],
+      where: ^at_or_after(move),
+      order_by: ^@newest,
       select: {o.id, o.status},
       limit: 1
     )
@@ -161,11 +167,20 @@ defmodule Beatgrid.Operations.OperationQuery do
 
   @doc "Whether a copy took the place of the track's file after this operation, even if undone."
   @spec adopted_since?(Operation.t()) :: boolean()
-  def adopted_since?(%Operation{track_id: track_id, id: id}) do
+  def adopted_since?(%Operation{} = op) do
     Repo.exists?(
-      from o in Operation, where: o.track_id == ^track_id and o.kind == :adopt and o.id > ^id
+      from o in Operation,
+        where: o.track_id == ^op.track_id and o.kind == :adopt and o.id != ^op.id,
+        where: ^at_or_after(op)
     )
   end
+
+  defp at_or_after(%Operation{recorded_order: n}) when is_integer(n),
+    do: dynamic([o], o.recorded_order >= ^n)
+
+  # Include ambiguous legacy ties rather than keeping stale recording metadata.
+  defp at_or_after(%Operation{inserted_at: at}),
+    do: dynamic([o], not is_nil(o.recorded_order) or o.inserted_at >= ^at)
 
   @doc "The latest actual quarantine move per track, when still applied."
   @spec current_quarantines([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => Operation.t()}
@@ -189,7 +204,8 @@ defmodule Beatgrid.Operations.OperationQuery do
   defp newest_per_track(query) do
     query
     |> distinct([o], o.track_id)
-    |> order_by([o], asc: o.track_id, desc: o.inserted_at, desc: o.id)
+    |> order_by([o], asc: o.track_id)
+    |> order_by(^@newest)
   end
 
   @spec count([list_opt()]) :: non_neg_integer()

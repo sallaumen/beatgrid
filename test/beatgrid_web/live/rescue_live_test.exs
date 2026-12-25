@@ -724,6 +724,28 @@ defmodule BeatgridWeb.RescueLiveTest do
       assert File.read!(root_path(ctx.twin.rel_path)) == "audio"
     end
 
+    test "a receipt in the first tab cannot undo a second adoption of the same bytes",
+         %{conn: conn} = ctx do
+      stub(IntegrityCheckerMock, :check, fn _path -> :ok end)
+      adopt = "#arquivo-#{ctx.ghost.id} [data-candidate=quarantine] button[phx-click=adopt]"
+      undo = "#resolvida-#{ctx.ghost.id} button[phx-click=undo]"
+
+      {:ok, first, _} = live(conn, ~p"/resgate")
+      first |> element(adopt) |> render_click()
+      assert has_element?(first, undo)
+      assert {:ok, _} = Beatgrid.Rescue.undo_adoption(Tracks.get(ctx.ghost.id))
+
+      {:ok, second, _} = live(conn, ~p"/resgate")
+      second |> element(adopt) |> render_click()
+      assert has_element?(second, undo)
+      first |> element(undo) |> render_click()
+      assert File.read(root_path(ctx.ghost.rel_path)) == {:ok, "audio"}
+      refute File.exists?(root_path(ctx.twin.rel_path))
+
+      second |> element(undo) |> render_click()
+      assert File.read(root_path(ctx.twin.rel_path)) == {:ok, "audio"}
+    end
+
     test "a damaged copy in the track's place is not announced as a repair",
          %{conn: conn} = ctx do
       stub(IntegrityCheckerMock, :check, fn _path -> {:error, {:corrupt, "Header missing"}} end)
