@@ -98,6 +98,43 @@ class AnalysisAccuracyTest(unittest.TestCase):
         self.assertLessEqual(cue, 1035)
         self.assertGreaterEqual(cue, 875)
 
+    def test_unpitched_percussion_has_no_key(self):
+        from unittest.mock import patch
+
+        for label, signal in [("noise", np.random.default_rng(42).uniform(-.4, .4, 12 * RATE)),
+                              ("pulses", pulses((22, 117))[0]), ("subdivisions", band(148, 12))]:
+            with self.subTest(signal=label), patch("librosa.load", return_value=(signal, RATE)):
+                measured = analyze("signal.wav")
+                self.assertEqual((measured["key"], measured["mode"]), (None, None))
+                if label != "noise":
+                    self.assertIsNotNone(measured["bpm"])
+
+    def test_set_segments_keep_the_same_measured_tempo_as_the_track(self):
+        import segment_analyze
+        from unittest.mock import patch
+
+        for bpm in (93.96, 117, 148, 150):
+            with self.subTest(bpm=bpm):
+                audio = band(bpm, 32)
+                with patch.object(segment_analyze, "decode_window", return_value=audio):
+                    measured, key, mode = segment_analyze.analyze_window("source.wav", 0, 50_000)
+                self.assertEqual((key, mode), (None, None))
+                print(f"segment: expected {bpm}, measured {measured}")
+                self.assertAlmostEqual(measured, bpm, delta=.6)
+
+    def test_all_major_and_minor_classes_survive_quiet_levels_and_percussion(self):
+        import pitch_class
+
+        t = np.arange(4 * RATE) / RATE
+        noise = pulses((10, 117))[0][:len(t)]
+        for mode in (0, 1):
+            for key in range(12):
+                with self.subTest(key=key, mode=mode):
+                    frequencies = [220 * 2**((key - 9 + step) / 12) for step in (0, 3 + mode, 7)]
+                    chord = sum(.15 * np.sin(2 * np.pi * f * t) for f in frequencies)
+                    signal = (chord + noise * .25) * .01
+                    self.assertEqual(pitch_class.measure(signal, RATE), (key, mode))
+
     def test_isolated_major_and_minor_triads(self):
         for root, mode, frequencies in [(0, 1, (261.626, 329.628, 391.995)),
                                         (9, 0, (220.0, 261.626, 329.628))]:
