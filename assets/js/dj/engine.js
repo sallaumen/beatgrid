@@ -853,6 +853,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     firedForTrack: null, // dedupes transition vs ended for one boundary
     rescue: null, // outgoing load that can still be brought back
     pendingEntry: null, // receiving deck reserved until its entry starts
+    dropBetween: false, // that entry is a drop into a record that already plays
     cancelEntry: null, // revokes an entry waiting for media playback
     waitingForNext: false, // the outgoing ended before the authorized preload was ready
     lastFireAt: null, // performance.now() of the last fired transition
@@ -2370,6 +2371,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     state.waitingForNext = false
     state.rescue = null
     state.pendingEntry = null
+    state.dropBetween = false
     return ++state.transitionToken
   }
 

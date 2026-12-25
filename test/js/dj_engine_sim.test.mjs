@@ -718,3 +718,27 @@ test("the next record waiting for a deck does not call off the DJ's drop between
   assert.deepEqual(started, [["fade", "two"], ["brake", "one"]])
   assert.equal(engine.programDeck(), "a")
 })
+
+test("a drop between two records leaves nothing behind: a breather's next record can still be changed", async t => {
+  const {engine, a, b, run, track} = await onAir(t)
+  let paint
+  t.mock.method(globalThis, "requestAnimationFrame", fn => { paint = fn; return 1 })
+  engine.setAuto(true)
+  assert.ok(engine.fireManual("fade").ok)
+  await Promise.resolve()
+  run(1300)
+  paint(performance.now())
+  assert.ok(engine.fireManual("brake").ok)
+  await Promise.resolve()
+  run(3000)
+  assert.equal(engine.programDeck(), "a")
+  engine.armHint({track: track("three"), transition: {type: "echo", breather: true, gap_ms: 1000}, source_track_id: "one"})
+  Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("ended"))
+  let land
+  b.play = () => new Promise(resolve => { b.paused = false; land = resolve })
+  run(1500)
+  assert.ok(land, "the next record is starting")
+  engine.armHint({track: track("four"), transition: null, source_track_id: "one"})
+  assert.equal(engine.decks.b.trackId, "four")
+})
