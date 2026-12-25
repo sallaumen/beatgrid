@@ -55,7 +55,7 @@ function booth(t) {
     hook.updated()
   }
   const key = k => win.dispatchEvent(Object.assign(new Event("keydown", {cancelable: true}), {key: k}))
-  return {el, mount, show, key, queued, pushes, panel, tick: ms => t.mock.timers.tick(ms)}
+  return {el, nodes, mount, show, key, queued, pushes, panel, tick: ms => t.mock.timers.tick(ms)}
 }
 
 test("a request nobody answered yet survives a dropped connection", t => {
@@ -100,4 +100,25 @@ test("a link in the arrival card opens beside a booth that is playing", t => {
     nav.dispatchEvent(event)
     assert.equal(link.target, "_blank", place + ": LiveView would replace the booth and destroy its decks")
   }
+})
+
+test("Modo viagem hears about a request that waits behind the card C would queue", t => {
+  const {el, nodes, mount, show, key, queued, tick} = booth(t)
+  nodes["dj-trip"] = {open: true}
+  const toast = nodes["trip-toast"] = {dataset: {}, textContent: ""}
+  const hook = mount()
+  show(hook, "1", "Primeira")
+  assert.match(toast.textContent, /Primeira/)
+  tick(60_000)
+  // The server keeps the card and names the newest request behind it.
+  el.dataset.waiting = "Segunda"
+  hook.updated()
+  const told = toast.dataset.show === "true" && toast.textContent
+  key("c")
+  assert.match(String(told), /Segunda/, "nothing was said, and C queued " + queued)
+  assert.match(toast.textContent, /Primeira.*próxima/)
+  // The waiting song takes the card: announced once, as the card.
+  delete el.dataset.waiting
+  show(hook, "2", "Segunda")
+  assert.equal(toast.textContent, "Chegou “Segunda”.")
 })
