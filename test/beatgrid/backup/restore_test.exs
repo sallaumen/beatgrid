@@ -102,27 +102,7 @@ defmodule Beatgrid.Backup.RestoreTest do
     Repo.query!("CREATE DATABASE " <> target)
 
     try do
-      args = [
-        "-w",
-        "-h",
-        cfg[:hostname],
-        "-p",
-        to_string(cfg[:port]),
-        "-U",
-        cfg[:username],
-        "-d",
-        target,
-        "--single-transaction",
-        "--clean",
-        "--if-exists",
-        archive
-      ]
-
-      assert {:ok, {_, 0}} =
-               Cli.command("pg_restore", args, 30_000,
-                 env: [{"PGPASSWORD", cfg[:password]}],
-                 stderr_to_stdout: true
-               )
+      assert {:ok, {_, 0}} = restore(cfg, target, archive)
 
       {:ok, pid} =
         Repo.start_link(
@@ -137,6 +117,17 @@ defmodule Beatgrid.Backup.RestoreTest do
       try do
         assert Repo.query!("SELECT current_database()").rows == [[target]]
         check.()
+
+        # Introduce a dependency absent from the archive. The cleanup phase
+        # will encounter it after dropping other objects. All must survive.
+        Repo.query!("CREATE VIEW restore_guard AS SELECT id FROM tracks")
+        schema = objects()
+        assert {:ok, {message, code}} = restore(cfg, target, archive)
+        assert code != 0
+        assert message =~ "restore_guard"
+        assert objects() == schema
+        check.()
+        IO.puts("Verified rollback after pg_restore encountered a dependent view")
       after
         Repo.put_dynamic_repo(previous)
         Supervisor.stop(pid)
@@ -144,5 +135,35 @@ defmodule Beatgrid.Backup.RestoreTest do
     after
       Repo.query!("DROP DATABASE " <> target)
     end
+  end
+
+  defp objects do
+    Repo.query!("""
+    SELECT relkind, relname FROM pg_class
+    WHERE relnamespace = 'public'::regnamespace ORDER BY relkind, relname
+    """).rows
+  end
+
+  defp restore(cfg, target, archive) do
+    args = [
+      "-w",
+      "-h",
+      cfg[:hostname],
+      "-p",
+      to_string(cfg[:port]),
+      "-U",
+      cfg[:username],
+      "-d",
+      target,
+      "--single-transaction",
+      "--clean",
+      "--if-exists",
+      archive
+    ]
+
+    Cli.command("pg_restore", args, 30_000,
+      env: [{"PGPASSWORD", cfg[:password]}],
+      stderr_to_stdout: true
+    )
   end
 end
