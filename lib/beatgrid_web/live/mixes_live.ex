@@ -26,11 +26,15 @@ defmodule BeatgridWeb.MixesLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
+    wanted? = params["aba"] == "buscar"
+
     {:noreply,
      assign(socket,
+       query:
+         if(wanted?, do: socket.assigns.query, else: MixPresentation.recording_query(params)),
        wanted_query: MixPresentation.wanted_query(params),
        review_only?: params["revisao"] == "sem_titulo",
-       tab: if(params["aba"] == "buscar", do: :wanted, else: :recordings)
+       tab: if(wanted?, do: :wanted, else: :recordings)
      )}
   end
 
@@ -75,10 +79,15 @@ defmodule BeatgridWeb.MixesLive do
   def handle_event("clear_wanted", _, socket),
     do: {:noreply, push_patch(socket, to: MixPresentation.wanted_path(""), replace: true)}
 
-  def handle_event("search", %{"query" => query}, socket),
-    do: {:noreply, assign(socket, query: query)}
+  def handle_event("search", %{"query" => query}, socket) when is_binary(query),
+    do: {:noreply, search_recordings(socket, String.slice(query, 0, 180))}
 
-  def handle_event("clear_search", _params, socket), do: {:noreply, assign(socket, query: "")}
+  def handle_event("clear_search", _params, socket), do: {:noreply, search_recordings(socket, "")}
+
+  defp search_recordings(socket, query) do
+    params = MixPresentation.recording_params(query, socket.assigns.review_only?)
+    push_patch(socket, to: ~p"/sets-online?#{params}", replace: true)
+  end
 
   @impl true
   def handle_info({:mix_progress, _payload}, socket) do
@@ -118,6 +127,10 @@ defmodule BeatgridWeb.MixesLive do
 
     assigns =
       assign(assigns,
+        detail:
+          MixPresentation.detail_params(
+            MixPresentation.recording_params(assigns.query, assigns.review_only?)
+          ),
         visible_mixes: visible,
         wanted?: wanted?,
         tracks: tracks,
@@ -215,11 +228,12 @@ defmodule BeatgridWeb.MixesLive do
                 <span class="sr-only">{length(@visible_mixes)} de {length(@mixes)} gravações</span>
               <% end %>
             </h2>
-            <span
-              :if={@wanted? && @tracks != []}
-              class="hidden text-body-sm text-ink-muted desk:inline"
-            >
-              ↓ Ir às faixas · ↑ ↓ Percorrer · ← → Ações · Esc Voltar à busca
+            <%!-- Keep the form in place when an empty search becomes a full list again. --%>
+            <span class={[
+              "hidden text-body-sm text-ink-muted desk:inline",
+              if(@wanted?, do: @tracks == [], else: @visible_mixes == []) && "invisible"
+            ]}>
+              ↑ ↓ Percorrer · ← → Ações · Esc Voltar à busca
             </span>
             <form
               :if={@mixes != []}
@@ -234,6 +248,7 @@ defmodule BeatgridWeb.MixesLive do
               <input
                 id="mix-query"
                 data-results-for={@search}
+                maxlength={unless @wanted?, do: 180}
                 name="query"
                 type="search"
                 value={@search}
@@ -263,13 +278,13 @@ defmodule BeatgridWeb.MixesLive do
           >
             <.link
               id="recordings-all-filter"
-              patch={~p"/sets-online"}
+              patch={~p"/sets-online?#{MixPresentation.recording_params(@query, false)}"}
               aria-current={if @tab == :recordings and not @review_only?, do: "true"}
               class="booth-feedback rounded-md px-2.5 py-1.5 text-body-sm text-ink-muted hover:text-ink aria-current:bg-surface-2 aria-current:font-semibold aria-current:text-ink"
             >Todas</.link>
             <.link
               id="recordings-review-filter"
-              patch={~p"/sets-online?revisao=sem_titulo"}
+              patch={~p"/sets-online?#{MixPresentation.recording_params(@query, true)}"}
               aria-current={if @tab == :recordings and @review_only?, do: "true"}
               class="booth-feedback inline-flex items-center gap-2 rounded-md px-2.5 py-1.5 text-body-sm text-ink-muted hover:text-ink aria-current:bg-surface-2 aria-current:font-semibold aria-current:text-ink"
             >
@@ -335,7 +350,7 @@ defmodule BeatgridWeb.MixesLive do
               >
                 <div class="min-w-0">
                   <.link
-                    navigate={~p"/sets-online/#{mix.id}"}
+                    navigate={~p"/sets-online/#{mix.id}?#{@detail}"}
                     class="group flex min-h-9 min-w-0 items-start justify-between gap-3 rounded-xs text-ink hover:text-primary sm:min-h-0 @min-[48rem]:justify-start"
                   >
                     <span class="min-w-0 text-body-lg font-semibold [overflow-wrap:anywhere] group-hover:underline">
@@ -384,7 +399,7 @@ defmodule BeatgridWeb.MixesLive do
                   <span class="sr-only">DJ </span>{mix.dj || "DJ desconhecido"}
                 </p>
 
-                <.situation mix={mix} />
+                <.situation mix={mix} detail={@detail} />
 
                 <% audd = MixPresentation.audd_counts(mix.segments) %>
                 <dl class="grid grid-cols-2 gap-x-4 gap-y-2 @min-[25rem]:grid-cols-4">
@@ -429,21 +444,23 @@ defmodule BeatgridWeb.MixesLive do
               if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Escape"].includes(key)) return;
               const input = this.el.querySelector("#mix-query");
               if (!input || input.value !== input.dataset.resultsFor) return;
-              const row = event.target.closest("#wanted-tracks li");
+              const selector = "#wanted-tracks li, #recordings-scroll article";
+              const row = event.target.closest(selector);
               // Never make an external search the default when a recording has no audio.
               const primary = item => item?.querySelector("a:not([target])") || item;
               let target;
               if (event.target === input && key === "ArrowDown") {
-                target = primary(this.el.querySelector("#wanted-tracks li"));
+                target = primary(this.el.querySelector(selector));
               } else if (!row) {
                 return;
               } else if (key === "Escape") {
                 target = input;
               } else if (key === "ArrowLeft" || key === "ArrowRight") {
-                const links = Array.from(row.querySelectorAll("a"));
+                const links = Array.from(row.querySelectorAll(row.matches("article") ? "a:not([target])" : "a"));
+                if (event.target.matches("[target]") && !links.includes(event.target)) return;
                 target = links[links.indexOf(event.target) + (key === "ArrowLeft" ? -1 : 1)];
               } else {
-                const rows = Array.from(this.el.querySelectorAll("#wanted-tracks li"));
+                const rows = Array.from(this.el.querySelectorAll(selector));
                 const index = rows.indexOf(row) + (key === "ArrowUp" ? -1 : 1);
                 target = index < 0 ? input : primary(rows[index]);
               }
@@ -488,6 +505,8 @@ defmodule BeatgridWeb.MixesLive do
 
   attr :mix, :map, required: true
 
+  attr :detail, :map, required: true
+
   # One bar per recording, in the detail's three colours; each count opens the
   # detail already filtered.
   defp situation(assigns) do
@@ -519,7 +538,9 @@ defmodule BeatgridWeb.MixesLive do
       >
         <.link
           :for={state <- [:in_library, :missing]}
-          navigate={~p"/sets-online/#{@mix.id}?situacao=#{MixPresentation.state_param(state)}"}
+          navigate={
+            ~p"/sets-online/#{@mix.id}?#{Map.put(@detail, :situacao, MixPresentation.state_param(state))}"
+          }
           aria-label={"#{@counts[state]} #{String.downcase(MixPresentation.state_label(state))} em #{@mix.title || @mix.source_url}"}
           title={MixPresentation.state_label(state)}
           class={[
@@ -531,7 +552,7 @@ defmodule BeatgridWeb.MixesLive do
         </.link>
         <.link
           id={"review-recording-#{@mix.id}"}
-          navigate={~p"/sets-online/#{@mix.id}?revisao=sem_titulo"}
+          navigate={~p"/sets-online/#{@mix.id}?#{review_params(@detail)}"}
           aria-label={"Revisar #{@counts.untitled} #{if @counts.untitled == 1, do: "faixa", else: "faixas"} sem título de #{@mix.title || @mix.source_url}"}
           title="Sem título"
           class={[
@@ -544,6 +565,15 @@ defmodule BeatgridWeb.MixesLive do
       </p>
     </div>
     """
+  end
+
+  defp review_params(detail) do
+    detail =
+      if detail[:lista] == "sem_titulo",
+        do: Map.delete(detail, :lista),
+        else: Map.put(detail, :lista, "todas")
+
+    Map.put(detail, :revisao, "sem_titulo")
   end
 
   defp search_wanted(tracks, ""), do: tracks

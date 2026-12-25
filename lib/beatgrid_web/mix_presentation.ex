@@ -9,6 +9,23 @@ defmodule BeatgridWeb.MixPresentation do
   @spec playable?(Mix.t()) :: boolean()
   def playable?(mix), do: is_nil(mix.audio_deleted_at) and is_binary(mix.audio_path)
 
+  @spec recording_query(map()) :: String.t()
+  def recording_query(%{"busca" => q}) when is_binary(q), do: String.slice(q, 0, 180)
+  def recording_query(_), do: ""
+
+  @spec recording_params(String.t(), boolean()) :: map()
+  def recording_params(query, review?) do
+    params = if query == "", do: %{}, else: %{busca: query}
+    if review?, do: Map.put(params, :revisao, "sem_titulo"), else: params
+  end
+
+  @doc "The list filter travels separately from the command to focus an untitled segment."
+  @spec detail_params(map()) :: map()
+  def detail_params(%{revisao: "sem_titulo"} = origin),
+    do: origin |> Map.delete(:revisao) |> Map.put(:lista, "sem_titulo")
+
+  def detail_params(origin), do: origin
+
   @doc "Only a text query travels between the wanted list and a recording."
   @spec wanted_query(map()) :: String.t()
   def wanted_query(%{"q" => q}) when is_binary(q), do: q

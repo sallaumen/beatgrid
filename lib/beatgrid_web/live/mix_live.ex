@@ -76,8 +76,6 @@ defmodule BeatgridWeb.MixLive do
 
   def handle_params(_params, _uri, socket), do: {:noreply, socket}
 
-  defp recordings_params(%{"revisao" => "sem_titulo"}), do: %{revisao: "sem_titulo"}
-
   defp recordings_params(params) do
     if params["t"] || params["recortar"] || params["aba"] == "buscar" do
       case MixPresentation.wanted_query(params) do
@@ -85,7 +83,8 @@ defmodule BeatgridWeb.MixLive do
         query -> %{aba: "buscar", q: query}
       end
     else
-      %{}
+      review? = (params["lista"] || params["revisao"]) == "sem_titulo"
+      MixPresentation.recording_params(MixPresentation.recording_query(params), review?)
     end
   end
 
@@ -2293,7 +2292,7 @@ defmodule BeatgridWeb.MixLive do
   end
 
   defp filter_path(mix, origin, state) do
-    params = Map.take(origin, [:aba, :q])
+    params = MixPresentation.detail_params(origin)
 
     params =
       if state, do: Map.put(params, :situacao, MixPresentation.state_param(state)), else: params
