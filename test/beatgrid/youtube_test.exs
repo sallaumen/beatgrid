@@ -247,7 +247,10 @@ defmodule Beatgrid.YouTubeTest do
     now = DateTime.utc_now()
 
     running =
-      pending |> Ecto.Changeset.change(state: "executing", attempted_at: now) |> Repo.update!()
+      pending
+      |> Ecto.Changeset.change(state: "executing", attempted_at: now)
+      |> Repo.update!()
+      |> Repo.reload!()
 
     assert [%{id: ^id, alone?: false, started_at: ^now}] = YouTube.pending_downloads()
     assert {:ok, %{id: ^id}} = DownloadWorker.enqueue(url, bulk: false)
