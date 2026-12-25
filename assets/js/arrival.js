@@ -15,20 +15,14 @@ const byId = id => document.getElementById(id)
 const trip = () => byId("dj-trip")?.open
 const visible = node => Boolean(node?.getClientRects().length)
 const booth = () => byId("dj-booth")
-const keyForRecovery = "beatgrid:arrival-since"
-
-const receiptKey = "beatgrid:arrival-receipt"
-const openKey = "beatgrid:arrival-open"
+const keptKey = "beatgrid:arrival-kept"
+const offerMs = 8000
 
 // Only an acknowledged edit can bring Undo back. Never replay a command.
-function readReceipt(since) {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(receiptKey))
-    if (saved?.since === since && saved?.done?.undo?.set === byId("dj-console")?.dataset.setId &&
-        saved?.done?.undo && Array.isArray(saved.done.undo.order) && Array.isArray(saved.done.undo.before) &&
-        Date.now() - since < 120000) return saved
-  } catch {}
-  return null
+function validReceipt({since, receipt}) {
+  const undo = receipt?.done?.undo
+  return undo && undo.set === byId("dj-console")?.dataset.setId && Array.isArray(undo.order) &&
+    Array.isArray(undo.before) && Date.now() - since < 120000 ? receipt : null
 }
 
 function message(text, tag = "p") {
@@ -62,8 +56,8 @@ export default {
       const button = card.querySelector('[data-action="' + name + '"]')
       if (!button && name === "next" && this.waiting && trip()) {
         event.preventDefault()
-        this.tripMessage("“" + this.el.dataset.title + "” não toca.")
-        this.giveWay()
+        this.skipped = "“" + this.el.dataset.title + "” não toca. "
+        this.pushEvent("dismiss", {job: this.el.dataset.job})
       }
       if (!visible(button) && !(trip() && name === "next" && button && !this.done && this.context().queue)) return
       event.preventDefault()
@@ -84,20 +78,29 @@ export default {
 
   updated() {
     this.context()
-    const {waiting, title} = this.el.dataset
+    const {jobs, waiting, title} = this.el.dataset
+    const last = waiting && jobs?.split(" ").at(-1)
     if (this.job !== this.el.dataset.job) {
       this.reset()
       this.job = this.el.dataset.job
-      if (this.job) this.tripMessage("Chegou “" + title + "”." + (this.playable() ? " C toca em seguida." : ""))
-    } else if (waiting && waiting !== this.waiting && trip()) {
-      // This screen shows no card, only its last message. While that names the card, or its
-      // receipt runs, C still means it. Later, C has to mean the song announced now.
-      if (this.done || this.pending || this.named(title)) {
+      if (this.job) this.tripMessage((this.skipped || "") + "Chegou “" + title + "”." + (this.playable() ? " C toca em seguida." : ""))
+      this.skipped = null
+    } else if (last && last !== this.last && trip()) {
+      // This screen shows no card, only a passing message. Shortly after it offered the card,
+      // or while its receipt runs, C still means it. Later, C has to mean the song announced now.
+      if (this.done || this.pending || Date.now() - this.offered < offerMs) {
         this.tripMessage("Chegou “" + waiting + "”. " +
           (this.playable() && !this.done && !this.pending ? "C ainda toca “" + title + "”." : "Espera depois de “" + title + "”."))
-      } else this.pushEvent("newest", {job: this.job})
+      } else {
+        // A C pressed while the songs change places, or too soon to have read the new name,
+        // was meant for the other one.
+        this.swapping = true
+        this.pushEvent("newest", {job: this.job}, () => setTimeout(() => { this.swapping = false }, 500))
+      }
     }
     this.waiting = waiting
+    this.last = last
+    this.heard = Date.now()
     if (this.job && this.restoring) {
       const {job, track, done} = this.restoring
       this.restoring = null
@@ -130,38 +133,35 @@ export default {
   remember() {
     // What the last drop took and the server has not given back yet still stands.
     if (this.recovering) return
-    this.since ||= Date.now()
-    const {job, jobs, track} = this.el.dataset
-    // Every request nobody answered comes back. The answered one needs its receipt.
-    const open = (jobs || "").split(" ").filter(id => id && !(this.done && id === job))
-    try {
-      sessionStorage.setItem(keyForRecovery, String(this.since))
-      sessionStorage.setItem(openKey, open.join(" "))
-      if (this.done && !this.pending) {
-        sessionStorage.setItem(receiptKey, JSON.stringify({since: this.since, job, track, done: this.done}))
-      } else sessionStorage.removeItem(receiptKey)
-    } catch {}
+    const {job, jobs, track} = this.el.dataset, now = Date.now()
+    this.kept = {
+      since: this.kept?.since ?? now,
+      // The line may be dead for a while before anyone notices. The last patch is what arrived.
+      from: this.kept?.from ?? this.heard ?? now,
+      // Every request nobody answered comes back. The answered one needs its receipt.
+      jobs: (jobs || "").split(" ").filter(id => id && !(this.done && id === job)),
+      receipt: this.done && !this.pending ? {job, track, done: this.done} : null,
+    }
+    try { sessionStorage.setItem(keptKey, JSON.stringify(this.kept)) } catch {}
   },
 
   recover() {
-    let since = this.since, open = ""
-    try {
-      open = sessionStorage.getItem(openKey) || ""
-      since ||= Number(sessionStorage.getItem(keyForRecovery))
-    } catch {}
-    if (!since) return
-    const saved = readReceipt(since)
-    if (!this.done && !this.pending) this.restoring = saved
+    try { this.kept ||= JSON.parse(sessionStorage.getItem(keptKey)) } catch {}
+    if (!this.kept) return
+    const receipt = validReceipt(this.kept)
+    if (!this.done && !this.pending) this.restoring = receipt
     this.recovering = true
-    this.pushEvent("recover", {since, jobs: [saved?.job, ...open.split(" ")].map(Number).filter(Boolean)}, () => {
+    const jobs = [receipt?.job, ...this.kept.jobs].filter(Boolean).map(Number)
+    this.pushEvent("recover", {since: this.kept.from, jobs}, () => {
       this.recovering = false
-      this.since = null
-      try { for (const key of [keyForRecovery, openKey, receiptKey]) sessionStorage.removeItem(key) } catch {}
+      this.kept = null
+      try { sessionStorage.removeItem(keptKey) } catch {}
     })
   },
 
   disconnected() {
     clearTimeout(this.expiry)
+    this.swapping = false
     this.remember()
   },
 
@@ -174,27 +174,25 @@ export default {
     }
   },
 
-  expireLater() {
+  expireLater(ms = offerMs) {
     clearTimeout(this.expiry)
     const {job} = this.el.dataset
     if (!this.liveSocket.isConnected()) return
     this.expiry = setTimeout(() => {
       if (this.el.dataset.job === job && this.liveSocket.isConnected()) this.pushEvent("dismiss", {job})
-    }, 8000)
+    }, ms)
   },
 
   // Modo viagem hides the button that dismisses a card. One that C cannot answer
   // must not keep the request behind it out of reach.
   giveWay() {
-    if (trip() && this.waiting && !this.done) this.expireLater()
+    if (!trip() || !this.waiting || this.done) return
+    // Asking again does not buy it more time.
+    this.leaveAt ||= Date.now() + offerMs
+    this.expireLater(Math.max(0, this.leaveAt - Date.now()))
   },
 
   playable() { return this.context().queue && this.el.dataset.wave },
-
-  named(title) {
-    const toast = byId("trip-toast")
-    return toast?.dataset.show === "true" && toast.textContent.includes("“" + title + "”")
-  },
 
   tripMessage(text) {
     if (!trip()) return
@@ -202,6 +200,7 @@ export default {
     if (!toast) return
     toast.textContent = text
     toast.dataset.show = "true"
+    if (text.includes("“" + this.el.dataset.title + "”")) this.offered = Date.now()
     clearTimeout(this.toast)
     this.toast = setTimeout(() => {
       if (toast.textContent === text) toast.dataset.show = "false"
@@ -210,7 +209,7 @@ export default {
 
   act(name) {
     const {job, track} = this.el.dataset
-    if (!job || this.pending) return
+    if (!job || this.pending || (name === "next" && this.swapping)) return
     if (!this.liveSocket.isConnected()) return this.report("Sem conexão. Tente quando ela voltar.")
     const page = this.context()
     if (name === "set") {
@@ -294,7 +293,7 @@ export default {
   },
 
   reset() {
-    this.pending = this.done = null
+    this.pending = this.done = this.leaveAt = this.offered = null
     clearTimeout(this.expiry)
     this.watch?.disconnect()
     delete this.el.dataset.done

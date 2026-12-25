@@ -90,14 +90,9 @@ defmodule BeatgridWeb.ArrivalLive do
 
     case DateTime.from_unix(ms, :millisecond) do
       {:ok, since} ->
-        # Replaying the tail cannot dislodge a newer live result.
-        messages =
-          since
-          |> YouTube.recent_arrivals(jobs)
-          |> Enum.reverse()
-          |> Enum.take_while(&(key(&1) not in socket.assigns.seen))
-
-        {:reply, %{}, Enum.reduce(Enum.reverse(messages), socket, &receive_result/2)}
+        # `receive_result/2` skips what a live message already brought to this process.
+        messages = YouTube.recent_arrivals(since, jobs)
+        {:reply, %{}, Enum.reduce(messages, socket, &receive_result/2)}
 
       {:error, _} ->
         {:reply, %{}, socket}

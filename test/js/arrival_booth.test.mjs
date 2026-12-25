@@ -164,6 +164,9 @@ test("in Modo viagem C answers the request the screen named last", t => {
   assert.equal(toast.textContent, "Chegou “Segunda”. C toca em seguida.")
   assert.equal(toast.dataset.show, "true")
   key("c")
+  assert.deepEqual(queued, [], "too soon to have read the new name")
+  tick(500)
+  key("c")
   assert.deepEqual(queued, ["Segunda"])
   tick(8_000)
   assert.deepEqual(pushes.at(-1), ["dismiss", {job: "2"}])
@@ -188,43 +191,104 @@ test("a request arriving while Modo viagem still names another never changes wha
   const toast = nodes["trip-toast"] = {dataset: {}, textContent: ""}
   el.dataset.wave = "/wave"
   const hook = mount()
+  el.dataset.jobs = "1"
   show(hook, "1", "Primeira")
-  tick(1_000)
-  el.dataset.waiting = "Segunda"
+  // The booth writes on the same line. The offer is still fresh in the DJ's mind.
+  toast.textContent = "deck A · eco"
+  tick(5_000)
+  Object.assign(el.dataset, {jobs: "1 2", waiting: "Segunda"})
   hook.updated()
   assert.equal(toast.textContent, "Chegou “Segunda”. C ainda toca “Primeira”.")
   key("c")
   assert.deepEqual(queued, ["Primeira"])
   // Its receipt is on the card, so the next arrival waits for it to run out.
   tick(5_000)
-  el.dataset.waiting = "Terceira"
+  Object.assign(el.dataset, {jobs: "1 2 3", waiting: "Terceira"})
   hook.updated()
   assert.equal(toast.textContent, "Chegou “Terceira”. Espera depois de “Primeira”.")
   assert.ok(!pushes.some(([name]) => name === "newest"))
 })
 
-for (const [name, setup, said] of [
-  ["whose song is already on air", ({refuse}) => { refuse.Primeira = "Essa é a faixa no ar." }, /no ar/],
-  ["whose file does not play", ({el}) => { el.dataset.missing = "true" }, /não toca/],
-]) {
-  test("in Modo viagem a card " + name + " gives way to the request behind it", t => {
-    const page = booth(t), {el, nodes, mount, show, key, pushes, queued, tick} = page
-    nodes["dj-trip"] = {open: true}
-    const toast = nodes["trip-toast"] = {dataset: {}, textContent: ""}
-    const hook = mount()
-    setup(page)
+test("the same song asked for again after a swap is announced too", t => {
+  const {el, nodes, mount, show, tick} = booth(t)
+  nodes["dj-trip"] = {open: true}
+  const toast = nodes["trip-toast"] = {dataset: {}, textContent: ""}
+  const hook = mount()
+  Object.assign(el.dataset, {jobs: "2 1", waiting: "Primeira"})
+  show(hook, "2", "Segunda")
+  tick(1_000)
+  el.dataset.jobs = "2 1 3"
+  hook.updated()
+  assert.equal(toast.textContent, "Chegou “Primeira”. Espera depois de “Segunda”.")
+})
+
+test("a result published just before the drop was noticed is asked for", t => {
+  const {el, mount, show, pushes, tick} = booth(t)
+  const hook = mount()
+  el.dataset.jobs = "1"
+  show(hook, "1", "Primeira")
+  const lastPatch = Date.now()
+  tick(20_000) // The line is already dead. Nobody knows yet.
+  drop(el, hook)
+  tick(1_000)
+  hook.reconnected()
+  assert.deepEqual(pushes.at(-1), ["recover", {since: lastPatch, jobs: [1]}])
+})
+
+test("requests come back where the browser keeps nothing between pages", t => {
+  const {el, mount, show, pushes} = booth(t)
+  t.mock.method(sessionStorage, "setItem", () => { throw new DOMException("denied", "SecurityError") })
+  const hook = mount()
+  el.dataset.jobs = "1 2"
+  show(hook, "1", "Primeira")
+  drop(el, hook)
+  hook.reconnected()
+  assert.deepEqual(pushes.at(-1)[1].jobs, [1, 2])
+})
+
+test("in Modo viagem a file that does not play makes room at the first C", t => {
+  const {el, nodes, mount, show, key, queued, tick} = booth(t)
+  nodes["dj-trip"] = {open: true}
+  const toast = nodes["trip-toast"] = {dataset: {}, textContent: ""}
+  const card = el.querySelector
+  const hook = mount((name, args) => {
+    if (name !== "dismiss" || args.job !== "2") return
+    el.querySelector = card
+    delete el.dataset.waiting
+    Object.assign(el.dataset, {jobs: "1", wave: "/wave"})
     show(hook, "1", "Primeira")
-    const card = el.querySelector(".arrival-card")
-    if (el.dataset.missing) card.querySelector = () => null
-    key("c")
-    tick(60_000)
-    assert.ok(!pushes.some(([event]) => event === "dismiss"), "nobody waits: the card stays for the DJ")
-    el.dataset.waiting = "Segunda"
-    hook.updated()
-    key("c")
-    assert.match(toast.textContent, said)
-    tick(8_000)
-    assert.deepEqual(pushes.filter(([event]) => event === "dismiss"), [["dismiss", {job: "1"}]])
-    assert.deepEqual(queued, [])
   })
-}
+  Object.assign(el.dataset, {jobs: "2 1", waiting: "Primeira"})
+  el.querySelector = selector => selector === ".arrival-card" ? {getClientRects: () => [{}], querySelector: () => null} : card(selector)
+  show(hook, "2", "Quebrada")
+  key("c")
+  assert.equal(toast.textContent, "“Quebrada” não toca. Chegou “Primeira”. C toca em seguida.")
+  tick(500)
+  key("c")
+  assert.deepEqual(queued, ["Primeira"])
+})
+
+test("in Modo viagem a card whose song is already on air gives way, however often C is pressed", t => {
+  const {el, nodes, refuse, mount, show, key, pushes, queued, tick} = booth(t)
+  nodes["dj-trip"] = {open: true}
+  const toast = nodes["trip-toast"] = {dataset: {}, textContent: ""}
+  const hook = mount()
+  refuse.Primeira = "Essa é a faixa no ar."
+  el.dataset.jobs = "1"
+  show(hook, "1", "Primeira")
+  key("c")
+  tick(60_000)
+  assert.ok(!pushes.some(([event]) => event === "dismiss"), "nobody waits: the card stays for the DJ")
+  Object.assign(el.dataset, {jobs: "1 2", waiting: "Segunda"})
+  hook.pushEvent = (...push) => pushes.push(push)
+  hook.pending = "1" // The card is not swapped while a command is under way.
+  hook.updated()
+  hook.pending = null
+  for (let presses = 0; presses < 3; presses++) {
+    key("c")
+    assert.match(toast.textContent, /no ar/)
+    tick(3_000)
+  }
+  assert.deepEqual(pushes.filter(([event]) => event === "dismiss"), [["dismiss", {job: "1"}]])
+  assert.deepEqual(queued, [])
+})

@@ -250,6 +250,31 @@ defmodule BeatgridWeb.ArrivalLiveTest do
     refute has_element?(view, ".arrival-batch")
   end
 
+  test "neither a batch nor a request landing first costs the ones that waited", %{conn: conn} do
+    arrive = fn id, title, opts ->
+      {:ok, job} = DownloadWorker.enqueue("https://youtu.be/" <> id, [title: title] ++ opts)
+
+      job =
+        job |> Ecto.Changeset.change(state: "executing", attempt: 1) |> Beatgrid.Repo.update!()
+
+      :ok = YouTube.track_arrived(job, recording(title).id, false)
+      job.id
+    end
+
+    open = arrive.("fffffffffff", "Primeira", [])
+    dropped = System.system_time(:millisecond)
+    Process.sleep(2)
+    arrive.("ggggggggggg", "Na queda", [])
+    for n <- 10..69, do: arrive.("hhhhhhhhh#{n}", "Do lote #{n}", bulk: true)
+
+    {:ok, page, _} = live(conn, ~p"/importados")
+    view = find_live_child(page, "arrival-view")
+    arrive.("iiiiiiiiiii", "Logo depois", [])
+    assert has_element?(view, ".arrival-title", "Logo depois")
+    render_hook(element(view, "#arrival"), "recover", %{"since" => dropped, "jobs" => [open]})
+    assert has_element?(view, ".arrival-more", "Mais 2 depois desta: Primeira, Na queda")
+  end
+
   test "a fresh connection recovers a result missed while away, once", %{conn: conn} do
     {:ok, panel, _} = live(conn, ~p"/painel")
     track = recording("Voltou")

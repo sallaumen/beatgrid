@@ -49,7 +49,8 @@ defmodule Beatgrid.YouTube.ArrivalQuery do
 
   @doc """
   Recover the published attempt even before Oban acknowledges it, never a superseded failure.
-  The jobs named come first, in their own order: nobody had answered them yet.
+  The jobs named come first, in their own order: nobody had answered them yet. A batch,
+  which is only counted, never crowds out a single request.
   """
   @spec recent(DateTime.t(), [pos_integer()]) :: [map()]
   def recent(since, jobs \\ []) do
@@ -65,10 +66,11 @@ defmodule Beatgrid.YouTube.ArrivalQuery do
     |> where([j], fragment("?->'arrival'->>'attempt' = ?::text", j.meta, j.attempt))
     |> order_by([j],
       desc: j.id in ^jobs,
+      asc: j.priority,
       desc: fragment("(?->'arrival'->>'at_us')::bigint", j.meta),
       desc: j.id
     )
-    |> limit(^(length(jobs) + 8))
+    |> limit(^(length(jobs) + 50))
     |> select([j], %{id: j.id, priority: j.priority, result: fragment("?->'arrival'", j.meta)})
     |> Repo.all()
     |> Enum.sort_by(&{Map.get(places, &1.id, map_size(places)), &1.result["at_us"], &1.id})
