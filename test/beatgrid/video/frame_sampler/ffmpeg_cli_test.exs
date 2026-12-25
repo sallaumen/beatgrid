@@ -72,6 +72,50 @@ defmodule Beatgrid.Video.FrameSampler.FfmpegCliTest do
       assert File.read!(video <> ".part") == "partial"
     end
 
+    test "downloads and frames stay inside the literal job directory", %{working: dir} do
+      actual = Path.join(dir, "Ação [2]")
+      neighbor = Path.join(dir, "Ação 2")
+
+      for root <- [actual, neighbor] do
+        File.mkdir!(root)
+        File.write!(Path.join(root, "video.webm"), "complete")
+        File.write!(Path.join(root, "f00001.jpg"), "frame")
+      end
+
+      File.write!(Path.join(actual, "flyer.jpg"), "unrelated")
+      fake(dir, "exit 0")
+
+      assert {:ok, video} = FfmpegCli.download_video("https://youtu.be/fixture", actual)
+      assert video == Path.join(actual, "video.webm")
+
+      assert {:ok, [frame]} =
+               FfmpegCli.extract_frames(video, %{dir: actual, interval_ms: 30000})
+
+      assert frame == Path.join(actual, "f00001.jpg")
+    end
+
+    test "fragments, metadata, links and empty files cannot be reused as videos", %{working: dir} do
+      for name <- ~w(video.mp4.part-Frag42 video.mp4.ytdl video.info.json video.temp.mp4) do
+        File.write!(Path.join(dir, name), "partial")
+      end
+
+      File.write!(Path.join(dir, "video.mp4"), "")
+      File.mkdir!(Path.join(dir, "video.mkv"))
+      File.ln_s!("video.info.json", Path.join(dir, "video.webm"))
+      fake(dir, "exit 0")
+      assert {:error, :no_video_file} = FfmpegCli.download_video("https://youtu.be/fixture", dir)
+    end
+
+    test "an empty or incomplete frame sequence cannot give the wrong OCR times", %{working: dir} do
+      fake(dir, "exit 0")
+      opts = %{dir: dir, interval_ms: 30000}
+      assert {:error, :no_frames} = FfmpegCli.extract_frames("fixture.mp4", opts)
+      File.write!(Path.join(dir, "f00001.jpg"), "one")
+      File.write!(Path.join(dir, "f00002.jpg"), "")
+      File.write!(Path.join(dir, "f00003.jpg"), "three")
+      assert {:error, :incomplete_frames} = FfmpegCli.extract_frames("fixture.mp4", opts)
+    end
+
     test "a success exit without a completed video does not return the partial", %{working: dir} do
       File.write!(Path.join(dir, "video.mp4.part"), "partial")
       fake(dir, "exit 0")

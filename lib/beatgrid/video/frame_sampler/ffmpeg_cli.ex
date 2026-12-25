@@ -17,6 +17,7 @@ defmodule Beatgrid.Video.FrameSampler.FfmpegCli do
   @behaviour Beatgrid.Video.FrameSampler
 
   alias Beatgrid.Cli
+  alias Beatgrid.Video.FrameSampler
 
   # Do not shorten the existing 70-minute OCR worker budget: long video downloads
   # and a sequential extraction can legitimately take a substantial part of it.
@@ -30,7 +31,7 @@ defmodule Beatgrid.Video.FrameSampler.FfmpegCli do
 
     case Cli.command("/bin/sh", argv, timeout(), stderr_to_stdout: true) do
       {:ok, {_o, 0}} ->
-        case completed_video(dir) do
+        case FrameSampler.completed_video(dir) do
           nil -> {:error, :no_video_file}
           path -> {:ok, path}
         end
@@ -63,14 +64,6 @@ defmodule Beatgrid.Video.FrameSampler.FfmpegCli do
     ]
   end
 
-  defp completed_video(dir) do
-    dir
-    |> Path.join("video.*")
-    |> Path.wildcard()
-    |> Enum.reject(&(String.ends_with?(&1, ".part") or String.ends_with?(&1, ".ytdl")))
-    |> List.first()
-  end
-
   @impl true
   def extract_frames(video_path, %{interval_ms: interval_ms, dir: dir}) do
     secs = max(1, div(interval_ms, 1000))
@@ -88,7 +81,7 @@ defmodule Beatgrid.Video.FrameSampler.FfmpegCli do
     ]
 
     with :ok <- run_ffmpeg(args) do
-      {:ok, dir |> Path.join("f*.jpg") |> Path.wildcard() |> Enum.sort()}
+      FrameSampler.frames(dir)
     end
   end
 
