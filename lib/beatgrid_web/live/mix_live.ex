@@ -732,13 +732,12 @@ defmodule BeatgridWeb.MixLive do
               phx-hook=".MixPlayer"
               data-duration-ms={wave_duration(@mix)}
               data-segment-starts={segment_starts(@mix.segments)}
-              data-start-at={@start_at}
               data-readonly={to_string(!playable?(@mix))}
               data-wave-url={@wave_version && ~p"/sets-online/#{@mix.id}/waveform?v=#{@wave_version}"}
               data-audio-url={playable?(@mix) && ~p"/sets-online/#{@mix.id}/audio"}
             >
               <h2 id="mix-timeline-heading" tabindex="-1" class="sr-only">Linha do tempo</h2>
-              <div class="recording-controls" id="mix-player">
+              <div class="recording-controls" id="mix-player" data-start-at={@start_at}>
                 <div :if={playable?(@mix)} class="recording-keys">
                   <button
                     type="button"
@@ -766,7 +765,12 @@ defmodule BeatgridWeb.MixLive do
                   >
                     <.icon name="hero-forward-solid" class="size-4" />
                   </button>
-                  <audio id="mix-audio" preload="none" phx-update="ignore" aria-label="Player do set" />
+                  <audio
+                    id="mix-audio"
+                    preload="metadata"
+                    phx-update="ignore"
+                    aria-label="Player do set"
+                  />
                 </div>
                 <span data-wave-clock class="font-mono text-heading font-semibold tabular-nums">00:00</span>
                 <div class="min-w-0 recording-current">
@@ -850,7 +854,9 @@ defmodule BeatgridWeb.MixLive do
                   data-end-ms={seg.end_ms}
                   data-title={seg.title}
                   data-artist={seg.artist}
-                  data-via={to_string(seg.name_source == :fingerprint)}
+                  data-via={
+                    to_string(seg.name_source == :fingerprint and not MixPresentation.untitled?(seg))
+                  }
                   data-state={MixPresentation.segment_state(seg)}
                   href={"#segment-metadata-#{seg.id}"}
                   tabindex={if index == 0, do: 0, else: -1}

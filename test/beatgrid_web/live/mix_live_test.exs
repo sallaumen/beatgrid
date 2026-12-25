@@ -316,6 +316,7 @@ defmodule BeatgridWeb.MixLiveTest do
         mix: mix,
         title: nil,
         artist: nil,
+        name_source: :fingerprint,
         position: 0,
         start_ms: 0,
         end_ms: 120_000
@@ -324,6 +325,7 @@ defmodule BeatgridWeb.MixLiveTest do
     {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}")
     assert has_element?(view, "canvas[data-recording-wave][role=slider]")
     assert has_element?(view, "#segment-name-#{seg.id}")
+    refute has_element?(view, "[data-state=untitled][data-via=true]")
     {:ok, _again, _} = live(conn, ~p"/sets-online/#{mix.id}")
     assert [_] = all_enqueued(worker: Beatgrid.Workers.MixWaveWorker)
     send(view.pid, {:mix_progress, %{mix_id: mix.id, stage: "wave_failed"}})

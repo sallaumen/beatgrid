@@ -7,7 +7,7 @@ defmodule Beatgrid.Workers.MixWaveWorkerTest do
   alias Beatgrid.Workers.MixWaveWorker
 
   # The port is mocked. A regular file gives the worker a stable cache identity.
-  defp recording, do: insert(:mix, audio_path: __FILE__)
+  defp recording, do: insert(:mix, audio_path: __ENV__.file)
 
   test "a legacy row queues one quiet-mode job, even after another hour" do
     mix = recording()
@@ -50,7 +50,7 @@ defmodule Beatgrid.Workers.MixWaveWorkerTest do
     assert {:cancel, :no_audio} = perform_job(MixWaveWorker, %{mix_id: mix.id})
     assert {:cancel, :mix_not_found} = perform_job(MixWaveWorker, %{mix_id: Ecto.UUID.generate()})
 
-    missing = insert(:mix, audio_path: __FILE__ <> ".missing")
+    missing = insert(:mix, audio_path: __ENV__.file <> ".missing")
     assert {:cancel, :no_audio} = perform_job(MixWaveWorker, %{mix_id: missing.id})
   end
 
@@ -71,7 +71,7 @@ defmodule Beatgrid.Workers.MixWaveWorkerTest do
     :ok = Mixes.subscribe()
 
     expect(WaveformMock, :trace, fn _, 250 ->
-      {:ok, _} = Mixes.update_mix(mix, %{audio_path: __FILE__ <> ".new"})
+      {:ok, _} = Mixes.update_mix(mix, %{audio_path: __ENV__.file <> ".new"})
       {:ok, <<20>>}
     end)
 

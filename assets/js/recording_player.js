@@ -36,7 +36,8 @@ export function mountRecordingPlayer(root, confirmSplit) {
       onPlaying: playState,
       onError: () => { find("[data-audio-error]").hidden = false },
     })
-    if (Number(root.dataset.startAt) > 0) transport?.seek(Number(root.dataset.startAt), false)
+    const start = Number(find("#mix-player").dataset.startAt)
+    if (start > 0) transport?.seek(start, false)
   }
   const position = () => transport?.position() ?? 0
   const split = () => {
