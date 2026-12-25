@@ -1331,7 +1331,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       }
       if (deck.cueState) return
       // The muted backup may have paused first, while the recording still sounded.
-      if (deck.id !== state.activeDeck) return releaseDeck(deck)
+      if (deck.id !== state.activeDeck) {
+        // A drop back to it cannot land any more: the record on air goes on.
+        if (state.pendingEntry === deck.id) state.cancelEntry?.()
+        return releaseDeck(deck)
+      }
       if (state.breatherGap) return state.breatherGap.beginGap()
       handleEnded(deck)
     }

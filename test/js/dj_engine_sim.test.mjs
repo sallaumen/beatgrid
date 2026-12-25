@@ -742,3 +742,21 @@ test("a drop between two records leaves nothing behind: a breather's next record
   engine.armHint({track: track("four"), transition: null, source_track_id: "one"})
   assert.equal(engine.decks.b.trackId, "four")
 })
+
+test("a drop back to a record that runs out first leaves the other one playing", async t => {
+  const {engine, a, b, run} = await onAir(t)
+  let paint
+  t.mock.method(globalThis, "requestAnimationFrame", fn => { paint = fn; return 1 })
+  assert.ok(engine.fireManual("fade").ok)
+  await Promise.resolve()
+  run(1600)
+  paint(performance.now())
+  assert.ok(engine.fireManual("brake").ok)
+  await Promise.resolve()
+  run(200)
+  Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("ended"))
+  for (let i = 0; i < 40; i++) { run(100); await Promise.resolve() }
+  assert.equal(engine.programDeck(), "b")
+  assert.ok(!b.paused)
+})
