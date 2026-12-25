@@ -61,6 +61,11 @@ export default {
       if (!key || (trip() && key !== "next")) return
       const name = key === "listen" ? (booth() ? "pfl" : "preview") : key
       const button = card.querySelector('[data-action="' + name + '"]')
+      if (!button && name === "next" && this.waiting && trip()) {
+        event.preventDefault()
+        this.tripMessage("“" + this.el.dataset.title + "” não toca.")
+        this.giveWay()
+      }
       if (!visible(button) && !(trip() && name === "next" && button && !this.done && this.context().queue)) return
       event.preventDefault()
       this.act(name)
@@ -172,6 +177,12 @@ export default {
     }, 8000)
   },
 
+  // Modo viagem hides the button that dismisses a card. One that C cannot answer
+  // must not keep the request behind it out of reach.
+  giveWay() {
+    if (trip() && this.waiting && !this.done) this.expireLater()
+  },
+
   tripMessage(text) {
     if (!trip()) return
     const toast = byId("trip-toast")
@@ -201,7 +212,10 @@ export default {
       const answer = result => {
         if (this.pending !== job || this.el.dataset.job !== job) return
         this.pending = null
-        if (result.error) return this.report(result.error)
+        if (result.error) {
+          this.report(result.error)
+          return this.giveWay()
+        }
         if (result.restored) {
           this.reset()
           return this.report("Ordem restaurada.")
