@@ -236,6 +236,7 @@ defmodule BeatgridWeb.RecSetLive do
     |> assign(
       set: nil,
       entries: [],
+      ambiguous_entry_ids: MapSet.new(),
       playback_opener: nil,
       readiness: %{},
       pending: %{blocking: 0, preparation: 0},
@@ -264,6 +265,7 @@ defmodule BeatgridWeb.RecSetLive do
     |> assign(
       set: set,
       entries: entries,
+      ambiguous_entry_ids: ambiguous_entry_ids(entries, ids),
       removal: if(removal && removal.order == entry_ids(entries), do: removal),
       playback_opener: Enum.find(entries, &(&1.track.status == :present)),
       readiness: readiness,
@@ -281,6 +283,16 @@ defmodule BeatgridWeb.RecSetLive do
     |> keep_useful_filter()
     |> reconcile_position_editor(entries)
     |> assign_candidates()
+  end
+
+  # An alternate recording matters even before the DJ opens the catalogue.
+  defp ambiguous_entry_ids(entries, ids) do
+    tracks = Enum.map(entries, & &1.track)
+
+    matches =
+      tracks |> Enum.map(&TrackIdentity.display_key/1) |> Tracks.present_recording_matches()
+
+    MapSet.intersection(ids, TrackIdentity.ambiguous_ids(tracks ++ matches))
   end
 
   # This screen marks what bites on the floor; decisions waiting in Revisão stay there.
@@ -1752,7 +1764,8 @@ defmodule BeatgridWeb.RecSetLive do
 
     assigns =
       assign(assigns,
-        ambiguous_ids: TrackIdentity.ambiguous_ids(displayed_tracks),
+        ambiguous_ids:
+          MapSet.union(assigns.ambiguous_entry_ids, TrackIdentity.ambiguous_ids(displayed_tracks)),
         entry_count: length(assigns.entries),
         shown: shown_ids(assigns),
         problem_counts: problem_counts(assigns.readiness),

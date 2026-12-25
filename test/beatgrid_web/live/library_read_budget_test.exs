@@ -58,6 +58,22 @@ defmodule BeatgridWeb.LibraryReadBudgetTest do
     assert has_element?(view, "#set-candidate-#{song.id}")
   end
 
+  test "a closed shortlist distinguishes set recordings once without ranking", %{conn: conn} do
+    original = insert(:track, filename: "Forró.mp3", norm_title: "")
+    insert(:track, filename: "Forro.mp3", norm_title: "")
+    other = insert(:track, tag_title: "Forró.mp3", tag_artist: "Maria")
+    {:ok, set} = Sets.create_filled("Baile", [original, other])
+
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+    assert has_element?(view, "#set-track-#{original.id} .recording-path", original.rel_path)
+    refute has_element?(view, "#set-track-#{other.id} .recording-path")
+    refute ranked?(view)
+
+    render_hook(view, "toggle_harmonic", %{})
+    assert reads(view.pid) == []
+    assert has_element?(view, "#set-track-#{original.id} .recording-path", original.rel_path)
+  end
+
   test "the initial document leaves full counts to the connected list", %{conn: conn} do
     insert(:track, integrity_status: :missing_file)
     reads(self())
