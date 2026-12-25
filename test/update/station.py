@@ -381,6 +381,7 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual((app.git("rev-parse", "HEAD"), app.oid(app.database)), (new, current))
         self.assertEqual(app.query(app.database, "SELECT count(*) FROM tracks WHERE personal_note='antes da troca'"), "2")
         self.assertFalse(app.pending.exists())
+        app.query(app.database, "UPDATE tracks SET personal_note=NULL")
         print("REENTRY OK library used before the swap", flush=True)
 
     def test_f_used_after_the_outage(self):
