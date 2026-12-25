@@ -83,6 +83,69 @@ defmodule Beatgrid.Rescue do
     end
   end
 
+  @doc """
+  Takes in a file another program changed, such as new tags from Serato, so the app can delete
+  it or repair with it again. It must decode to the end and keep the length the catalogue
+  knows: a file of another length may be another recording, and stays refused.
+
+  The tags here stay as they are, and `content_sha256` still names the bytes first catalogued,
+  which is how importing the original again finds this track.
+  """
+  @spec reread(Track.t()) :: {:ok, Track.t()} | {:error, term()}
+  def reread(%Track{} = track) do
+    path = abs_path(track.rel_path)
+
+    with :ok <- Transfer.check_parents(track.rel_path),
+         {:ok, %{type: :regular}} <- File.lstat(path),
+         {:ok, %Track{} = read} <- FileInfo.with_scan_file(path, &take_in(track, path, &1, &2)) do
+      broadcast({:integrity_checked, read.id})
+      {:ok, read}
+    else
+      {:error, :enoent} -> {:error, :source_missing}
+      {:ok, :gone} -> {:error, :source_missing}
+      {:ok, _link_or_changed} -> {:error, :copy_changed}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp take_in(track, path, attrs, version) do
+    with {:ok, %{} = facts} <- decode_unchanged(path, attrs, version),
+         true <- same_recording_length?(track, attrs, facts) || {:error, :different_take},
+         do: Library.transact_publication(fn -> publish_reading(track, path, facts, version) end)
+  end
+
+  defp publish_reading(track, path, facts, version) do
+    with %Track{status: status} = current when status in [:present, :quarantined] <-
+           Tracks.lock_at_path(track.id, track.rel_path),
+         {:ok, :current} <- FileInfo.scan_version(path, version) do
+      sha = facts.content_sha256
+      known = %{content_sha256: current.content_sha256 || sha, written_sha256: sha}
+
+      with {:ok, stale} <- remeasure_beats(current, sha),
+           do: Tracks.update(current, facts |> Map.merge(known) |> Map.merge(stale))
+    else
+      _changed -> {:error, :copy_changed}
+    end
+  end
+
+  # Nothing proves that the audio is the one these beats came from, and a repair trusts them
+  # to tell two takes apart.
+  defp remeasure_beats(track, sha) do
+    if Library.known_bytes?(track, sha) do
+      {:ok, %{}}
+    else
+      with {:ok, _job} <- AnalyzeWorker.enqueue(track.id), do: {:ok, %{beat_times_ms: nil}}
+    end
+  end
+
+  # The catalogue may hold what the header says or, after a check, what was decoded.
+  defp same_recording_length?(%{duration_ms: nil}, _attrs, _facts), do: true
+
+  defp same_recording_length?(%{duration_ms: known}, attrs, facts) do
+    SameTake.same_length?(known, facts.duration_ms) or
+      SameTake.same_length?(known, attrs[:duration_ms])
+  end
+
   @doc "Enqueues an integrity check for every present track; `{:ok, count}`."
   @spec enqueue_check_all() :: {:ok, non_neg_integer()}
   def enqueue_check_all do
@@ -310,27 +373,30 @@ defmodule Beatgrid.Rescue do
     end
   end
 
-  # Hold the scanned descriptor through decoding and publication. Check the
-  # name on both sides of the slow decoder, then verify bytes too: an in-place
-  # edit can keep the inode, size and second-precision timestamps.
+  # Hold the scanned descriptor through decoding and publication.
   defp scan_and_publish(ghost, candidate, path) do
     FileInfo.with_scan_file(path, fn attrs, version ->
-      with {:ok, :current} <- FileInfo.scan_version(path, version),
-           true <-
+      with true <-
              Library.known_bytes?(candidate.track, attrs.content_sha256) ||
                {:error, :copy_changed},
-           {:ok, verdict} <- decoded_facts(path, Map.get(attrs, :duration_ms)),
-           {:ok, :current} <- FileInfo.scan_version(path, version),
-           true <- attrs.content_sha256 == FileInfo.sha256(path) || {:error, :copy_changed} do
-        facts =
-          attrs
-          |> Map.take(~w(content_sha256 file_size_bytes format bitrate_kbps sample_rate_hz
-                        channels duration_ms quality_issues)a)
-          |> Map.merge(verdict)
-
-        publish_adoption(ghost, Map.put(candidate, :version, version), facts)
-      end
+           {:ok, %{} = facts} <- decode_unchanged(path, attrs, version),
+           do: publish_adoption(ghost, Map.put(candidate, :version, version), facts)
     end)
+  end
+
+  # Check the name on both sides of the slow decoder, then verify bytes too: an
+  # in-place edit can keep the inode, size and second-precision timestamps.
+  defp decode_unchanged(path, attrs, version) do
+    with {:ok, :current} <- FileInfo.scan_version(path, version),
+         {:ok, verdict} <- decoded_facts(path, Map.get(attrs, :duration_ms)),
+         {:ok, :current} <- FileInfo.scan_version(path, version),
+         true <- attrs.content_sha256 == FileInfo.sha256(path) || {:error, :copy_changed} do
+      {:ok,
+       attrs
+       |> Map.take(~w(content_sha256 file_size_bytes format bitrate_kbps sample_rate_hz
+                     channels duration_ms quality_issues)a)
+       |> Map.merge(verdict)}
+    end
   end
 
   defp decoded_facts(path, header) do
@@ -384,8 +450,9 @@ defmodule Beatgrid.Rescue do
     with %Track{status: :present} = copy <- Tracks.lock_at_path(twin.id, twin.rel_path),
          true <- same_recording?(ghost, copy) and is_nil(Health.blocking_problem(copy)),
          true <- copy.content_sha256 == twin.content_sha256 and verified_copy?(copy, facts),
-         take = SameTake.compare(ghost, copy),
-         nil <- blocked(ghost, copy, take, RescueQuery.assigned_ids([copy.id])) do
+         heard = %{copy | duration_ms: Map.get(facts, :duration_ms)},
+         take = SameTake.compare(ghost, heard),
+         nil <- blocked(ghost, heard, take, RescueQuery.assigned_ids([copy.id])) do
       Tracks.update(copy, %{status: :missing})
     else
       reason
@@ -414,14 +481,11 @@ defmodule Beatgrid.Rescue do
     end
   end
 
-  # Writing gain or genre into the copy may shift the length its header declares.
+  # Until the copy is decoded once, its length here is what the header declares, and writing
+  # gain or genre into it may shift that. A larger difference voids the timing compared.
   defp verified_copy?(copy, facts) do
-    length = Map.get(facts, :duration_ms)
-
     copy.format == facts.format and Library.known_bytes?(copy, facts.content_sha256) and
-      (copy.duration_ms == length or
-         (copy.content_sha256 != facts.content_sha256 and
-            match?({:same, _}, SameTake.compare(copy, %{copy | duration_ms: length}))))
+      SameTake.same_length?(copy.duration_ms, Map.get(facts, :duration_ms))
   end
 
   defp quiet_for_swap, do: if(QuietMode.sounding?(), do: {:error, :sounding}, else: :ok)

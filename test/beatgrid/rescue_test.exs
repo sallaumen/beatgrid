@@ -120,6 +120,101 @@ defmodule Beatgrid.RescueTest do
     assert {:ok, 0} = Rescue.enqueue_check_all()
   end
 
+  describe "reread/1" do
+    setup do
+      path = write_file("MPB/take.mp3", "original take")
+
+      track =
+        insert(:track,
+          rel_path: "MPB/take.mp3",
+          filename: "take.mp3",
+          tag_title: "Título revisto",
+          duration_ms: 180_000,
+          content_sha256: Library.FileInfo.sha256(path)
+        )
+
+      judge_files()
+
+      stub(AudioMock, :read_metadata, fn _ ->
+        {:ok, %Metadata{duration_ms: 180_020, title: "Título do arquivo"}}
+      end)
+
+      %{track: track, path: path}
+    end
+
+    test "a file another program tagged can be deleted again, and stays the same import", ctx do
+      File.write!(ctx.path, "original take, tagged by another program")
+      version = Library.deletion_version(ctx.track)
+      assert {:error, :source_changed} = Library.prepare_deletion(ctx.track, version)
+
+      assert {:ok, read} = Rescue.reread(ctx.track)
+      assert read.content_sha256 == ctx.track.content_sha256
+      assert read.file_size_bytes == File.stat!(ctx.path).size
+      assert read.tag_title == "Título revisto"
+
+      assert {:ok, prompt} = Library.prepare_deletion(read, Library.deletion_version(read))
+      assert {:ok, _} = Library.hard_delete(read, prompt)
+      refute File.exists?(ctx.path)
+    end
+
+    test "beats of bytes that are gone are measured again, known bytes keep theirs", ctx do
+      {:ok, track} = Library.Tracks.update(ctx.track, %{beat_times_ms: [500, 1000]})
+      assert {:ok, %{beat_times_ms: [500, 1000]}} = Rescue.reread(track)
+      refute_enqueued(worker: AnalyzeWorker)
+
+      File.write!(ctx.path, "original take, tagged by another program")
+      assert {:ok, %{beat_times_ms: nil}} = Rescue.reread(track)
+      assert_enqueued(worker: AnalyzeWorker, args: %{track_id: track.id})
+    end
+
+    test "a later change is refused until it is read too", ctx do
+      File.write!(ctx.path, "original take, tagged by another program")
+      assert {:ok, read} = Rescue.reread(ctx.track)
+      File.write!(ctx.path, "something else")
+
+      assert {:error, :source_changed} =
+               Library.prepare_deletion(read, Library.deletion_version(read))
+    end
+
+    test "another recording, a damaged or absent file and a link are not taken in", ctx do
+      stub(AudioMock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 240_000}} end)
+      File.write!(ctx.path, "a longer song")
+      assert {:error, :different_take} = Rescue.reread(ctx.track)
+
+      stub(AudioMock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 180_000}} end)
+      File.write!(ctx.path, "damaged")
+      assert {:error, :copy_corrupt} = Rescue.reread(ctx.track)
+
+      File.rename!(ctx.path, ctx.path <> ".real")
+      assert {:error, :source_missing} = Rescue.reread(ctx.track)
+      File.ln_s!(ctx.path <> ".real", ctx.path)
+      assert {:error, :copy_changed} = Rescue.reread(ctx.track)
+
+      assert %{written_sha256: nil, duration_ms: 180_000} = Library.Tracks.get(ctx.track.id)
+    end
+
+    test "a file still being written is not taken in", ctx do
+      stub(IntegrityCheckerMock, :check, fn path ->
+        File.write!(path, "still writing")
+        :ok
+      end)
+
+      assert {:error, :copy_changed} = Rescue.reread(ctx.track)
+      assert Library.Tracks.get(ctx.track.id).written_sha256 == nil
+    end
+
+    test "a header shorter than the length already decoded is the same recording", ctx do
+      stub(AudioMock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 170_000}} end)
+      stub(IntegrityCheckerMock, :check, fn _ -> {:ok, 180_000} end)
+      File.write!(ctx.path, "tagged")
+      assert {:ok, %{duration_ms: 180_000, integrity_status: :ok}} = Rescue.reread(ctx.track)
+
+      # Never decoded before: the catalogue still holds what the short header said.
+      {:ok, unchecked} = Library.Tracks.update(ctx.track, %{duration_ms: 170_000})
+      assert {:ok, %{duration_ms: 180_000}} = Rescue.reread(unchecked)
+    end
+  end
+
   describe "damaged/0" do
     test "lists ghosts and corrupt tracks with backup availability" do
       with_backup =
@@ -667,6 +762,30 @@ defmodule Beatgrid.RescueTest do
       assert File.read!(ctx.path) == "fresh copy"
     end
 
+    test "a header a little short of the decoded length is still the compared copy", ctx do
+      {:ok, _} =
+        Library.Tracks.update(Library.Tracks.get(ctx.copy.id), %{duration_ms: 178_500})
+
+      stub(AudioMock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 178_500}} end)
+      stub(IntegrityCheckerMock, :check, fn _ -> {:ok, 180_000} end)
+
+      assert [%{blocked: nil}] = Rescue.candidates(ctx.ghost)
+      assert {:ok, %{duration_ms: 180_000}} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      assert File.read!(ctx.dest) == "fresh copy"
+    end
+
+    test "the decoded length, not the header, decides whether it is the same take", ctx do
+      {:ok, _} =
+        Library.Tracks.update(Library.Tracks.get(ctx.copy.id), %{duration_ms: 181_500})
+
+      stub(AudioMock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 181_500}} end)
+      stub(IntegrityCheckerMock, :check, fn _ -> {:ok, 183_400} end)
+
+      assert [%{blocked: nil}] = Rescue.candidates(ctx.ghost)
+      assert {:error, :different_take} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      refute File.exists?(ctx.dest)
+    end
+
     test "an unexpected decoded length invalidates the timing comparison", ctx do
       stub(IntegrityCheckerMock, :check, fn _ -> {:ok, 205_000} end)
 
@@ -1079,6 +1198,11 @@ defmodule Beatgrid.RescueTest do
       assert File.read!(file) == "the-fake-audio"
       assert Library.Tracks.get(ctx.twin.id).content_sha256 == inspected
       refute File.exists?(Path.join(root(), ctx.ghost.rel_path))
+
+      # Only the DJ's own request to read that file again takes the new bytes in.
+      assert {:ok, _} = Rescue.reread(Library.Tracks.get(ctx.twin.id))
+      assert {:ok, _} = Rescue.adopt(ctx.ghost, :quarantine, ctx.twin.id)
+      assert File.read!(Path.join(root(), ctx.ghost.rel_path)) == "the-fake-audio"
     end
 
     test "a prepared group queue keeps the song when its copy is adopted", ctx do

@@ -69,6 +69,10 @@ class Later(Refusal):
     """Nothing is broken. The same command continues once the reason is gone."""
 
 
+class Current(Exception):
+    """The installation already has the newest version."""
+
+
 def require(condition, reason):
     if not condition:
         raise Refusal(reason)
@@ -100,12 +104,17 @@ class Station:
     database = "beatgrid_dev"
     port = 4003
     generated = ("deps", "_build", "priv/static/assets")
+    mask = 0o022
 
     def __init__(self, root):
         self.root = root.resolve()
         # A Git origin over SSH needs the agent of this Terminal.
         self.env = {k: os.environ[k] for k in ("HOME", "PATH", "SSH_AUTH_SOCK") if k in os.environ}
         self.env["LANG"] = "en_US.UTF-8"
+        if shutil.which("asdf"):
+            # Build with the runtime that bin/dev will open the booth with.
+            shims = os.environ.get("ASDF_DATA_DIR", os.path.expanduser("~/.asdf")) + "/shims"
+            self.env["PATH"] = shims + os.pathsep + self.env["PATH"]
         self.log = None
         self.base = Path(self.git("rev-parse", "--absolute-git-dir")) / "station-updates"
         self.base.mkdir(exist_ok=True, mode=0o700)
@@ -115,9 +124,8 @@ class Station:
         self.db_port = 5434
         self.stage = "inspect"
         self.candidate_id = None
-        self.committed = False
         self.changed = self.switching = False
-        self.original = self.migrated = None
+        self.original = self.migrated = self.opened = None
 
     def paths(self, tag):
         self.tag = tag
@@ -135,7 +143,7 @@ class Station:
         data = dict(phase=phase, tag=self.tag, database=self.database, port=self.db_port,
                     cluster=self.cluster_id, old=self.old, new=self.new, existed=self.existed,
                     original=self.original_id, candidate=self.candidate_id,
-                    migrated=self.migrated)
+                    migrated=self.migrated, opened=self.opened)
         tmp = self.base / ("journal-" + secrets.token_hex(8))
         with tmp.open("x", encoding="utf8") as output:
             json.dump(data, output)
@@ -143,8 +151,15 @@ class Station:
         os.replace(tmp, self.pending)
         sync(self.base)
 
-    def finish(self):
-        self.pending.rename(self.run_dir / "closed.json")
+    def finish(self, phase=None):
+        if phase:
+            data = json.loads(self.pending.read_text()) | {"phase": phase}
+            with (self.run_dir / "closed.json").open("w", encoding="utf8") as output:
+                json.dump(data, output)
+            sync(self.run_dir / "closed.json")
+            self.pending.unlink()
+        else:
+            self.pending.rename(self.run_dir / "closed.json")
         sync(self.run_dir)
         sync(self.base)
 
@@ -172,8 +187,7 @@ class Station:
                     (self.database, self.db_port, cluster), "O banco mudou.")
             try:
                 if phase == "committed":
-                    # Jobs can be queued as soon as we release the first worker.
-                    # Only another connection or server still excludes a restart.
+                    # The booth may have been open since. Its queue is its own business.
                     self.stopped()
                 else:
                     self.idle()
@@ -184,23 +198,31 @@ class Station:
             if swapped and phase != "committed" and self.inventory(self.database) != self.migrated:
                 # The new version was opened after the interruption. Going back would hide that
                 # work. A journal without this inventory cannot rule it out.
-                self.finish()
+                self.finish("kept")
                 print("A biblioteca pode ter sido usada depois da troca dos bancos. Nada foi desfeito.")
                 print("A versão e a biblioteca em uso ficam como estão. Pode abrir a cabine.")
                 print("Banco de antes da atualização:", self.previous)
                 print("Para atualizar, repita o comando.")
                 return None
-            require(self.git("rev-parse", "HEAD") in (self.old, self.new), "A versão mudou.")
-            require(current == self.original_id or swapped, "Os bancos mudaram.")
             if phase == "committed":
-                # A worker may already have written. Never undo after this boundary.
-                require(swapped and self.git("rev-parse", "HEAD") == self.new, "A versão mudou.")
-                self.ready = self.run_dir / ("resume-" + secrets.token_hex(8))
-                self.read_assets()
-                self.boot()
-                self.release()
+                # The booth may already have written. Never undo after this boundary.
+                require(swapped, "Os bancos mudaram.")
                 self.finish()
                 return True
+            head = self.git("rev-parse", "HEAD")
+            opened = data.get("opened")
+            if (current == self.original_id and opened and head != self.old
+                    and (head != self.new or self.state() != opened)):
+                # bin/dev ran the new version on the original database, which it migrates by
+                # itself. The old code does not know that schema.
+                self.finish("kept")
+                print("A cabine foi aberta depois da interrupção, já com a versão nova. Nada foi desfeito.")
+                print("A versão e a biblioteca em uso ficam como estão. Pode abrir a cabine.")
+                print("Cópia de antes da atualização:", self.archive)
+                print("Para atualizar, repita o comando.")
+                return None
+            require(head in (self.old, self.new), "A versão mudou.")
+            require(current == self.original_id or swapped, "Os bancos mudaram.")
             self.switching = swapped
             self.changed = phase in ("update", "build", "migrate", "activate", "boot", "verify")
             self.rollback()
@@ -211,17 +233,18 @@ class Station:
             raise
         except (Exception, KeyboardInterrupt):
             self.stop()
-            raise Refusal("Retorno incompleto. Não abra a cabine. Preserve os bancos e a pasta " +
-                          str(self.base) + " e peça ajuda.") from None
+            raise Refusal("Retorno incompleto. Não abra a cabine. Confira se o banco está ligado e repita "
+                          "o comando, que continua a volta. Se esta mensagem se repetir, preserve os bancos "
+                          "e a pasta " + str(self.base) + " e peça ajuda.") from None
 
     def run(self, args, timeout=300, extra=None, start=False):
         process = subprocess.Popen(args, cwd=self.root, env=self.env | (extra or {}),
-                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL if start else subprocess.PIPE,
-                                   stderr=None if self.mode == 'test' else subprocess.PIPE, start_new_session=True)
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=None if self.mode == 'test' else
+                                   subprocess.STDOUT if start else subprocess.PIPE, start_new_session=True)
         if start:
-            if process.stderr:
-                # Keep reading for as long as it runs. A full pipe would stop the server.
-                threading.Thread(target=self.note, args=(process.stderr,), daemon=True).start()
+            # Keep reading for as long as it runs. A full pipe would stop the server.
+            threading.Thread(target=self.note, args=(process.stdout,), daemon=True).start()
             return process
         try:
             output, errors = process.communicate(timeout=timeout)
@@ -293,6 +316,12 @@ class Station:
                                FROM public."{name}" t""")
         return self.query(db, " UNION ALL ".join(checks) + " ORDER BY 1")
 
+    def state(self, db=None):
+        """A library, by default the one in use, with the migrations it has."""
+        db = db or self.database
+        versions = self.query(db, "SELECT version FROM schema_migrations").splitlines()
+        return "\n".join([*sorted(versions), self.inventory(db)])
+
     def snapshot(self, db):
         values = self.query(db, """
           SELECT count(*), (SELECT count(*) FROM rec_sets),
@@ -318,10 +347,12 @@ class Station:
 
     def idle(self):
         self.stopped()
-        active = self.query(self.database, """
-          SELECT EXISTS (SELECT FROM oban_jobs WHERE state IN
-                     ('available','scheduled','executing','retryable'))""")
-        require(active == "f", "Há um download ou tarefa pendente. Aguarde a fila esvaziar.")
+        jobs = self.query(self.database, """
+          SELECT DISTINCT split_part(worker, '.', -1) || ' (' || state || ')' FROM oban_jobs
+          WHERE state IN ('available','scheduled','executing','retryable') ORDER BY 1""")
+        # A closed booth runs nothing, so waiting here would never empty the queue.
+        require(not jobs, "Há um download ou tarefa pendente: " + ", ".join(jobs.splitlines()) +
+                ". Abra a cabine e, em Fila de tarefas, espere ou cancele.")
 
     def check_origin(self):
         url = self.git("remote", "get-url", "origin").removesuffix(".git")
@@ -343,15 +374,27 @@ class Station:
 
     def inspect(self):
         self.settings()
-        self.idle()
         self.old = self.git("rev-parse", "HEAD")
         self.git("fetch", "origin", "refs/heads/main:refs/remotes/origin/main")
         self.new = self.git("rev-parse", "origin/main")
         self.git("merge-base", "--is-ancestor", self.old, self.new)
+        self.hand_over()
+        for note in sorted(self.base.glob("*/mudancas-guardadas")):
+            print("Uma tentativa anterior guardou mudanças da biblioteca no banco", note.read_text() + ".")
+        done = set(self.query(self.database, "SELECT version FROM schema_migrations").splitlines())
+        names = self.git("ls-tree", "-r", "--name-only", self.new, "priv/repo/migrations")
+        self.versions = {Path(p).stem.split("_", 1)[0]: Path(p).stem for p in names.splitlines()
+                         if re.match(r"\d+_.*\.exs$", Path(p).name)}
+        require(done and done <= self.versions.keys(), "O banco tem migrações de outra versão.")
+        pending = sorted(self.versions.keys() - done)
+        if self.old == self.new and not pending:
+            raise Current()
+        self.idle()
         self.original_id = self.oid(self.database)
         require(self.original_id.isdigit(), "Não encontrei o banco da biblioteca.")
         self.original = self.columns(self.database)
         self.before = self.snapshot(self.database)
+        self.opened = self.state()
         self.report()
         print(f"Versão {self.old[:8]} → {self.new[:8]}. Mudanças nas telas:")
         pages = self.git("diff", "--name-only", self.old, self.new, "--", "lib/beatgrid_web/live")
@@ -364,12 +407,6 @@ class Station:
             description = FEATURES.get(Path(page).stem.removesuffix("_live"))
             if description:
                 print(" •", description)
-        done = set(self.query(self.database, "SELECT version FROM schema_migrations").splitlines())
-        names = self.git("ls-tree", "-r", "--name-only", self.new, "priv/repo/migrations")
-        self.versions = {Path(p).stem.split("_", 1)[0]: Path(p).stem for p in names.splitlines()
-                         if re.match(r"\d+_.*\.exs$", Path(p).name)}
-        require(done and done <= self.versions.keys(), "O banco tem migrações de outra versão.")
-        pending = sorted(self.versions.keys() - done)
         print("Migrações:", len(pending))
         for version in pending:
             name = self.versions[version]
@@ -379,6 +416,20 @@ class Station:
         self.run_dir.mkdir(mode=0o700)
         sync(self.base)
         print("Cópia de segurança:", self.archive)
+
+    def hand_over(self):
+        # The next version may bring a migration that only its own updater understands.
+        path = "bin/atualizar-cabine"
+        if not self.git("ls-tree", self.new, "--", path):
+            return
+        newest = self.git("show", self.new + ":" + path)
+        if newest == Path(__file__).read_text(encoding="utf8").strip():
+            return
+        script = self.base / "atualizar-cabine"
+        script.write_text(newest + "\n", encoding="utf8")
+        print("O comando também mudou. Continuo com o da versão nova.", flush=True)
+        os.umask(self.mask)
+        os.execv(sys.executable, [sys.executable, str(script), str(self.root)])
 
     def report(self):
         songs, sets, marks = self.before[:3]
@@ -502,12 +553,10 @@ class Station:
           config = Keyword.merge(config, http: [ip: {{127,0,0,1}}, port: {self.port}], server: true,
             watchers: [])
           Application.put_env(:beatgrid, endpoint, config)
-          backup? = Application.get_env(:beatgrid, :backup_catch_up_on_boot, true)
-          quiet? = Application.get_env(:beatgrid, :quiet_on_boot, true)
           Application.put_env(:beatgrid, :backup_catch_up_on_boot, false)
           Application.put_env(:beatgrid, :quiet_on_boot, false)
-          # Keep producers paused during the rollback window. The hosted
-          # rehearsal also uses real producers on its private database.
+          # This server only proves the new version. Nothing may work on the library
+          # before bin/dev opens it.
           oban = Application.fetch_env!(:beatgrid, Oban)
           queues = for {{name, limit}} <- Keyword.fetch!(oban, :queues),
                        do: {{name, [limit: limit, paused: true]}}
@@ -517,18 +566,6 @@ class Station:
           ready = hd(System.argv())
           true = Enum.all?(queues, fn {{queue, _}} -> Oban.check_queue(queue: queue).paused end)
           File.write!(ready, "ok", [:exclusive])
-          true = Enum.any?(1..3600, fn _ ->
-            Process.sleep(100)
-            File.exists?(ready <> ".accept")
-          end)
-          :ok = Oban.resume_all_queues(local_only: true)
-          true = Enum.any?(1..50, fn _ ->
-            Process.sleep(50)
-            Enum.all?(queues, fn {{queue, _}} -> not Oban.check_queue(queue: queue).paused end)
-          end)
-          if quiet?, do: Beatgrid.Playback.QuietMode.hold()
-          File.write!(ready <> ".live", "ok", [:exclusive])
-          if backup?, do: Beatgrid.Backup.catch_up()
         """
         ready = self.ready
         self.server = self.mix("run", "--no-start", "--no-compile", "--no-halt", "-e", code,
@@ -539,14 +576,6 @@ class Station:
                     "O Beatgrid não iniciou a tempo." + self.reason())
             time.sleep(.2)
         self.health()
-
-    def release(self):
-        Path(str(self.ready) + ".accept").touch(exist_ok=False)
-        deadline = time.monotonic() + 10
-        while not Path(str(self.ready) + ".live").exists():
-            require(self.server.poll() is None and time.monotonic() < deadline,
-                    "Não consegui liberar as filas.")
-            time.sleep(.1)
 
     def verify(self):
         self.require_same(self.database)
@@ -568,6 +597,12 @@ class Station:
                     untouched = self.inventory(self.database) == self.migrated
                 except Exception:
                     untouched = False
+                if not untouched:
+                    # The Terminal may be gone. The next run says it again.
+                    note = self.run_dir / "mudancas-guardadas"
+                    note.write_text(self.copy)
+                    sync(note)
+                    sync(self.run_dir)
                 self.swap(self.previous, self.copy)
                 if not untouched:
                     print("O que mudou depois da troca dos bancos não está na biblioteca atual.",
@@ -592,7 +627,11 @@ class Station:
             if saved.is_dir() or rel not in self.existed:
                 require(not dest.is_symlink() and not saved.is_symlink(), "Pasta compartilhada.")
                 if dest.exists():
-                    dest.rename(self.run_dir / ("failed-" + dest.name))
+                    # A way back that stopped here may have left one already.
+                    failed = self.run_dir / ("failed-" + dest.name)
+                    while failed.exists():
+                        failed = failed.with_name(failed.name + "+")
+                    dest.rename(failed)
                 if saved.is_dir():
                     saved.rename(dest)
                 if dest.parent.is_dir():
@@ -600,6 +639,86 @@ class Station:
                 sync(self.run_dir)
             if rel in self.existed:
                 require(dest.is_dir(), "Falta uma pasta da versão anterior.")
+
+    def closed_runs(self):
+        """Finished attempts of this very installation, oldest first, read from their journals."""
+        here = (self.database, self.db_port, self.cluster())
+        runs = []
+        for folder in self.base.iterdir():
+            journal = folder / "closed.json"
+            if (not re.fullmatch("[a-f0-9]{16}", folder.name) or folder.is_symlink()
+                    or journal.is_symlink() or not journal.is_file()):
+                continue
+            with contextlib.suppress(ValueError, KeyError, TypeError):
+                data = json.loads(journal.read_text())
+                if data["tag"] == folder.name and (data["database"], data["port"], data["cluster"]) == here:
+                    runs.append((journal.stat().st_mtime, folder, data))
+        return [(folder, data) for _, folder, data in sorted(runs, key=lambda run: run[0])]
+
+    def spare(self, folder, data):
+        """The database of a finished attempt, if its journal proves that nobody needs it."""
+        late = data["phase"] in ("activate", "boot", "verify")
+        if data["phase"] == "committed":
+            name, oid, known = "beatgrid_previous_" + folder.name, data["original"], data.get("opened")
+        else:
+            name, oid, known = "beatgrid_candidate_" + folder.name, data["candidate"], data.get("migrated")
+            if (folder / "mudancas-guardadas").exists():
+                return None
+        if not oid or self.oid(name) != oid:
+            return None
+        if data["phase"] == "committed":
+            dump = folder / "biblioteca.dump"
+            if not known or not dump.is_file() or not dump.stat().st_size or self.state(name) != known:
+                return None
+        elif late and (not known or self.inventory(name) != known):
+            return None
+        return name
+
+    def leftovers(self):
+        runs = self.closed_runs()
+        newest = [folder for folder, data in runs if data["phase"] == "committed"][-1:]
+        found = []
+        for folder, data in runs:
+            # Closed as "kept", the library in use may be this attempt's own copy.
+            if folder in newest or data["phase"] not in (*STEPS, "committed"):
+                continue
+            name = self.spare(folder, data)
+            builds = [path for path in sorted(folder.iterdir()) if path.is_dir() and not path.is_symlink()
+                      and re.fullmatch(r"(failed-)?(deps|_build|assets)\+*", path.name)]
+            if name or builds:
+                size = sum(os.lstat(os.path.join(where, file)).st_size for path in builds
+                           for where, _, files in os.walk(path) for file in files)
+                if name:
+                    size += int(self.query(name, "SELECT pg_database_size(current_database())"))
+                found.append((folder, data, name, builds, size))
+        return found
+
+    def clean(self):
+        self.settings()
+        require(not self.pending.exists(), "Há uma atualização interrompida. Repita antes o comando sem --limpar.")
+        # A booth in development mode reloads its page when these files go.
+        self.stopped()
+        found = self.leftovers()
+        if not found:
+            print("Nenhuma cópia antiga para apagar. A da última atualização sempre fica.")
+            return
+        print("Cópias antigas que ninguém usa:")
+        for folder, data, name, builds, size in found:
+            day = time.strftime("%d/%m/%Y %H:%M", time.localtime((folder / "closed.json").stat().st_mtime))
+            what = "antes da atualização" if data["phase"] == "committed" else "de uma tentativa desfeita"
+            parts = ([f"banco {name}"] if name else []) + [path.name for path in builds]
+            print(f" • {day}, {what}, {size / 1024**2:.0f} MB: " + ", ".join(parts))
+        print("Ficam: a biblioteca em uso, a cópia da última atualização e todo arquivo biblioteca.dump.")
+        if input("Digite APAGAR para apagar só o que está na lista. Não tem volta: ").strip() != "APAGAR":
+            print("Nada foi apagado.")
+            return
+        for folder, data, name, builds, _ in found:
+            if name:
+                require(self.spare(folder, data) == name, "O banco " + name + " mudou. Nada mais foi apagado.")
+                self.query("postgres", f"DROP DATABASE {name}")
+            for path in builds:
+                shutil.rmtree(path)
+        print("Cópias antigas apagadas.")
 
     def completed(self, name):
         print("  OK", flush=True)
@@ -619,43 +738,49 @@ class Station:
                     self.cluster_id = self.cluster()
                     self.checkpoint(self.stage)
                 self.completed(self.stage)
-            require(self.server.poll() is None, "O Beatgrid parou antes da liberação.")
-            print("Conferência concluída. Com as filas liberadas não há volta automática.", flush=True)
+            require(self.server.poll() is None, "O Beatgrid parou durante a conferência.")
+            self.stop()
             self.checkpoint("committed")
-            self.committed = True
-            self.release()
             self.finish()
             return True
+        except Current:
+            print("A cabine já está na versão mais nova. Abra com bin/dev.", flush=True)
+            return None
         except (Exception, KeyboardInterrupt) as error:
             reason = str(error) if isinstance(error, Refusal) else "Etapa interrompida."
             print("Falha ao " + STEPS[self.stage].lower() + ". " + reason, flush=True)
             try:
                 self.stop()
-                if self.committed or (self.pending.exists()
-                                      and json.loads(self.pending.read_text())["phase"] == "committed"):
-                    print("A versão nova foi conferida. Repita o comando para concluir a abertura.")
+                closed = (self.run_dir / "closed.json").exists()
+                if closed or self.pending.exists() and json.loads(self.pending.read_text())["phase"] == "committed":
+                    print("A versão nova foi conferida e está pronta. Abra a cabine com bin/dev.")
                     return False
                 self.rollback()
                 if self.pending.exists():
                     self.finish()
             except (Exception, KeyboardInterrupt):
-                print("ATENÇÃO. Retorno incompleto. Não abra o aplicativo. Preserve as duas versões e a cópia.",
+                print("ATENÇÃO. Retorno incompleto. Não abra a cabine. Preserve as duas versões e a cópia.",
                       "Banco anterior:", self.previous, "Pasta:", self.run_dir, flush=True)
-                raise Refusal("É preciso conferir a instalação antes de prosseguir.") from None
+                raise Refusal("Confira se o banco está ligado e repita o comando. Ele continua a volta.") from None
             print("Versão e banco anteriores mantidos. Nenhum servidor novo ficou aberto.", flush=True)
             return False
 
 
 def main():
-    os.umask(0o077)
-    if len(sys.argv) > 2:
+    mask = os.umask(0o077)
+    places = [arg for arg in sys.argv[1:] if arg != "--limpar"]
+    if len(places) > 1:
         raise Refusal("Informe apenas a pasta onde está o projeto.")
-    station = Station(Path(sys.argv[1] if len(sys.argv) == 2 else "."))
+    station = Station(Path(places[0] if places else "."))
+    station.mask = mask
     with (station.base / "lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise Refusal("Já há uma atualização em andamento.") from None
+        if "--limpar" in sys.argv[1:]:
+            station.clean()
+            return 0
         print("A cabine pode tocar sem servidor. Pare o som, esvazie a fila, feche as abas e pare o aplicativo.")
         station.confirm = True
         def interrupt(number, _frame):
@@ -670,15 +795,19 @@ def main():
             return 0
         if not result:
             return 1
-        try:
-            print(f"Atualização concluída. Abra http://localhost:{station.port}/")
-            print("Banco anterior guardado:", station.previous)
-            print("Mantenha esta janela aberta. Para parar a cabine, pressione Ctrl+C.")
-            return station.server.wait()
-        except KeyboardInterrupt:
-            return 0
-        finally:
-            station.stop()
+        print("Atualização concluída. Banco anterior guardado:", station.previous)
+        with contextlib.suppress(Refusal, OSError, subprocess.TimeoutExpired):
+            size = sum(found[-1] for found in station.leftovers())
+            if size:
+                print(f"Cópias de atualizações antigas ocupam {size / 1024**2:.0f} MB. Para escolher se apaga, "
+                      "pare a cabine e use python3 bin/atualizar-cabine --limpar")
+        print(f"Vou abrir a cabine neste Terminal. Espere ela responder em http://localhost:{station.port}/")
+        print("Nos outros dias, abra com bin/dev.", flush=True)
+        # The booth runs as on any other day: its own settings, queues and permissions. The
+        # lock closes with this process.
+        os.umask(mask)
+        os.chdir(station.root)
+        os.execv("bin/dev", ["bin/dev"])
 
 
 if __name__ == "__main__":
