@@ -307,6 +307,22 @@ defmodule BeatgridWeb.PlayerLiveTest do
     assert Playback.now_playing() == %{track_id: c.id, set_id: set.id}
   end
 
+  test "a track removed or swapped while it plays leads to the one that followed it", %{
+    conn: conn
+  } do
+    [a, b, c, other] = for title <- ~w(A B C D), do: insert(:track, tag_title: title)
+
+    for edit <- [&Sets.remove(&1, b), &Sets.replace(&1, b, other, 2)] do
+      {:ok, set} = Sets.create_filled("Chain", [a, b, c])
+      {:ok, view, _html} = live_isolated(conn, BeatgridWeb.PlayerLive)
+      render_hook(view, "now_playing", %{"id" => b.id, "set_id" => set.id})
+      edit.(set)
+      render_hook(view, "track_ended", %{})
+      assert_push_event(view, "play_track", %{id: next_id})
+      assert next_id == c.id
+    end
+  end
+
   test "track_ended at the end of the set drops the set context", %{conn: conn} do
     {:ok, set} = Sets.create("Solo")
     a = insert(:track, tag_title: "Only", status: :present)

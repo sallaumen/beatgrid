@@ -61,4 +61,39 @@ defmodule Beatgrid.Jobs.OrphansTest do
     _ = :sys.get_state(pid)
     assert state(dead) == "available"
   end
+
+  test "a producer too busy to answer keeps its jobs, and one that dies gives them back" do
+    oban = __MODULE__.Oban
+
+    start_supervised!(
+      {Oban,
+       name: oban,
+       repo: Repo,
+       queues: [youtube: 1],
+       plugins: [],
+       peer: false,
+       notifier: Oban.Notifiers.Isolated,
+       stage_interval: :infinity}
+    )
+
+    producer = Oban.Registry.whereis(oban, {:producer, "youtube"})
+    %{uuid: uuid} = Oban.check_queue(oban, queue: :youtube)
+    booted_at = DateTime.add(DateTime.utc_now(), -3600)
+    orphans = start_supervised!({Orphans, booted_at: booted_at, oban: oban})
+    :sys.get_state(orphans)
+    job = run(requested(), uuid, DateTime.utc_now())
+
+    # As when its query waits for a Postgres that went away.
+    :sys.suspend(producer)
+    send(orphans, :sweep)
+    :sys.get_state(orphans, 15_000)
+    assert state(job) == "executing"
+
+    ref = Process.monitor(producer)
+    Process.exit(producer, :kill)
+    assert_receive {:DOWN, ^ref, :process, _, _}
+    send(orphans, :sweep)
+    :sys.get_state(orphans, 15_000)
+    assert state(job) == "available"
+  end
 end

@@ -200,7 +200,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
            if(match?(%Session{}, set), do: "Fila vazia.", else: "Este set está vazio.")
          )}
 
-      [first | _] = entries ->
+      entries ->
+        first = Place.opener(entries)
         Playback.set_now_playing(%{track_id: first.track.id, set_id: set.id})
         Playback.activate_quiet_mode()
 
@@ -1474,8 +1475,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # the same one again would reload the idle deck for nothing.
   defp arm(socket, next), do: arm(socket, next, socket.assigns.place.armed)
 
-  defp arm(%{assigns: %{place: place, set: set}} = socket, next, choice) do
-    {change, place} = Place.arm(place, next, set && set.id, choice)
+  defp arm(%{assigns: %{place: place, entries: entries, set: set}} = socket, next, choice) do
+    {change, place} = Place.arm(place, next, entries, set && set.id, choice)
     socket |> assign(place: read_pair_evidence(place)) |> tell(change)
   end
 
@@ -1583,7 +1584,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # After a reconnect: the browser may hold a record this process never armed, and
   # only it knows which one the DJ put there by hand.
   defp rearm(socket, nil, _manual, true), do: disarm(socket)
-  defp rearm(socket, next, manual, _has_hint?), do: arm(socket, next, by_hand(socket, manual))
+
+  defp rearm(socket, next, manual, _has_hint?) do
+    choice = by_hand(socket, manual)
+    planned = playback_id(next.track)
+    arm(socket, next, if(choice[:planned_track_id] == planned, do: choice))
+  end
 
   defp by_hand(
          socket,
