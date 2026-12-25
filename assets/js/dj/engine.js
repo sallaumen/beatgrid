@@ -592,6 +592,9 @@ class Deck {
   }
 
   positionMs() {
+    // WebKit can hold back the seek that parks a stopped record until its next PLAY,
+    // with the media clock still where it stopped. The record is where that seek lands.
+    if (this._pendingSeekMs != null && !this.audible()) return Math.round(this._pendingSeekMs)
     return Math.round((this.dropCue ?? this.entry?.position() ?? this.el.currentTime) * 1000)
   }
 
