@@ -56,6 +56,24 @@ defmodule BeatgridWeb.SetReviewTest do
       refute has_element?(view, "#set-track-#{ready.id}[hidden]")
     end
 
+    test "a range under a filter takes only the records on screen", %{conn: conn} do
+      gone = &insert(:track, integrity_status: :missing_file, tag_title: &1)
+      [first, last] = [gone.("Sem arquivo 1"), gone.("Sem arquivo 6")]
+      healthy = for n <- 2..5, do: on_disk(tag_title: "Faixa #{n}")
+      {set, view} = open_set(conn, [first] ++ healthy ++ [last])
+
+      view |> element("#set-problem-missing_file") |> render_click()
+
+      render_hook(element(view, "#set-track-scroll"), "select_range", %{
+        "from" => first.id,
+        "to" => last.id
+      })
+
+      assert has_element?(view, "#set-selection", "2 selecionadas")
+      view |> element("#set-remove-selected") |> render_click()
+      assert order(set) == Enum.map(healthy, & &1.id)
+    end
+
     test "a set without blocked records opens the booth without asking", %{conn: conn} do
       {set, view} = open_set(conn, [on_disk(bpm_detected: 100.0)])
 

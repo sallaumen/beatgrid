@@ -691,7 +691,15 @@ defmodule BeatgridWeb.RecSetLive do
 
     case {positions[from], positions[to]} do
       {a, b} when is_integer(a) and is_integer(b) ->
-        {:noreply, select_positions(socket, Enum.to_list(min(a, b)..max(a, b)))}
+        shown = shown_ids(socket.assigns)
+
+        positions =
+          for {id, position} <- positions,
+              position in min(a, b)..max(a, b),
+              is_nil(shown) or id in shown,
+              do: position
+
+        {:noreply, select_positions(socket, positions)}
 
       _stale ->
         {:noreply, socket}
