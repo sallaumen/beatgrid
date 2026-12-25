@@ -433,6 +433,24 @@ defmodule BeatgridWeb.RescueLive do
 
   defp count(progress, status), do: Map.get(progress, status, 0)
 
+  # Nothing found is only good news about the files that were checked.
+  attr :progress, :map, required: true
+
+  defp clean_verdict(assigns) do
+    {tone, text} =
+      cond do
+        count(assigns.progress, :unchecked) > 0 -> {"text-ink", "Nenhum defeito até agora"}
+        count(assigns.progress, :ok) > 0 -> {"text-green", "Biblioteca íntegra"}
+        true -> {"text-ink", "Biblioteca vazia"}
+      end
+
+    assigns = assign(assigns, tone: tone, text: text)
+
+    ~H"""
+    <span class={["font-semibold", @tone]}>{@text}</span>
+    """
+  end
+
   defp title(track), do: track.tag_title || track.filename
 
   defp restorable_count(damaged), do: Enum.count(damaged, &is_binary(&1.backup_rel))
@@ -1040,7 +1058,7 @@ defmodule BeatgridWeb.RescueLive do
                 <span class="font-mono text-heading tabular-nums text-coral">{length(@damaged)}</span>
                 {if length(@damaged) == 1, do: "faixa não toca", else: "faixas não tocam"}
               </span>
-              <span :if={@damaged == []} class="font-semibold text-green">Biblioteca íntegra</span>
+              <.clean_verdict :if={@damaged == []} progress={@progress} />
               <span>
                 <span class="font-mono tabular-nums">{length(@quarantined)}</span>
                 na quarentena<span :if={
