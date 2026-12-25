@@ -241,6 +241,7 @@ jobs:
         env:
           JSDOM_MODULE: ${{ github.workspace }}/../jsdom/node_modules/jsdom
         run: |
+          node --test test/rigs/handoff.mjs
           ENGINE_SEED=245176 node --test test/js/dj_engine_sessions.test.mjs
           ENGINE_SEED=245594 node --test test/js/dj_engine_sessions.test.mjs
           BOOTH_SEED=5000 BOOTH_SESSIONS=100 mix test test/beatgrid_web/live/booth_sessions_test.exs

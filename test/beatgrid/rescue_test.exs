@@ -836,6 +836,22 @@ defmodule Beatgrid.RescueTest do
       assert %{integrity_status: :missing_file} = Library.Tracks.get(adopted.id)
     end
 
+    test "a file arriving after undo does not inherit permission to delete the ghost", ctx do
+      rel = Path.relative_to(ctx.conflict, root())
+      judge_files()
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :folder, rel)
+      assert {:ok, ghost} = Rescue.undo_adoption(adopted)
+      version = Library.deletion_version(ghost)
+      assert {:ok, %{file: :absent}} = Library.prepare_deletion(ghost, version)
+
+      path = Path.join(root(), ghost.rel_path)
+      File.write!(path, "another recording")
+      assert {:error, :source_changed} = Library.prepare_deletion(ghost, version)
+      assert File.read!(path) == "another recording"
+      assert File.read!(ctx.conflict) == "conflict-audio"
+      assert Library.Tracks.get(ghost.id)
+    end
+
     test "undo cannot send a different file back to the conflict folder", ctx do
       rel = Path.relative_to(ctx.conflict, root())
       judge_files()
