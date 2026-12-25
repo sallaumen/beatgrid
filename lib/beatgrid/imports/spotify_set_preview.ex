@@ -53,7 +53,14 @@ defmodule Beatgrid.Imports.SpotifySetPreview do
   defp choose(%{library_review: true, local_options: _} = row, choice, link)
        when choice in [nil, ""] and is_binary(link), do: from_link(link, row.title)
 
+  defp choose(%{library_id: nil, versions: [_ | _]} = row, "link", link)
+       when is_binary(link), do: from_link(link, row.title)
+
   defp choose(_, _, _), do: nil
+
+  # A pasted link carries the Spotify title as a label. Only the exact
+  # video can stand in for it, checked by SpotifyMatches.videos/1 at import.
+  defp recheck(_, %{explicit_link?: true} = video, _), do: video
 
   # Provider titles can omit the credits. Check the original Spotify row
   # again after validating the submitted choice.
@@ -87,7 +94,7 @@ defmodule Beatgrid.Imports.SpotifySetPreview do
 
   defp from_link(url, title) do
     case Link.parse(String.trim(url)) do
-      {:video, id} = video -> %{id: id, url: Link.url(video), title: title}
+      {:video, id} = video -> %{id: id, url: Link.url(video), title: title, explicit_link?: true}
       _ -> nil
     end
   end

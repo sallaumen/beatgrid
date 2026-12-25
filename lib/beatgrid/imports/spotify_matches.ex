@@ -17,10 +17,12 @@ defmodule Beatgrid.Imports.SpotifyMatches do
   @spec videos([map()]) :: %{String.t() => Ecto.UUID.t()}
   def videos(rows) do
     exact = PlaylistMatches.by_video(Enum.map(rows, & &1.id))
+    explicit = for %{id: id, explicit_link?: true} <- rows, into: MapSet.new(), do: id
 
     parsed =
       for row <- rows,
           not Map.has_key?(exact, row.id),
+          not MapSet.member?(explicit, row.id),
           credit = TitleParser.parse(row.title),
           is_binary(credit.artist),
           same_version?(row.title, credit.title),

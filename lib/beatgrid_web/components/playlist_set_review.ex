@@ -21,6 +21,7 @@ defmodule BeatgridWeb.PlaylistSetReview do
     ~H"""
     <form
       id="playlist-set-versions"
+      phx-hook=".PlaylistLinks"
       phx-submit="confirm_playlist_set"
       class="mt-2 min-h-0 space-y-2 overflow-y-auto"
     >
@@ -66,6 +67,7 @@ defmodule BeatgridWeb.PlaylistSetReview do
           />
           <div :if={!row.library_id && row.versions != []} class="relative mt-1">
             <select
+              data-alternative={"set-alternative-#{index}"}
               id={"set-version-#{index}"}
               aria-labelledby={"set-version-title-#{index}"}
               name={"versions[#{index}]"}
@@ -74,12 +76,23 @@ defmodule BeatgridWeb.PlaylistSetReview do
               <option :for={video <- row.versions} value={video.id}>
                 {video_label(video)}
               </option>
+              <option value="link">Usar outro link do YouTube</option>
             </select>
             <span
               aria-hidden="true"
               class="hero-chevron-down pointer-events-none absolute right-2 top-1/2 size-4 -translate-y-1/2 text-ink-secondary"
             ></span>
           </div>
+          <input
+            :if={!row.library_id && row.versions != []}
+            id={"set-alternative-#{index}"}
+            name={"alternatives[#{index}]"}
+            aria-label={"Outro link de #{row.title} no YouTube"}
+            type="url"
+            hidden
+            placeholder="Cole o link do vídeo escolhido"
+            class="mt-1 min-h-9 w-full rounded-sm border border-white/10 bg-input px-2 text-body-sm"
+          />
           <div :if={!row.library_id && row.versions == []}>
             <p id={"set-version-hint-#{index}"} class="text-body-sm text-ink-muted">
               Nenhuma versão disponível na busca. Cole o link do vídeo para incluir esta faixa.
@@ -104,6 +117,29 @@ defmodule BeatgridWeb.PlaylistSetReview do
         Criar set e baixar as que faltam
       </button>
     </form>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".PlaylistLinks">
+      export default {
+        mounted() {
+          this.change = event => {
+            if (event.target.matches("[data-alternative]")) this.sync(event.target);
+          };
+          this.el.addEventListener("change", this.change);
+          this.syncAll();
+        },
+        updated() { this.syncAll(); },
+        syncAll() {
+          this.el.querySelectorAll("[data-alternative]").forEach(select => this.sync(select));
+        },
+        sync(select) {
+          const field = this.el.querySelector("#" + select.dataset.alternative);
+          const custom = select.value === "link";
+          field.hidden = !custom;
+          field.disabled = !custom;
+          field.required = custom;
+        },
+        destroyed() { this.el.removeEventListener("change", this.change); }
+      }
+    </script>
     """
   end
 

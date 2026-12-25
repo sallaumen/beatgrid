@@ -89,6 +89,16 @@ async function closeSetReceipt(browser, first) {
   assert.equal(await page.locator('#spotify-tracks li').count(), 1);
   await page.keyboard.press('Enter');
 
+  const versions = page.locator('#set-version-0');
+  const alternate = page.locator('#set-alternative-0');
+  await versions.selectOption('link');
+  await versions.focus();
+  await page.keyboard.press('Tab');
+  assert.ok(await alternate.evaluate(el => el === document.activeElement && el.required));
+  await alternate.fill('https://youtu.be/aaaaaaaaaaa');
+  await versions.selectOption('eeeeeeeeeee');
+  assert.ok(await alternate.isHidden());
+  assert.ok(await alternate.isDisabled());
   await page.getByRole('button', { name: 'Criar set e baixar as que faltam' }).click();
   const receipt = page.locator('#playlist-set-receipt');
   await receipt.getByText('Set do baile').waitFor();
