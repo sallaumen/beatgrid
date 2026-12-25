@@ -145,6 +145,23 @@ defmodule BeatgridWeb.ArrivalLiveTest do
     refute has_element?(view, "button[data-action=preview]")
   end
 
+  test "a remount can recover the exact request confirmed before the outage", %{conn: conn} do
+    track = recording("Pedido antigo")
+    {:ok, job} = DownloadWorker.enqueue("https://youtu.be/ddddddddddd", title: "Pedido antigo")
+
+    running =
+      job |> Ecto.Changeset.change(state: "executing", attempt: 1) |> Beatgrid.Repo.update!()
+
+    :ok = YouTube.track_arrived(running, track.id, true)
+    disconnected = System.system_time(:millisecond) + 7000
+    {:ok, page, _} = live(conn, ~p"/importados")
+    view = find_live_child(page, "arrival-view")
+    render_hook(element(view, "#arrival"), "recover", %{"since" => disconnected})
+    refute has_element?(view, ".arrival-title")
+    render_hook(element(view, "#arrival"), "recover", %{"since" => disconnected, "job" => job.id})
+    assert has_element?(view, ".arrival-title", "Pedido antigo")
+  end
+
   test "a fresh connection recovers a result missed while away, once", %{conn: conn} do
     {:ok, panel, _} = live(conn, ~p"/painel")
     track = recording("Voltou")
