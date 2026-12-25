@@ -228,7 +228,13 @@ defmodule Beatgrid.LibraryMoveTest do
       path = Path.join(root, "Forró/Trio - Xote.mp3")
       File.write!(path, "the only copy")
       kept = insert(:track, rel_path: "Forró/Trio - Xote.mp3", filename: "Trio - Xote.mp3")
-      old = insert(:track, rel_path: "Forró/trio - xote.mp3", filename: "trio - xote.mp3")
+
+      old =
+        insert(:track,
+          rel_path: "Forró/trio - xote.mp3",
+          filename: "trio - xote.mp3",
+          content_sha256: Library.FileInfo.sha256(path)
+        )
 
       assert {:error, _shared} = Library.quarantine(old)
       assert {:error, _shared} = Library.quarantine_by_hand(old, Ecto.UUID.generate())
@@ -412,7 +418,13 @@ defmodule Beatgrid.LibraryMoveTest do
       File.write!(Path.join(root, "Forró/x.mp3"), "bytes")
 
       %{
-        track: insert(:track, rel_path: "Forró/x.mp3", filename: "x.mp3", genre_folder: "forro")
+        track:
+          insert(:track,
+            rel_path: "Forró/x.mp3",
+            filename: "x.mp3",
+            genre_folder: "forro",
+            content_sha256: Library.FileInfo.sha256(Path.join(root, "Forró/x.mp3"))
+          )
       }
     end
 

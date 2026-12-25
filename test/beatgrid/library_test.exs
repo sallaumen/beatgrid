@@ -241,7 +241,12 @@ defmodule Beatgrid.LibraryTest do
 
     @tag :tmp_dir
     test "losing the file or finding it again invalidates the warning", %{tmp_dir: root} do
-      track = insert(:track, rel_path: "take.mp3")
+      track =
+        insert(:track,
+          rel_path: "take.mp3",
+          content_sha256: :crypto.hash(:sha256, "take") |> Base.encode16(case: :lower)
+        )
+
       path = Path.join(root, track.rel_path)
       version = Library.deletion_version(track)
       assert {:ok, missing} = Library.prepare_deletion(track, version)
@@ -257,7 +262,12 @@ defmodule Beatgrid.LibraryTest do
 
     @tag :tmp_dir
     test "a different file with the same bytes is still a replacement", %{tmp_dir: root} do
-      track = insert(:track, rel_path: "take.mp3")
+      track =
+        insert(:track,
+          rel_path: "take.mp3",
+          content_sha256: :crypto.hash(:sha256, "take") |> Base.encode16(case: :lower)
+        )
+
       path = Path.join(root, track.rel_path)
       File.write!(path, "take")
       assert {:ok, prompt} = Library.prepare_deletion(track, Library.deletion_version(track))
@@ -270,7 +280,12 @@ defmodule Beatgrid.LibraryTest do
 
     @tag :tmp_dir
     test "a catalogue version alone is not permission to delete", %{tmp_dir: root} do
-      track = insert(:track, rel_path: "take.mp3")
+      track =
+        insert(:track,
+          rel_path: "take.mp3",
+          content_sha256: :crypto.hash(:sha256, "take") |> Base.encode16(case: :lower)
+        )
+
       path = Path.join(root, track.rel_path)
       File.write!(path, "take")
       version = Library.deletion_version(track)
@@ -340,7 +355,13 @@ defmodule Beatgrid.LibraryTest do
       path = Path.join(root, "_Inbox/x.mp3")
       File.write!(path, "audio")
 
-      t = insert(:track, rel_path: "_Inbox/x.mp3", filename: "x.mp3")
+      t =
+        insert(:track,
+          rel_path: "_Inbox/x.mp3",
+          filename: "x.mp3",
+          content_sha256: Library.FileInfo.sha256(path)
+        )
+
       assert {:ok, _} = Library.hard_delete(t)
       refute File.exists?(path)
       assert is_nil(Tracks.get(t.id))

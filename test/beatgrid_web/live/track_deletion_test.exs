@@ -63,7 +63,12 @@ defmodule BeatgridWeb.TrackDeletionTest do
       File.write!(path, "AAAA")
 
       track =
-        insert(:track, source_playlist: "youtube", rel_path: "take.mp3", filename: "take.mp3")
+        insert(:track,
+          source_playlist: "youtube",
+          rel_path: "take.mp3",
+          filename: "take.mp3",
+          content_sha256: FileInfo.sha256(path)
+        )
 
       {route, event} = screen_path(unquote(screen), track)
       {:ok, view, _} = live(conn, route)

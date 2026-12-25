@@ -5,7 +5,7 @@ defmodule BeatgridWeb.TrackLiveBenchTest do
   import Phoenix.LiveViewTest
   import Beatgrid.Factory
 
-  alias Beatgrid.Library.{Marker, TrackLyrics, Tracks}
+  alias Beatgrid.Library.{FileInfo, Marker, TrackLyrics, Tracks}
   alias Beatgrid.{Playback, Repo}
   alias Beatgrid.Workers.{GainApplyWorker, IntegrityCheckWorker, LoudnessWorker}
 
@@ -331,8 +331,16 @@ defmodule BeatgridWeb.TrackLiveBenchTest do
     test "quarantine is the default and keeps the audio; deletion stays separate and confirmed",
          %{conn: conn, tmp_dir: root} do
       File.mkdir_p!(Path.join(root, "_Inbox"))
-      track = bench(rel_path: "_Inbox/song.mp3", filename: "song.mp3")
-      File.write!(Path.join(root, track.rel_path), "audio")
+      path = Path.join(root, "_Inbox/song.mp3")
+      File.write!(path, "audio")
+
+      track =
+        bench(
+          rel_path: "_Inbox/song.mp3",
+          filename: "song.mp3",
+          content_sha256: FileInfo.sha256(path)
+        )
+
       {view, _} = open(conn, track)
 
       refute has_element?(view, "button[phx-click=delete_track]")

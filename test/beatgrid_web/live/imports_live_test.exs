@@ -4,7 +4,7 @@ defmodule BeatgridWeb.ImportsLiveTest do
   import Phoenix.LiveViewTest
   import Beatgrid.Factory
 
-  alias Beatgrid.Library.{Normalize, Tracks}
+  alias Beatgrid.Library.{FileInfo, Normalize, Tracks}
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Sets
   alias Beatgrid.Workers.{DedupWorker, DownloadWorker}
@@ -314,6 +314,7 @@ defmodule BeatgridWeb.ImportsLiveTest do
         tag_artist: "Trio da Praça",
         tag_title: "Noite de sábado",
         rel_path: "_Inbox/del.mp3",
+        content_sha256: FileInfo.sha256(path),
         filename: "del.mp3"
       )
 
