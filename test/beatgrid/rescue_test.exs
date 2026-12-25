@@ -795,6 +795,22 @@ defmodule Beatgrid.RescueTest do
       assert File.read!(ctx.conflict) == "conflict-audio"
     end
 
+    test "the reviewed quarantine recording cannot be swapped for other bytes of equal size",
+         ctx do
+      judge_files()
+      file = Path.join(root(), ctx.twin.rel_path)
+      inspected = Library.FileInfo.sha256(file)
+      {:ok, _} = Library.Tracks.update(ctx.twin, %{content_sha256: inspected})
+      assert [%{fixes: %{id: id}}] = Rescue.quarantined()
+      assert id == ctx.ghost.id
+
+      File.write!(file, "the-fake-audio")
+      assert {:error, :copy_changed} = Rescue.adopt(ctx.ghost, :quarantine, ctx.twin.id)
+      assert File.read!(file) == "the-fake-audio"
+      assert Library.Tracks.get(ctx.twin.id).content_sha256 == inspected
+      refute File.exists?(Path.join(root(), ctx.ghost.rel_path))
+    end
+
     test "a prepared group queue keeps the song when its copy is adopted", ctx do
       expect(IntegrityCheckerMock, :check, fn _path -> :ok end)
       {:ok, group} = SetGroups.create("Sexta", :planner)
