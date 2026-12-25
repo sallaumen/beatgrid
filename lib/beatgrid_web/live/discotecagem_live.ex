@@ -9,7 +9,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
     * O SERVIDOR é o dono da ordem do set. Ele mantém o ponteiro (faixa atual) e
       empurra ao cliente apenas uma *dica revogável* da próxima entrada
-      (`dj_hint`, via `Sets.entry_after/2` com leitura fresca). Edições no set
+      (`dj_hint`, escolhida por `Place.next` e montada por `Sets.live_hint`). Edições no set
       chegam por `{:set_changed, id}` e substituem a dica antes da transição.
     * O CLIENTE (hook `.DjConsole` + `assets/js/dj/engine.js`) é o dono do áudio:
       dois `<audio>` fixos, ganho SÓ por automação WebAudio, transição disparada

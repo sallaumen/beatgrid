@@ -21,7 +21,6 @@ defmodule BeatgridWeb.UI do
   defdelegate transition_label(type), to: Format
   defdelegate format_lufs(lufs), to: Format
   defdelegate format_gain(gain), to: Format
-  defdelegate loudness_delta_class(delta), to: Format
   defdelegate format_views(views), to: Format
   defdelegate format_age(date), to: Format
   defdelegate format_ms(ms), to: Format
