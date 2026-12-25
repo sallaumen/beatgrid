@@ -202,6 +202,24 @@ defmodule BeatgridWeb.NightPortraitLive do
             <button id="night-save" class="loud" type="button" disabled>Salvar pôster</button>
           </div>
         </header>
+        <dialog id="night-book" aria-labelledby="night-book-title">
+          <div data-poster="art"></div>
+          <section>
+            <h2 id="night-book-title">Pôster da noite</h2>
+            <p data-poster="status" aria-live="polite"></p>
+            <div class="night-book-pages">
+              <button type="button" class="quiet" data-poster="back">← Anterior</button>
+              <button type="button" class="quiet" data-poster="next">Próxima →</button>
+            </div>
+            <label>
+              Buscar pela hora prevista <input type="time" data-poster="when" />
+            </label>
+            <button type="button" class="loud" data-poster="save">Salvar esta página</button>
+            <button type="button" class="quiet" data-poster="all">Imagem única compacta</button>
+            <p role="status" data-poster="note"></p>
+            <button type="button" class="quiet" data-poster="close">Fechar</button>
+          </section>
+        </dialog>
         <dialog
           :if={@changes > 0}
           id="night-changes"
