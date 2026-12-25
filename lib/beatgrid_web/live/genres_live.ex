@@ -312,16 +312,16 @@ defmodule BeatgridWeb.GenresLive do
     ids = MapSet.to_list(socket.assigns.picked)
 
     if ids != [] and Enum.any?(socket.assigns.folders, &(&1.key == folder)) do
-      {:ok, _job} = MoveBatchWorker.enqueue(ids, folder)
-      {:noreply, assign(socket, move_toast: {:moving, length(ids)}, picked: MapSet.new())}
+      {:ok, job} = MoveBatchWorker.enqueue(ids, folder)
+      {:noreply, assign(socket, move_toast: {:moving, length(ids), job.id}, picked: MapSet.new())}
     else
       {:noreply, socket}
     end
   end
 
-  def handle_event("undo_move", _params, socket) do
+  def handle_event("undo_move", %{"batch" => batch_id}, socket) do
     case socket.assigns.move_toast do
-      {:moved, _moved, _failed, batch_id} ->
+      {:moved, moved, _failed, ^batch_id} when moved > 0 ->
         {:ok, _job} = UndoBatchWorker.enqueue(batch_id)
         {:noreply, assign(socket, move_toast: {:undoing, batch_id})}
 
@@ -329,6 +329,8 @@ defmodule BeatgridWeb.GenresLive do
         {:noreply, socket}
     end
   end
+
+  def handle_event("undo_move", _params, socket), do: {:noreply, socket}
 
   def handle_event("dismiss_move_toast", _params, socket),
     do: {:noreply, assign(socket, move_toast: nil)}
@@ -341,10 +343,15 @@ defmodule BeatgridWeb.GenresLive do
 
   # A batch moved from another screen refreshes the counts without claiming a
   # toast this screen did not ask for.
-  def handle_info({:tracks_moved, %{moved: moved, failed: failed, batch_id: batch_id}}, socket) do
+  def handle_info(
+        {:tracks_moved, %{moved: moved, failed: failed, batch_id: batch_id} = result},
+        socket
+      ) do
+    job_id = result[:job_id]
+
     toast =
       case socket.assigns.move_toast do
-        {:moving, _count} -> {:moved, moved, failed, batch_id}
+        {:moving, _count, ^job_id} when is_integer(job_id) -> {:moved, moved, failed, batch_id}
         other -> other
       end
 
@@ -1304,14 +1311,14 @@ defmodule BeatgridWeb.GenresLive do
 
   # Same three states as the Biblioteca's batch move: asked, done (undoable), undoing.
   defp move_toast(assigns) do
-    {label, undoable} =
+    {label, batch} =
       case assigns.toast do
-        {:moving, n} -> {"Movimentação solicitada · #{track_count(n)}", false}
-        {:undoing, _batch_id} -> {"Desfazendo o último lote…", false}
-        {:moved, n, failed, _batch_id} -> {moved_label(n, failed), n > 0}
+        {:moving, n, _job} -> {"Movimentação solicitada · #{track_count(n)}", nil}
+        {:undoing, _batch_id} -> {"Desfazendo o lote…", nil}
+        {:moved, n, failed, batch_id} -> {moved_label(n, failed), if(n > 0, do: batch_id)}
       end
 
-    assigns = assign(assigns, label: label, undoable: undoable)
+    assigns = assign(assigns, label: label, batch: batch)
 
     ~H"""
     <div
@@ -1322,9 +1329,10 @@ defmodule BeatgridWeb.GenresLive do
       <p class="text-body-sm text-ink">{@label}</p>
       <div class="flex items-center gap-3">
         <button
-          :if={@undoable}
+          :if={@batch}
           type="button"
           phx-click="undo_move"
+          phx-value-batch={@batch}
           class="rounded-md border border-primary/40 bg-primary/15 px-2.5 py-1 text-body-sm font-semibold text-primary hover:bg-primary/25"
         >
           Desfazer

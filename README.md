@@ -33,7 +33,15 @@ os arquivos — a música nunca vive neste repositório.
 
 1. Comece com uma pasta pequena de MP3s que você possa usar. No menu **Beatgrid → Importar pasta…**, escolha a pasta e clique em **Copiar caminho**.
 2. Na página que abrir, cole com **⌘V** em **Caminho da pasta ou arquivo**. Deixe **Refinar títulos com IA** e **Resolver no Soundcharts depois** desmarcados. Clique em **Pré-visualizar caminho**.
-3. Confira os títulos, clique em **Importar** e volte à **Biblioteca** para ouvir. O app copia as músicas para **Música → Beatgrid** e mantém os originais. Use **Mostrar biblioteca** para ver as cópias. Organizar uma faixa no app pode mover essa cópia.
+3. Confira os títulos e a quantidade no botão **Importar** antes de clicar nele. Aguarde o resultado do lote. O app guarda as cópias em **Música → Beatgrid** e mantém os originais. Use **Mostrar biblioteca** para ver as cópias.
+4. Volte à **Biblioteca** e clique na capa de uma faixa para ouvir. Organizar a faixa no app pode mover a cópia dentro da biblioteca.
+
+### Montar o primeiro set
+
+1. Na **Biblioteca**, marque os quadrados à esquerda de duas ou três faixas. Elas entram no set na ordem da lista, mesmo que você marque a última primeiro.
+2. Em **Pôr no set…**, escolha **Novo set** e clique em **Pôr**. A montagem abre com a seleção. Preencha **Nome do set** e pressione Enter.
+3. Confira a sequência. Para ouvir a sequência no player, use **Ouvir faixas inteiras**. Para ensaiar com os dois decks, escolha **Abrir na cabine**.
+4. Na cabine, clique em **Conferir** para ver se os arquivos estão disponíveis e quais análises faltam. Confira a saída e o volume antes de clicar em **Tocar set do início** (**Do início** em janela estreita).
 
 ### Atualizar quando você decidir
 
@@ -100,8 +108,10 @@ Na Discotecagem, abra o nome ao lado de **FX Auto** para [comparar perfis de DJ]
   respiros → queda), faixas raras nos auges, transições automáticas
   (corte/fade/crossfade) baseadas em marcadores de entrada/saída detectados por
   análise de áudio, e player com crossfade de dois decks.
-- **Volume padronizado**: mede loudness (LUFS) e aplica ganho nos arquivos
-  (mp3gain sem perda para MP3; ffmpeg para o resto), com desfazer.
+- O **ajuste de volume** mede cada faixa em LUFS e guarda uma cópia antes de
+  aplicar o ganho. Com `mp3gain`, o ajuste do MP3 dispensa recodificação.
+  Sem essa ferramenta, o ffmpeg recodifica o MP3 com perda. Para voltar ao
+  arquivo anterior, desfaça o ajuste em **Manutenção**.
 - **Importações** permite conferir os títulos e selecionar as faixas antes de baixar.
   Um link de vídeo com rádio abre só o vídeo. Para escolher músicas de uma playlist,
   cole o link da própria lista. A fila mostra o estado de cada download e permite tentar de novo.
@@ -114,11 +124,16 @@ Na Discotecagem, abra o nome ao lado de **FX Auto** para [comparar perfis de DJ]
 
 ## Rodar a partir do código-fonte (desenvolvimento)
 
+Se você só quer tocar no Mac, siga a [instalação pelo Finder](#mac). Para trabalhar com o código, instale o Git e abra o Terminal. Se já tem uma cópia do projeto, entre na pasta dela e pule estes dois comandos.
+
+```sh
+git clone https://github.com/sallaumen/beatgrid.git
+cd beatgrid
+```
+
 ### Requisitos
 
-Só os três primeiros são obrigatórios; o resto libera funcionalidades
-individuais (o app roda sem eles, e a suíte de testes não precisa de nenhum —
-tudo é mockado).
+Use as versões de Elixir e Erlang do arquivo `.tool-versions`. Deixe o Docker com Compose ativo e confira se `ffmpeg -version` e `ffprobe -version` funcionam no Terminal. As contas de serviços externos são opcionais.
 
 | Ferramenta | Para quê |
 | --- | --- |
@@ -186,8 +201,14 @@ Se usa asdf, rode `asdf install` na raiz do projeto com os plugins de Erlang e E
 
 ```sh
 cp -n .env.example .env              # mantém a configuração local existente
-docker compose up -d db              # inicia o PostgreSQL do Beatgrid
-mix setup                            # deps + banco + seeds + assets
+```
+
+Antes de iniciar o banco, confira a porta. Se a 5434 estiver ocupada, escolha uma porta livre e coloque, por exemplo, `BEATGRID_DB_PORT=55434` no arquivo `.env`. Para os testes, use o mesmo valor em `.env.test`. A biblioteca de desenvolvimento fica em `~/Music/DJ`. Se já usa essa pasta, confira o conteúdo antes de importar ou organizar faixas.
+
+```sh
+docker compose up -d --wait db       # aguarda o PostgreSQL responder
+mix setup                            # dependências, banco, gêneros e recursos da interface
+mix beatgrid.init_library            # cria as pastas de gêneros, entrada e quarentena
 mix phx.server                       # http://localhost:4003
 ```
 
@@ -201,13 +222,12 @@ git pull --ff-only && bin/dev
 
 O comando usa as versões do asdf quando disponível, busca as dependências do `mix.lock`, aplica migrações pendentes e abre o Phoenix com IEx na porta `4003`. Para escolher outra porta livre, use `PORT=4002 bin/dev`. Se o Hex avisar que sua sessão pessoal expirou, renove-a com `mix hex.user auth`. Os pacotes Hex do Beatgrid são públicos.
 
-No desenvolvimento, a biblioteca fica em `~/Music/DJ`. Para integrações opcionais, copie os valores para os campos correspondentes do `.env` do projeto e reinicie o servidor.
-Se a porta 5434 já estiver ocupada, defina `BEATGRID_DB_PORT` no `.env` antes de iniciar o banco. Use a mesma porta no `.env.test` para os testes.
+Para integrações opcionais, copie os valores para os campos correspondentes do `.env` do projeto e reinicie o servidor.
 
 ### Testes e qualidade
 
 ```sh
-mix test     # suíte completa, rápida (ferramentas externas mockadas)
+mix test     # testes Elixir com banco separado e serviços externos simulados
 mix lint     # format + credo --strict + sobelow + dialyzer
 ```
 

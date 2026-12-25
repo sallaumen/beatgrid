@@ -7,7 +7,7 @@ defmodule Beatgrid.Audio.LibrosaCli do
   """
   @behaviour Beatgrid.Audio.Analyzer
 
-  alias Beatgrid.Audio.PythonEnv
+  alias Beatgrid.Audio.{AnalysisOutput, PythonEnv}
   alias Beatgrid.Cli
 
   # Librosa loads + analyzes the whole file; a few minutes covers even long tracks.
@@ -34,25 +34,22 @@ defmodule Beatgrid.Audio.LibrosaCli do
     error -> {:error, {:analyze_exception, Exception.message(error)}}
   end
 
-  # Unknown is null: no pulse was found, or nothing sounds.
-  defguardp tempo?(bpm) when is_number(bpm) or is_nil(bpm)
-
-  defguardp key?(key, mode)
-            when (is_integer(key) and is_integer(mode)) or (is_nil(key) and is_nil(mode))
-
   @doc "Parses the analyzer script's JSON line into the typed result."
   @spec parse(String.t()) :: {:ok, Beatgrid.Audio.Analyzer.result()} | {:error, term()}
   def parse(output) do
     case Jason.decode(output) do
-      {:ok, %{"bpm" => bpm, "key" => key, "mode" => mode} = result}
-      when tempo?(bpm) and key?(key, mode) ->
-        # A line from a script older than the beats has none.
+      {:ok, %{"bpm" => bpm, "key" => key, "mode" => mode} = result} ->
+        # Older analyzers omit beats. Check ordering after conversion to stored milliseconds.
         beats = Map.get(result, "beats", [])
 
-        if is_list(beats) and Enum.all?(beats, &(is_number(&1) and &1 >= 0)),
-          do:
-            {:ok, %{bpm: bpm && bpm / 1, key: key, mode: mode, beats: Enum.map(beats, &round/1)}},
-          else: {:error, {:unexpected_output, result}}
+        with true <- AnalysisOutput.measurements?(bpm, key, mode),
+             true <- is_list(beats) and Enum.all?(beats, &(is_number(&1) and &1 >= 0)),
+             rounded = Enum.map(beats, &round/1),
+             true <- AnalysisOutput.positions?(rounded) do
+          {:ok, %{bpm: bpm && bpm / 1, key: key, mode: mode, beats: rounded}}
+        else
+          false -> {:error, {:unexpected_output, result}}
+        end
 
       {:ok, other} ->
         {:error, {:unexpected_output, other}}

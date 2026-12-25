@@ -34,7 +34,15 @@ the music never lives in this repository.
 
 1. Try a small folder of MP3s you can use. Choose **Beatgrid → Importar pasta…**, select the folder and click **Copiar caminho**.
 2. In your browser, paste with **⌘V** into **Caminho da pasta ou arquivo**. Leave **Refinar títulos com IA** and **Resolver no Soundcharts depois** unchecked. Click **Pré-visualizar caminho**.
-3. Review the titles, click **Importar** and return to **Biblioteca** to listen. Beatgrid keeps your originals and copies tracks to **Music → Beatgrid**. Use **Mostrar biblioteca** to view the copies. Organizing a track can move its copy on disk.
+3. Review the titles and the track count on the **Importar** button, then click it. Wait for the batch results. Beatgrid keeps your originals and saves the copies in **Music → Beatgrid**. Use **Mostrar biblioteca** to see the copies.
+4. Return to **Biblioteca** and click a track’s cover to listen. Organizing a track may move its copy within the library.
+
+### Build your first set
+
+1. In **Biblioteca**, tick the boxes to the left of two or three tracks. They enter the set in list order, even if you select the last one first.
+2. Choose **Novo set** from **Pôr no set…** and click **Pôr**. The editor opens with your selection. Enter a name in **Nome do set** and press Enter.
+3. Check the order. Choose **Ouvir faixas inteiras** for full tracks in the player or **Abrir na cabine** to rehearse with both decks.
+4. In the booth, click **Conferir** to check which files are available and which analyses are pending. Check your output and volume before clicking **Tocar set do início** (**Do início** in a narrow window).
 
 ### Update on your schedule
 
@@ -103,8 +111,10 @@ Navigation labels are in Brazilian Portuguese.
   fade-out), rare gems on the peaks, automatic transitions
   (cut/fade/crossfade) driven by intro/outro markers detected via audio
   analysis, and a dual-deck crossfading player.
-- **Consistent volume**: measures loudness (LUFS) and applies gain to the
-  files (lossless mp3gain for MP3; ffmpeg for the rest), with undo.
+- **Volume adjustment** measures loudness in LUFS and saves a backup
+  before applying gain. With `mp3gain`, MP3 adjustments avoid re-encoding.
+  Without it, ffmpeg re-encodes MP3s with quality loss. Undo the adjustment
+  in **Manutenção** to restore the previous file.
 - **Importações** lets you review titles and select tracks before downloading.
   A video link with a radio opens only that video. Paste an explicit playlist link
   to select tracks from it. The queue shows the state of each download and supports retries.
@@ -117,10 +127,16 @@ Navigation labels are in Brazilian Portuguese.
 
 ## Running from source (development)
 
+To play music on a Mac, follow the [Finder instructions](#mac). To work with the source, install Git and open a terminal. If you already have a checkout, open its directory and skip these two commands.
+
+```sh
+git clone https://github.com/sallaumen/beatgrid.git
+cd beatgrid
+```
+
 ### Requirements
 
-Only the first three are required; the rest unlock individual features (the
-app runs without them, and the test suite needs none — everything is mocked).
+Use the Elixir and Erlang versions in `.tool-versions`. Start Docker with Compose and check that `ffmpeg -version` and `ffprobe -version` work in the terminal. External service accounts are optional.
 
 | Tool | Used for |
 | --- | --- |
@@ -188,8 +204,14 @@ If you use asdf, run `asdf install` from the project root with the Erlang and El
 
 ```sh
 cp -n .env.example .env              # keep existing local settings
-docker compose up -d db              # start Beatgrid’s PostgreSQL
-mix setup                            # deps + db + seeds + assets
+```
+
+Check the port before starting the database. If 5434 is taken, choose a free port and put a line such as `BEATGRID_DB_PORT=55434` in `.env`. Use the same value in `.env.test` for tests. The development library lives in `~/Music/DJ`. If you already use that folder, check its contents before importing or organizing tracks.
+
+```sh
+docker compose up -d --wait db       # wait for PostgreSQL to respond
+mix setup                            # dependencies, database, genres and assets
+mix beatgrid.init_library            # create the genre, inbox and quarantine folders
 mix phx.server                       # http://localhost:4003
 ```
 
@@ -203,13 +225,12 @@ git pull --ff-only && bin/dev
 
 The command uses the asdf versions when available, fetches the dependencies in `mix.lock`, applies pending migrations and starts Phoenix with IEx on port `4003`. To select another available port, use `PORT=4002 bin/dev`. If Hex reports that your personal session expired, renew it with `mix hex.user auth`. Beatgrid's Hex packages are public.
 
-Development uses `~/Music/DJ`. Enter optional credentials in the project’s `.env` and restart the server.
-If port 5434 is already in use, set `BEATGRID_DB_PORT` in `.env` before starting the database. Use the same port in `.env.test` for tests.
+Enter optional credentials in the project’s `.env` and restart the server.
 
 ### Tests and quality
 
 ```sh
-mix test     # full suite, fast (external tools mocked)
+mix test     # Elixir tests with a separate database and simulated providers
 mix lint     # format + credo --strict + sobelow + dialyzer
 ```
 

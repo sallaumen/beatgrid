@@ -390,6 +390,42 @@ defmodule BeatgridWeb.RescueLiveTest do
     assert File.exists?(root_path("Forró/FESTA DE ADEUS.mp3"))
   end
 
+  test "a filter cannot silently include hidden copies in a batch restore", %{conn: conn} do
+    first = quarantine_copy("Um", "Artista", "_Quarantine/um.mp3", "MPB/um.mp3")
+    second = quarantine_copy("Dois", "Artista", "_Quarantine/dois.mp3", "MPB/dois.mp3")
+    {:ok, view, _} = live(conn, ~p"/resgate")
+    view |> element("#select-visible") |> render_click()
+    search_quarantine(view, "dois")
+    assert_patch(view, "/resgate?query=dois")
+    assert has_element?(view, "#quarantine-batch", "1 fora do filtro")
+    assert has_element?(view, "#quarantine-batch button[type=submit][disabled]")
+
+    # A delayed submit and a stale row click must respect the new scope on the server too.
+    render_submit(view, "restore_selected", %{})
+    render_click(view, "toggle_select", %{"track" => first.id})
+    assert has_element?(view, "#quarantine-batch", "1 fora do filtro")
+    assert File.exists?(root_path(first.rel_path))
+    assert File.exists?(root_path(second.rel_path))
+
+    view |> element("#review-hidden") |> render_click()
+    assert_patch(view, "/resgate")
+
+    assert has_element?(
+             view,
+             "#quarantine-batch button[type=submit]:not([disabled])",
+             "Restaurar 2"
+           )
+
+    search_quarantine(view, "dois")
+    assert_patch(view, "/resgate?query=dois")
+    view |> element("#keep-visible") |> render_click()
+    assert has_element?(view, "#quarantine-batch button[type=submit]", "Restaurar 1")
+    view |> form("#quarantine-batch") |> render_submit()
+    assert Tracks.get(first.id).status == :quarantined
+    assert File.exists?(root_path(first.rel_path))
+    assert Tracks.get(second.id).status == :present
+  end
+
   test "selected copies are restored in one action and a failure stays on its row", %{
     conn: conn
   } do
