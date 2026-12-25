@@ -493,6 +493,8 @@ class Deck {
     }, mix, () => this.wantsPlayback && this.loop.on && this.recordEnded(), stage, softenStart)
     // Muted media can stall without a timeupdate while the record reaches its AUTO point.
     const own = () => {
+      // The recording now owns playback, even if the native play promise is still pending.
+      this.startingPlatter = null
       this.stoppedRecordingState = null
       this.entry = entry
       this.durationMs = buffer.duration * 1000
@@ -1351,6 +1353,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const trackId = deck.trackId
       state.cancelEntry?.()
       passage.fail()
+      // A manual PLAY claimed the floor before the first frame. Return it before deckError can
+      // make the server load a replacement over the record that is still playing.
+      const other = decks[otherId(deck.id)]
+      const opening = deck.playPending || deck.startingPlatter === deck.playToken
+      if (opening && state.activeDeck === deck.id && other.audible() && !other.cueState) {
+        startOnFloor(other)
+      }
       const wasPlaying = state.activeDeck === deck.id && Boolean(deck.wantsPlayback || sessionDeck() === deck.id)
       deck.pause()
       emit("deckError", {deck: deck.id, trackId, wasPlaying})
@@ -1808,7 +1817,14 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function resumePlatter(deck, fromRecording, {atMs = null, softenStart = false} = {}) {
     const head = atMs == null ? deck.platterTime() : deck.clampPosition(atMs / 1000)
     if (fromRecording && playCachedCue(deck, head, softenStart)) deck.followRecording()
-    else deck.play(atMs)
+    else {
+      // Even a ready element can fail before play() resolves. A new token revokes this start.
+      deck.play(atMs, () => {
+        if (deck.startingPlatter === token) deck.startingPlatter = null
+      })
+      const token = deck.playToken
+      deck.startingPlatter = token
+    }
   }
 
   // A native MP3 seek can report the requested position while playing a different frame.
