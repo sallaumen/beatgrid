@@ -51,6 +51,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   alias Beatgrid.SetGroups
   alias Beatgrid.Sets
   alias BeatgridWeb.BoothLibrary
+  alias BeatgridWeb.NightReading
   alias BeatgridWeb.RecordOpening
   alias BeatgridWeb.SetChoices
   alias BeatgridWeb.TrackIdentity
@@ -76,6 +77,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
        fx_set_profile: nil,
        recover_client_set?: true,
        entries: [],
+       night: :closed,
+       queue_breathers: MapSet.new(),
        subscribed_sets: MapSet.new(),
        deck_a: nil,
        deck_b: nil,
@@ -132,6 +135,42 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   def handle_event("select_set", %{"set_id" => id}, socket),
     do: {:noreply, push_patch(socket, to: ~p"/discotecagem?set=#{id}")}
+
+  # Reuse the queue mover for both sets and private group occurrences. A stale
+  # position must never re-add an absent record or replace a different pair.
+  def handle_event(
+        "night_move",
+        %{"set_id" => id, "anchor" => anchor, "order" => order} = params,
+        %{assigns: %{set: %{id: id}, place: %{on_air: anchor}}} = socket
+      ) do
+    entries = queue_entries(socket)
+
+    if Enum.map(entries, &playback_id(&1.track)) == order && params["track_id"] != anchor do
+      handle_event("queue_move", params, socket)
+    else
+      {:noreply, refresh_queue(socket, entries)}
+    end
+  end
+
+  def handle_event("night_move", _, socket), do: {:noreply, socket}
+
+  def handle_event("night_read", params, socket) do
+    set_id = socket.assigns.set && socket.assigns.set.id
+
+    cond do
+      Map.get(params, "set_id", set_id) != set_id ->
+        {:noreply, socket}
+
+      params["open"] == false ->
+        {:noreply, socket |> cancel_async(:night_read) |> assign(night: :closed)}
+
+      socket.assigns.night in [:closed, :failed] ->
+        {:noreply, read_night(socket)}
+
+      true ->
+        {:noreply, socket}
+    end
+  end
 
   def handle_event("browse_groups", _, socket) do
     {:noreply,
@@ -218,6 +257,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
            playing?: true,
            place: Place.open(socket.assigns.place, entries)
          )
+         |> refresh_night()
          |> push_event("dj_stop", %{})
          |> push_event("dj_auto", %{on: socket.assigns.auto?})
          |> push_event("dj_load", %{
@@ -775,6 +815,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # The plan is the same, or this one failed and the browser keeps the last.
   def handle_async(:reserve, _result, socket), do: {:noreply, socket}
 
+  # LiveView discards older tasks under the same name. Closing the map
+  # also invalidates a reply that was already in the mailbox when cancelled.
+  def handle_async(:night_read, {:ok, rows}, %{assigns: %{night: :loading}} = socket),
+    do: {:noreply, assign(socket, night: rows)}
+
+  def handle_async(:night_read, {:exit, _}, %{assigns: %{night: :loading}} = socket),
+    do: {:noreply, assign(socket, night: :failed)}
+
+  def handle_async(:night_read, _result, socket), do: {:noreply, socket}
+
   # Saiu da página com a mesa no ar: anuncia "nada tocando" para as outras telas. Se a
   # mesa estava parada, o player global pode estar tocando e o ponteiro é dele. O modo
   # quieto não é solto aqui: se só a conexão caiu, a música segue no navegador.
@@ -903,6 +953,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           preflight: nil,
           swapping: nil
         )
+        |> refresh_night()
         |> refresh_health()
         |> push_event("dj_set", %{id: id})
 
@@ -948,6 +999,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       preflight: nil,
       swapping: nil
     )
+    |> refresh_night()
     |> push_event("dj_set", %{id: nil})
     |> arm(nil)
   end
@@ -964,6 +1016,28 @@ defmodule BeatgridWeb.DiscotecagemLive do
     socket
     |> update(:place, &Place.silent/1)
     |> assign(playing?: false, active_deck: nil)
+  end
+
+  defp refresh_night(socket) do
+    if changed?(socket, :entries) or changed?(socket, :set) do
+      socket = assign(socket, queue_breathers: NightReading.breathers(socket.assigns.entries))
+      if socket.assigns.night == :closed, do: socket, else: read_night(socket)
+    else
+      socket
+    end
+  end
+
+  defp read_night(socket) do
+    %{entries: entries, queue_breathers: breathers} = socket.assigns
+    socket = cancel_async(socket, :night_read)
+
+    if entries == [] do
+      assign(socket, night: %{})
+    else
+      socket
+      |> assign(night: :loading)
+      |> start_async(:night_read, fn -> NightReading.read(entries, breathers) end)
+    end
   end
 
   defp queue_entries(%{assigns: %{set: nil}}), do: []
@@ -993,6 +1067,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     socket =
       socket
       |> assign(entries: entries, preflight: report, swapping: swapping)
+      |> refresh_night()
       |> update(:place, &Place.edited(&1, entries, request_id))
       |> refresh_health()
 
@@ -1153,6 +1228,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         entries: entries,
         place: Place.edited(socket.assigns.place, entries)
       )
+      |> refresh_night()
       |> refresh_health()
       |> push_patch(to: ~p"/discotecagem?set=#{set.id}", replace: true)
     else
@@ -1729,6 +1805,18 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 title="Escolher faixas da fila e da biblioteca (/)"
               >
                 <.icon name="hero-queue-list" class="size-3.5" /> Faixas
+              </button>
+              <button
+                id="dj-night-focus"
+                type="button"
+                aria-pressed="false"
+                aria-controls="dj-night"
+                aria-keyshortcuts="M"
+                phx-mounted={JS.ignore_attributes("aria-pressed")}
+                title="Mostrar a noite inteira (M)"
+              >
+                <.icon name="hero-clock" class="size-3.5" /> Noite
+                <kbd class="font-mono text-caption">M</kbd>
               </button>
             </div>
             <div
@@ -2357,6 +2445,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
             </div>
             <.deck_pads d="b" accent="#2d9cff" />
           </div>
+          <section
+            id="dj-night"
+            phx-update="ignore"
+            aria-label="Noite inteira"
+            tabindex="-1"
+          >
+          </section>
           <div id="dj-workspace-dock" class="dj-source-dock">
             <button
               id="dj-workspace-collapse"
@@ -2376,6 +2471,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
             >
               <.queue_panel
                 set={@set}
+                night={if is_map(@night), do: @night}
+                breathers={@queue_breathers}
                 entries={@entries}
                 pointer_id={@active_deck && @place.on_air}
                 playing={@playing?}
