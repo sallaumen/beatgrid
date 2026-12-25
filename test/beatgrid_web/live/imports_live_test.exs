@@ -268,7 +268,7 @@ defmodule BeatgridWeb.ImportsLiveTest do
       })
 
     view |> element(confirm) |> render_click()
-    assert has_element?(view, "#flash-error", "Confira o arquivo")
+    assert has_element?(view, "#flash-error", "Nada foi apagado")
     render_click(view, "prepare_delete", old)
     refute has_element?(view, "[role=alertdialog]")
     view |> element(button) |> render_click()
