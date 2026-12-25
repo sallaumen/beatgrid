@@ -1506,47 +1506,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   defp start_plan(socket) do
-    assigns =
-      Map.take(
-        socket.assigns,
-        ~w(place entries active_deck deck_a deck_b reserve)a
-      )
+    %{place: place, entries: entries, reserve: sent} = socket.assigns
 
     start_async(socket, :reserve, fn ->
-      hints = reserve(assigns)
+      hints = Place.reserve(place, entries, @reserve)
 
       plan =
         Enum.map(hints, &{&1.source_track_id, &1.delivery_id, &1.transition, &1.track.updated_at})
 
-      if plan != assigns.reserve, do: {plan, Enum.map(hints, &hint_payload/1)}
+      if plan != sent, do: {plan, Enum.map(hints, &hint_payload/1)}
     end)
-  end
-
-  defp reserve(%{place: %{armed: nil}}), do: []
-
-  defp reserve(
-         %{place: %{armed: %{delivery_id: key} = armed} = place, entries: entries} = assigns
-       ) do
-    # A record from outside the queue in the armed deck takes no turn: the planned one follows it.
-    arrived =
-      if key in place.order,
-        do:
-          Place.start(
-            place,
-            key,
-            {:from, place.on_air},
-            entries,
-            active_track(%{assigns: assigns})
-          ),
-        else: %{place | on_air: key, predecessors: [place.on_air | place.predecessors || []]}
-
-    following =
-      for %{track: track} = next <- Place.ahead(arrived, entries, armed.track, @reserve - 1) do
-        id = playback_id(track)
-        Map.merge(next, %{planned_track_id: id, delivery_id: id, set_id: armed.set_id})
-      end
-
-    [armed | following]
   end
 
   # Read on the server at arming time and when either record's lyrics change:

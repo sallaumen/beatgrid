@@ -226,6 +226,23 @@ defmodule Beatgrid.BoothQueue.Place do
   end
 
   @doc """
+  What the booth can play alone if nobody answers it: the armed record and the ones
+  after it, at most `count`, each ready to be sent. A record from outside the queue
+  takes no turn, so the planned one follows it.
+  """
+  @spec reserve(t(), [Sets.entry()], pos_integer()) :: [armed()]
+  def reserve(%{armed: nil}, _entries, _count), do: []
+
+  def reserve(%{armed: %{delivery_id: key} = armed} = place, entries, count) do
+    predecessors =
+      if key not in place.order, do: [place.on_air | place.predecessors || []]
+
+    arrived = %{place | on_air: key, predecessors: predecessors}
+    following = ahead(arrived, entries, armed.track, count - 1)
+    [armed | Enum.map(following, &identify(&1, &1.source_track_id, armed.set_id))]
+  end
+
+  @doc """
   What plays instead of `key`, which could not be played. Neither a record that
   already failed or left the library, nor the one on air: the loop would arm it over
   itself, or bounce between broken files forever.
@@ -264,18 +281,7 @@ defmodule Beatgrid.BoothQueue.Place do
   def arm(place, nil, _entries, _set_id, _choice), do: {:clear, spent(place)}
 
   def arm(%{armed: held} = place, hint, entries, set_id, choice) do
-    planned = playback_id(hint.track)
-
-    hint =
-      hint
-      |> Map.merge(%{
-        planned_track_id: planned,
-        delivery_id: planned,
-        source_track_id: place.on_air,
-        set_id: set_id,
-        deck: nil
-      })
-      |> keep_choice(choice, entries)
+    hint = hint |> identify(place.on_air, set_id) |> keep_choice(choice, entries)
 
     if same?(held, hint),
       do: {:keep, %{place | armed: %{hint | deck: held.deck}}},
@@ -294,6 +300,18 @@ defmodule Beatgrid.BoothQueue.Place do
   @doc "The browser says which deck holds the armed record."
   @spec held_on(t(), String.t()) :: t()
   def held_on(place, deck), do: put_in(place.armed.deck, deck)
+
+  defp identify(hint, source, set_id) do
+    planned = playback_id(hint.track)
+
+    Map.merge(hint, %{
+      planned_track_id: planned,
+      delivery_id: planned,
+      source_track_id: source,
+      set_id: set_id,
+      deck: nil
+    })
+  end
 
   defp keep_choice(hint, %{delivery_id: actual, planned_track_id: planned} = choice, entries)
        when actual != planned do
