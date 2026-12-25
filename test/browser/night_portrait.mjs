@@ -75,6 +75,15 @@ try {
     assert(third.includes(heard[2].title) && !first.includes(heard[2].title));
     await tell({ track: '00000000-0000-4000-8000-000000000000', title: 'Pedido da pista', artist: 'Convidado', ms: 90_000, at: 1 });
     await title.getByText('Pedido da pista', { exact: true }).waitFor();
+    // A washed screen lifts the black floor. Names and time retain
+    // the same bright ink as the title, even on a rotated projector.
+    await page.setViewportSize({width: 1080, height: 1920});
+    assert.ok(await page.evaluate(() => {
+      const style = id => getComputedStyle(document.querySelector("#night-hall-" + id));
+      return ["artist", "clock"].every(id => style(id).color === style("title").color &&
+        parseFloat(style(id).fontSize) >= 32);
+    }));
+    await page.setViewportSize({width, height});
     await page.keyboard.press('Escape');
     await title.waitFor({ state: 'hidden' });
     await page.locator('#night-reading').getByText('Acompanhando a cabine').waitFor();
