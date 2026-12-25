@@ -635,6 +635,12 @@ async function lab() {
   const hotDry = (await render(hotVerse)).out
   const hotRoom = (await render({...hotVerse, moves: [verseRoom]})).out
   report.versePeak = {dry: versePeak(hotDry), mix: versePeak(hotRoom)}
+  // The plain room opens more than twice as far, over the same master.
+  const roomLine = {ms: BASE_MS + 500, voice_end_ms: BASE_MS + 1250, gap_ms: 3000, label: "Uma frase"}
+  const plainRoom = {kind: "salao", id: "room", line: roomLine, fromMs: BASE_MS + 1000, landMs: BASE_MS + 1250,
+    rest: {fromMs: BASE_MS + 1250, toMs: BASE_MS + 4250}}
+  const hotAnswer = (await render({...hotVerse, seconds: 6, moves: [plainRoom]})).out
+  report.roomPeak = {mix: versePeak(hotAnswer), afterDb: apart(hotAnswer, 4.255, hotDry, 4.255, 1.5)}
 
   report.autoRest = {}
   for (const kind of ["eco", "pingpong", "salao", "dub"]) {
@@ -1272,6 +1278,8 @@ try {
   assert.ok(chopped.nextDb < -60 && chopped.nextVsDryDb > -30, `Next Tremolo against a fresh passage: ${JSON.stringify(chopped)}`)
   near(report.versePeak.dry, 0.995, 0.001, "hot dry reference at the deck output")
   assert.ok(report.versePeak.mix < 1, "the parallel room on a hot master stays below full scale: " + JSON.stringify(report.versePeak))
+  assert.ok(report.roomPeak.mix < 1 && report.roomPeak.afterDb < -70,
+    "the plain Salão on a hot master stays below full scale and lets the record go: " + JSON.stringify(report.roomPeak))
   const verseLevels = report.verseRoom
   assert.ok(verseLevels.slice(0, 4).every(level => level > -30 && level < -5), "room across all four verse windows: " + verseLevels)
   assert.ok(verseLevels[4] < -75, "dry chorus after the verse: " + verseLevels)

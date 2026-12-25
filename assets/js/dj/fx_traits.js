@@ -18,7 +18,7 @@
 //           transition takes it back too
 const TABLE = {
   eco: {name: "Eco voz", lane: "voz", group: "eco", peaks: true, bus: "echo", shape: "throw", catches: true},
-  salao: {name: "Salão", lane: "voz", group: "salao", peaks: false, bus: "room", shape: "throw"},
+  salao: {name: "Salão", lane: "voz", group: "salao", peaks: true, bus: "room", shape: "throw"},
   radio: {name: "Rádio", lane: "banda", group: "filtro", peaks: true, takes: "filters"},
   plateia: {name: "Plateia", lane: "voz", group: "voz", peaks: false},
   // A climbing high-pass cuts level, yet it turns a hot record's flat tops into spikes over its own peak.
