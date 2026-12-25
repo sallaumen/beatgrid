@@ -1,0 +1,26 @@
+#!/bin/bash
+# Run the compiled scorer without Mix, the application, the Repo or inherited credentials.
+set -eu
+root=$(cd -P "$(dirname "$0")/.." && pwd)
+if [ "$#" -eq 0 ]; then
+  echo "Use bin/medir-sugestoes biblioteca.dump e, se quiser, os endereços dos sets." >&2
+  exit 2
+fi
+build="$root/_build/dev/lib"
+if [ ! -f "$build/beatgrid/ebin/Elixir.Beatgrid.Mixing.beam" ]; then
+  build="$root/_build/test/lib"
+fi
+paths=()
+for dir in "$build"/*/ebin; do paths+=(-pa "$dir"); done
+if ! report=$(env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 ERL_CRASH_DUMP=/dev/null \
+    elixir "${paths[@]}" "$root/priv/scripts/choice.exs" "$@" 2>/dev/null); then
+  echo "Não consegui medir. Confira a cópia, os sets, a compilação e o pg_restore." >&2
+  exit 1
+fi
+values=${report##*$'\n'}
+if ! [[ "$values" =~ ^[0-9]+\ [0-9]+\ [0-9.]+\ [0-9.]+$ ]]; then
+  echo "A medição ficou incompleta." >&2
+  exit 1
+fi
+echo "Sets  Escolhas  Entre as três (%)  MRR até 12"
+echo "$values"

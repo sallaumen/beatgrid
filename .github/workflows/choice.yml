@@ -1,0 +1,41 @@
+name: Private replay
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/choice.yml'
+      - 'bin/medir-sugestoes'
+      - 'priv/scripts/choice.exs'
+      - 'test/choice/**'
+      - 'test/support/next_choice.ex'
+      - 'lib/beatgrid/mixing.ex'
+      - 'lib/beatgrid/library/track_query.ex'
+      - 'lib/beatgrid/sets.ex'
+
+permissions:
+  contents: read
+jobs:
+  compare:
+    name: Compare offline dump to the real panel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .github/scripts/test-postgres.sh
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-${{ runner.arch }}-mix-${{ hashFiles('.tool-versions') }}-${{ hashFiles('mix.lock') }}
+      - name: Compare synthetic set choices and check privacy on failure
+        run: |
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+          env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 MIX_ENV=test mix deps.get --check-locked
+          env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 MIX_ENV=test mix ecto.create --quiet
+          env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 MIX_ENV=test mix ecto.migrate --quiet
+      - run: bash test/choice/check.sh

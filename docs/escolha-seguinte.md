@@ -22,3 +22,17 @@ O Actions executa `test/beatgrid/next_choice_test.exs` em um banco descartável.
 | Mais peso à nota | 37,50% | 0,340 | 4 de 12 |
 
 O pulso ganhou 3,47 pontos na média e perdeu precisão nas primeiras posições. No grupo que privilegia o tom, os acertos caíram de 87,50% para 29,17%. Nenhuma alternativa passou pelo critério de troca. A regra atual continua. O teste preserva o patamar observado nas duas medidas do controle. Antes de alterar os pesos, repita a comparação com novos sets independentes. Uma música diferente da escolhida também pode funcionar na pista.
+
+## Medir na cópia da cabine
+
+Na pasta da versão compilada, localize a cópia que o comando de atualização conferiu. Use o endereço de cada set que você montou. Pode arrastar o arquivo do Finder para o Terminal para preencher o caminho. Um exemplo com um único set é
+
+```sh
+bin/medir-sugestoes "/pasta da cópia/biblioteca.dump" /set/00000000-0000-4000-8000-000000000001
+```
+
+Troque o endereço de exemplo pelo que aparece ao abrir o set. Para incluir outros, separe os endereços por espaços. Nenhuma página é aberta. Sem endereços, entram os sets salvos com pelo menos duas faixas, exceto os que têm recibo de importação. Essa amostra pode incluir preenchimento automático, cópias e importações antigas. Só quem montou o set sabe como escolheu a ordem.
+
+A saída traz a quantidade de sets, a quantidade de escolhas após a abertura, a porcentagem entre as três primeiras e o MRR até 12. Cada set tem o mesmo peso. A medida usa o catálogo da cópia e as opções padrão do painel, com o estilo salvo. Uma faixa que ficou indisponível sem outra cópia elegível conta como erro. A biblioteca, os filtros e as notas do dia da festa podem ter sido diferentes.
+
+O comando requer Elixir e um `pg_restore` compatível com a cópia. Ele lê os dados de cinco tabelas em memória. Não inicia o Beatgrid, não executa SQL e não abre áudio. Se não conseguir ler a cópia ou encontrar os sets indicados, não produz resultado parcial. Nenhum dado é enviado. Se quiser compartilhar, copie somente a linha de quatro números. Guarde o arquivo e os endereços com você.

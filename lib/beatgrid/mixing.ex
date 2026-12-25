@@ -154,12 +154,19 @@ defmodule Beatgrid.Mixing do
   """
   @spec rank(keyword()) :: [suggestion()]
   def rank(opts \\ []) do
-    previous = opts[:prev] && recording_id(opts[:prev])
-
     opts
     |> Keyword.get(:exclude, [])
     |> candidate_pool(opts)
-    |> score_pool(Keyword.delete(opts, :exclude))
+    |> rank_recordings(Keyword.delete(opts, :exclude))
+  end
+
+  @doc "Apply the panel's ranking and recording identity rules to an eligible preloaded pool."
+  @spec rank_recordings([Track.t()], keyword()) :: [suggestion()]
+  def rank_recordings(pool, opts) do
+    previous = opts[:prev] && recording_id(opts[:prev])
+
+    pool
+    |> score_pool(opts)
     |> Stream.reject(&(recording_id(&1.track) == previous))
     |> Stream.uniq_by(&recording_id(&1.track))
     |> Enum.take(Keyword.get(opts, :limit, @default_limit))
@@ -217,12 +224,20 @@ defmodule Beatgrid.Mixing do
     )
   end
 
+  defp previous_signals(nil), do: nil
+
+  defp previous_signals(track) do
+    if Ecto.assoc_loaded?(track.soundcharts_song),
+      do: effective(track),
+      else: effective(Repo.preload(track, :soundcharts_song))
+  end
+
   # The per-rank scoring context, built once per rank/rank_pool call.
   defp scoring_ctx(opts) do
     prev = Keyword.get(opts, :prev)
 
     %{
-      prev_eff: prev && effective(Repo.preload(prev, :soundcharts_song)),
+      prev_eff: previous_signals(prev),
       target_style: Keyword.get(opts, :target_style),
       target_intensity: Keyword.get(opts, :target_intensity),
       weights: opts |> Keyword.get(:weights) |> clamp_weights(),
