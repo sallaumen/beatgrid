@@ -278,14 +278,16 @@ defmodule BeatgridWeb.WholeBoothTest do
     flunk("""
     Seed #{booth.seed}: #{what}
     Last gestures:
-      #{booth.log |> Enum.take(12) |> Enum.reverse() |> Enum.join("\n  ")}
+      #{booth.log |> Enum.dedup() |> Enum.take(16) |> Enum.reverse() |> Enum.join("\n  ")}
     """)
   end
 
   defp line(%{heard: heard} = booth, gesture) do
     deck = &"#{&1}:#{name(booth, heard[&1])}"
 
-    "#{gesture} → on air #{name(booth, heard["on_air"])}, #{deck.("a")} #{deck.("b")}, next #{name(booth, heard["next"])}"
+    lost = if booth.lost != [], do: ", lost #{name(booth, hd(booth.lost))}"
+
+    "#{gesture} → on air #{name(booth, heard["on_air"])}, #{deck.("a")} #{deck.("b")}, next #{name(booth, heard["next"])}#{lost}"
   end
 
   defp name(booth, id), do: Map.get(booth.names, id, inspect(id))
