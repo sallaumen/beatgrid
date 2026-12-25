@@ -72,6 +72,7 @@ defmodule BeatgridWeb.WholeBoothTest do
       sets: Enum.map(sets, & &1.id),
       tracks: Enum.map(tracks, & &1.id),
       lost: [],
+      cut?: false,
       names: Map.new(tracks, &{&1.id, &1.tag_title}),
       seed: seed,
       log: []
@@ -208,27 +209,37 @@ defmodule BeatgridWeb.WholeBoothTest do
   # ── what must hold ───────────────────────────────────────────────────────────
 
   defp agree(booth, gesture) do
-    %{heard: heard} = booth = %{booth | log: [line(booth, gesture) | booth.log]}
+    booth = %{booth | log: [line(booth, gesture) | booth.log]}
 
-    if booth.view && heard["playing"] && !heard["passing"] do
-      %{place: place, auto?: auto?} = assigns(booth)
-      armed = place.armed && place.armed.delivery_id
-
-      for {what, server, browser} <- [
-            {"on air", place.on_air, heard["on_air"]},
-            {"next", armed, heard["next"]},
-            {"auto", auto?, heard["auto"]},
-            {"quiet mode", Playback.quiet_mode_active?(), true}
-          ],
-          server != browser do
-        report(
-          booth,
-          "#{what}: the server has #{name(booth, server)}, the browser #{name(booth, browser)}"
-        )
-      end
+    for {what, server, browser} <- facts(booth), server != browser do
+      report(
+        booth,
+        "#{what}: the server has #{name(booth, server)}, the browser #{name(booth, browser)}"
+      )
     end
 
     booth
+  end
+
+  # With no server there is nothing to compare, and during a passage the news is on its way.
+  defp facts(%{view: nil}), do: []
+  defp facts(%{heard: %{"passing" => true}}), do: []
+
+  # A process that died keeps its claim for a minute, in case the page comes back.
+  defp facts(%{heard: %{"playing" => false}, cut?: true}), do: []
+
+  defp facts(%{heard: %{"playing" => false}}),
+    do: [{"quiet mode", Playback.quiet_mode_active?(), false}]
+
+  defp facts(%{heard: heard} = booth) do
+    %{place: place, auto?: auto?} = assigns(booth)
+
+    [
+      {"on air", place.on_air, heard["on_air"]},
+      {"next", place.armed && place.armed.delivery_id, heard["next"]},
+      {"auto", auto?, heard["auto"]},
+      {"quiet mode", Playback.quiet_mode_active?(), true}
+    ]
   end
 
   # Hands off, Auto and the loop on, something playing: the set must go on alone.
@@ -296,7 +307,7 @@ defmodule BeatgridWeb.WholeBoothTest do
     booth = tell(booth, ["do", "cut"])
     GenServer.stop(booth.view.pid)
     pushed()
-    %{booth | view: nil, set_id: if(set, do: set.id, else: booth.set_id)}
+    %{booth | view: nil, cut?: true, set_id: if(set, do: set.id, else: booth.set_id)}
   end
 
   defp back(booth) do
