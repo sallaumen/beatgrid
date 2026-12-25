@@ -57,6 +57,8 @@ BrowserFixture.run(fn url ->
       track
     end
 
+  {:ok, %{failed: []}} = Library.Scanner.scan(Library.library_root())
+  tracks = Enum.map(tracks, &Tracks.get(&1.id))
   {:ok, set} = Sets.create_filled("Sinais", tracks)
   ids = Enum.map(tracks, & &1.id)
   ^ids = Enum.map(Sets.tracks(set), & &1.id)
