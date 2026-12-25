@@ -231,3 +231,64 @@ test("manual cancellation still resumes a paused receiver from the decoded posit
   assert.equal(a.paused, false)
   assert.ok(Math.abs(a.currentTime * 1000 - position) < 2)
 })
+
+for (const [when, wait, to, told] of [
+  ["while the blend before it still ran says which record is back on air", 400, "b", [["back", "one", "a"]]],
+  ["back to the record that was going out has nothing to tell", 1600, "a", []],
+]) {
+  test(`a drop called off ${when}`, async t => {
+    const said = []
+    const {engine, a, b, run, track} = await engineRig(t, {
+      transitionStarted: e => said.push(["on air", e.toTrackId]),
+      transitionCancelled: e => said.push(["back", e.trackId, e.deck]),
+    })
+    let paint
+    t.mock.method(globalThis, "requestAnimationFrame", fn => { paint = fn; return 1 })
+    engine.loadDeck("a", track("one"), {autoplay: true})
+    await Promise.resolve()
+    engine.loadDeck("b", track("two"))
+    a.currentTime = 9
+    run(1)
+    assert.ok(engine.fireManual("fade").ok)
+    await Promise.resolve()
+    run(wait)
+    paint(performance.now())
+    assert.equal(engine.fireManual("brake").to, to)
+    await Promise.resolve()
+    run(100)
+    assert.ok(engine.snapshot().transitioning)
+    engine.setCrossfader(.2)
+    run(500)
+    assert.equal(engine.snapshot().activeDeck, to === "b" ? "a" : "b")
+    assert.ok(!a.paused && !b.paused, "both still play")
+    assert.deepEqual(said, [["on air", "two"], ...told])
+  })
+}
+
+test("the record a drop leaves from breaks before it lands: the other one keeps the floor", async t => {
+  const said = [], failed = []
+  const {engine, a, b, run, track} = await engineRig(t, {
+    transitionCancelled: e => said.push(e), deckError: e => failed.push([e.trackId, e.wasPlaying]),
+  })
+  let paint
+  t.mock.method(globalThis, "requestAnimationFrame", fn => { paint = fn; return 1 })
+  engine.loadDeck("a", track("one"), {autoplay: true})
+  await Promise.resolve()
+  engine.loadDeck("b", track("two"))
+  a.currentTime = 9
+  run(1)
+  assert.ok(engine.fireManual("fade").ok)
+  await Promise.resolve()
+  run(400)
+  paint(performance.now())
+  assert.equal(engine.fireManual("brake").to, "b")
+  await Promise.resolve()
+  run(100)
+  a.error = {code: 3}
+  a.dispatchEvent(new Event("error"))
+  run(500)
+  assert.equal(engine.snapshot().activeDeck, "b")
+  assert.ok(!b.paused)
+  assert.deepEqual(said, [], "a broken record is not back on air")
+  assert.deepEqual(failed, [["one", false]])
+})
