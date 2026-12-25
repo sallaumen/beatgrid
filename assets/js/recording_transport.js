@@ -2,11 +2,12 @@
 // jump at an exact server cut and keep the public clock in recording ms.
 const CUT_MS = 180_000
 const MIN_CUT_MS = 5_000
+const SETTLE_MS = 150
 
 export function mountRecordingTransport(audio, {url, duration, onTime, onPlaying, onError}) {
   const length = Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null
   let cut = null, at = 0, generation = 0
-  let playing = false, requested = false, finished = false, destroyed = false
+  let playing = false, requested = false, finished = false, destroyed = false, settling = null
   audio.dataset.positionMs = "0"
 
   function reportPlaying(active) {
@@ -28,8 +29,14 @@ export function mountRecordingTransport(audio, {url, duration, onTime, onPlaying
     return Math.min(cut.to, Math.max(cut.start, cut.from + elapsed))
   }
 
+  function settle() {
+    clearTimeout(settling)
+    settling = null
+  }
+
   function pause() {
     if (destroyed) return
+    settle()
     generation++
     requested = false
     reportTime(position())
@@ -93,8 +100,9 @@ export function mountRecordingTransport(audio, {url, duration, onTime, onPlaying
     }
   }
 
-  function seek(ms, autoplay = true) {
+  function seek(ms, autoplay = true, resume = false) {
     if (destroyed || !Number.isFinite(ms)) return
+    settle()
     generation++
     requested = false
     cut = null
@@ -106,6 +114,7 @@ export function mountRecordingTransport(audio, {url, duration, onTime, onPlaying
     local = ready
     finished = start === length
     reportTime(start)
+    if (resume && !finished) return settling = setTimeout(() => seek(at), SETTLE_MS)
     if (!autoplay || finished) return reportPlaying(false)
 
     cut = range(start)
@@ -119,9 +128,17 @@ export function mountRecordingTransport(audio, {url, duration, onTime, onPlaying
     }
   }
 
+  const active = () => requested || settling !== null
+
+  // Every cut is an ffmpeg run on the server. A held key moves the clock at
+  // once and asks for a single cut where it stops; a paused recording stays paused.
+  function move(ms) {
+    seek(ms, false, active())
+  }
+
   function toggle() {
     if (destroyed) return
-    if (requested) pause()
+    if (active()) pause()
     else if (cut) play()
     else seek(finished ? 0 : at)
   }
@@ -166,5 +183,5 @@ export function mountRecordingTransport(audio, {url, duration, onTime, onPlaying
     audio.load()
   }
 
-  return {position, seek, toggle, pause, destroy}
+  return {position, active, seek, move, toggle, pause, destroy}
 }

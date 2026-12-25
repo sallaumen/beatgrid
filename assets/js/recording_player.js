@@ -48,7 +48,7 @@ export function mountRecordingPlayer(root, confirmSplit) {
   on(study, "play", event => {
     if (event.target.matches("#mix-split-preview, #recorte-player")) transport?.pause()
   }, true)
-  on(study, "mix-position", event => transport?.seek(event.detail, !audio.paused))
+  on(study, "mix-position", event => transport?.move(event.detail))
   on(study, "click", event => {
     const btn = event.target.closest("button")
     if (!btn) return
@@ -67,12 +67,12 @@ export function mountRecordingPlayer(root, confirmSplit) {
     }
   })
   connect()
-  wave = mountRecordingWave(root, {seek: ms => transport?.seek(ms), position, toggle, split})
+  wave = mountRecordingWave(root, {seek: ms => transport?.move(ms), position, toggle, split})
   return {
     update() {
       connect()
       wave.update()
-      playState(audio && !audio.paused)
+      playState(transport?.active())
     },
     destroy() {
       life.abort()
