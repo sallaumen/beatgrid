@@ -117,6 +117,38 @@ test("a second drop before the answer still remembers who was waiting", t => {
   assert.deepEqual(pushes.at(-1), asked)
 })
 
+test("after C the card names the song for the booth's clock and follows it in the queue", t => {
+  const {nodes, mount, show, key, panel} = booth(t)
+  let changed
+  globals(t, {MutationObserver: class { constructor(fn) { changed = fn } observe() {} disconnect() {} }})
+  let onAir = false
+  const row = nodes["dj-queue-track-song"] = {
+    dataset: {position: "2"}, isConnected: true, matches: () => onAir, querySelector: () => null,
+  }
+  const hook = mount()
+  show(hook, "1", "song")
+  key("c")
+  const [status, when] = panel.children
+  assert.equal(when.id, "arrival-when")
+  assert.equal(when.dataset.track, "song")
+  assert.equal(when.ariaHidden, "true", "the seconds are not read out")
+  const first = status.textContent
+  assert.match(first, /nº 2/i)
+
+  const move = position => { row.dataset.position = position; changed() }
+  move("5")
+  assert.equal(status.textContent, "Nº 5 da fila.")
+  move("2")
+  assert.equal(status.textContent, first)
+  onAir = true
+  changed()
+  assert.equal(status.textContent, "No ar.")
+  onAir = row.isConnected = false
+  changed()
+  assert.equal(status.textContent, "Saiu da fila.")
+  assert.equal(panel.children.at(-1).hidden, true, "no phones for a song without a deck")
+})
+
 test("a link in the arrival card opens beside a booth that is playing", t => {
   const nodes = {"dj-audio-a": {paused: false, ended: false}}
   const toggle = {getClientRects: () => [], setAttribute() {}}
