@@ -46,6 +46,8 @@ export function waveCommand(event, at, segments, duration) {
   if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
       target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName)) return null
   if (event.repeat && !key.startsWith("Arrow")) return null
+  // The review list navigates its visible rows, which may omit named segments.
+  if ((key === "ArrowUp" || key === "ArrowDown") && target?.matches?.("[data-seg]")) return null
   const seek = ms => ({seek: clamp(ms, 0, duration - 1)})
   const step = event.shiftKey ? 1000 : 15_000
   switch (key.toLowerCase()) {
@@ -219,7 +221,7 @@ export function mountRecordingWave(root, {seek, split, position, toggle}) {
     else if (cmd.split != null) { if (!readonly()) split(cmd.split) }
     else {
       jump(cmd.seek, cmd.untitled)
-      if (row && (cmd.untitled || ["ArrowUp", "ArrowDown"].includes(event.key))) {
+      if (row && cmd.untitled) {
         (selected || canvas).focus({preventScroll: true})
       }
     }
@@ -296,7 +298,7 @@ export function mountRecordingWave(root, {seek, split, position, toggle}) {
     if (timeline.dataset.waveUrl !== source) load(timeline.dataset.waveUrl)
     segments = readMarkers(root)
     const width = goal?.span < duration ? goal.span : null
-    duration = trace?.duration || Number(timeline.dataset.durationMs) || segments.at(-1)?.end || 1
+    duration = Number(timeline.dataset.durationMs) || trace?.duration || segments.at(-1)?.end || 1
     for (const {marker, start, end} of segments) {
       marker.style.left = Math.min(start / duration, 1) * 100 + "%"
       marker.style.width = Math.max(0, Math.min(end, duration) - start) / duration * 100 + "%"

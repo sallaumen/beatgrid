@@ -98,7 +98,20 @@ test("the mounted slider routes absolute seeks through the player, updates selec
   assert.deepEqual(splits, [465_000])
   assert.deepEqual([...active], [3])
   assert.match(canvas["aria-valuetext"], /^07:45, /)
+  root.dataset.durationMs = "60001"
+  root.dataset.waveUrl = "/wave"
+  root.ownerDocument.defaultView.fetch = async () => ({ok: true, arrayBuffer: () => new ArrayBuffer(241)})
+  await wave.reload()
+  press("End")
+  assert.equal(jumps.pop(), 60000)
   wave.destroy()
   press("Home")
   assert.equal(jumps.length, 2)
+})
+
+test("the filtered list owns vertical keys on focused rows even with a trace", () => {
+  const target = {matches: selector => selector === "[data-seg]"}
+  for (const key of ["ArrowUp", "ArrowDown"]) {
+    assert.equal(waveCommand({target, key}, 291_000, segments, 700_000), null)
+  }
 })
