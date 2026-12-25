@@ -730,6 +730,66 @@ defmodule BeatgridWeb.DedupLiveTest do
   end
 
   @tag :tmp_dir
+  test "a delayed group action cannot change a comparison hidden by the search", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    %{group: group, keep: keep, dup: dup} = exact_pair(root)
+    {:ok, view, _} = live(conn, "/dedup?q=other")
+    assert has_element?(view, "#dedup-no-results")
+
+    render_click(view, "pick_keeper", %{"group" => group.id, "track" => dup.id})
+    render_click(view, "resolve", %{"group" => group.id, "track" => keep.id})
+    render_click(view, "ignore", %{"group" => group.id})
+
+    assert Dedup.get_group(group.id).status == :pending
+    view |> element("#dedup-clear") |> render_click()
+    assert has_element?(view, "#keeper-#{keep.id}[checked]")
+    refute has_element?(view, "#dedup-confirm-#{group.id}")
+  end
+
+  @tag :tmp_dir
+  test "a type that disappeared while reading a track no longer hides other groups", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    %{keep: keep} = exact_pair(root)
+    {:ok, view, _} = live(conn, "/dedup?q=Sina&tipo=near_meta")
+    assert has_element?(view, "#copy-#{keep.id}")
+    assert has_element?(view, "button[phx-value-type=all][aria-pressed=true]")
+  end
+
+  @tag :tmp_dir
+  test "returning from a copy restores the review scope without a pending confirmation",
+       %{conn: conn, tmp_dir: root} do
+    %{group: group, keep: keep} = exact_pair(root)
+    {:ok, view, _} = live(conn, ~p"/dedup")
+    view |> form("#dedup-search", q: "Sina") |> render_change()
+    assert_patch(view, "/dedup?q=Sina")
+    view |> element("button[phx-value-type=exact_hash]") |> render_click()
+    scope = "/dedup?q=Sina&tipo=exact_hash"
+    assert_patch(view, scope)
+    view |> element("#dedup-group-#{group.id} [data-dedup-primary]") |> render_click()
+    assert has_element?(view, "#dedup-confirm-#{group.id}")
+
+    path = "/track/#{keep.id}?from=dedup&q=Sina&tipo=exact_hash"
+
+    {:ok, detail, _} =
+      view
+      |> element("#copy-#{keep.id} a[href='#{path}']")
+      |> render_click()
+      |> follow_redirect(conn, path)
+
+    {:ok, back, _} =
+      detail |> element("#track-return") |> render_click() |> follow_redirect(conn, scope)
+
+    assert has_element?(back, "#dedup-search input[value=Sina]")
+    assert has_element?(back, "button[phx-value-type=exact_hash][aria-pressed=true]")
+    refute has_element?(back, "#dedup-confirm-#{group.id}")
+    assert has_element?(back, "#copy-#{keep.id}")
+  end
+
+  @tag :tmp_dir
   test "search combines tags and credits and never moves a hidden group", %{
     conn: conn,
     tmp_dir: root
