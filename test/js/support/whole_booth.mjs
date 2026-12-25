@@ -174,8 +174,10 @@ const gestures = {
 
 function heard() {
   const snap = hook.engine.snapshot(), deck = hook.engine.sessionDeck(), {next} = hook.session
+  const onAir = hook.session.report(snap, deck).playing_track_id
   return {
-    on_air: hook.session.report(snap, deck).playing_track_id, playing: !!deck, active: snap.activeDeck, a: snap.a.trackId, b: snap.b.trackId,
+    on_air: onAir, follows: next?.source_track_id ?? null, reserve: hook.reserve.after(onAir)?.track.id ?? null,
+    playing: !!deck, active: snap.activeDeck, a: snap.a.trackId, b: snap.b.trackId,
     next: next?.track.id ?? null, auto: snap.auto, loop: hook.storedLoop(),
     passing: !!snap.transitioning, longest_silence_ms: longestSilenceMs,
   }
