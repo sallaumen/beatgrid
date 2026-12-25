@@ -24,11 +24,11 @@ stdout (one JSON object per line):
 """
 import sys
 import json
-import subprocess
 import numpy as np
 import librosa
 
 from beat_tracking import tempo_and_beats
+from audio_decode import decode_pcm, duration_ms
 from musical_opening import recorded_opening
 from musical_ending import recorded_mix_out
 
@@ -47,21 +47,9 @@ def progress(stage, done, total):
     emit({"progress": {"stage": stage, "done": done, "total": total}})
 
 
-def duration_ms(path):
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=nokey=1:noprint_wrappers=1", path],
-        capture_output=True, text=True, check=True,
-    ).stdout.strip()
-    return int(float(out) * 1000)
-
-
 def decode(path):
     """Decode the whole file to mono float32 at SR via ffmpeg."""
-    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-i", path,
-           "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"]
-    raw = subprocess.run(cmd, capture_output=True, check=True).stdout
-    return np.frombuffer(raw, dtype=np.float32)
+    return decode_pcm(path, output=["-ac", "1", "-ar", str(SR)])
 
 
 def beat_grid(y):

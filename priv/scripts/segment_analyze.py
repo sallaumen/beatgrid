@@ -24,6 +24,8 @@ import subprocess
 import numpy as np
 import librosa
 
+from audio_decode import decode_command, decode_pcm, duration_ms, samples
+
 MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
 MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
 
@@ -46,34 +48,18 @@ def progress(stage, done, total):
     emit({"progress": {"stage": stage, "done": done, "total": total}})
 
 
-def duration_ms(path):
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=nokey=1:noprint_wrappers=1", path],
-        capture_output=True, text=True, check=True,
-    ).stdout.strip()
-    return int(float(out) * 1000)
-
-
 def decode_window(path, start_ms, dur_ms, sr):
     """Decode [start_ms, start_ms+dur_ms) to a mono float32 array via ffmpeg."""
-    cmd = [
-        "ffmpeg", "-v", "error", "-nostdin",
-        "-ss", f"{start_ms / 1000:.3f}", "-t", f"{dur_ms / 1000:.3f}",
-        "-i", path, "-ac", "1", "-ar", str(sr), "-f", "f32le", "-",
-    ]
-    raw = subprocess.run(cmd, capture_output=True, check=True).stdout
-    return np.frombuffer(raw, dtype=np.float32)
+    return decode_pcm(path, seek=["-ss", f"{start_ms / 1000:.3f}", "-t", f"{dur_ms / 1000:.3f}"],
+                      output=["-ac", "1", "-ar", str(sr)])
 
 
 def coarse_features(path, dur_ms):
     """Stream a coarse mono PCM at COARSE_SR through ffmpeg, computing one feature
     column per COARSE_HOP_S. Memory bounded to one hop chunk + the compact matrix."""
     hop = int(COARSE_SR * COARSE_HOP_S)
-    cmd = [
-        "ffmpeg", "-v", "error", "-nostdin", "-i", path,
-        "-ac", "1", "-ar", str(COARSE_SR), "-f", "f32le", "-",
-    ]
+    cmd = decode_command(path, output=["-ac", "1", "-ar", str(COARSE_SR)])
+    received = False
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
     cols = []
     total = max(1, dur_ms // 1000)
@@ -82,7 +68,8 @@ def coarse_features(path, dur_ms):
             buf = proc.stdout.read(hop * 4)  # 4 bytes per float32
             if not buf:
                 break
-            y = np.frombuffer(buf, dtype=np.float32)
+            y = samples(buf)
+            received = True
             if len(y) < COARSE_SR // 2:  # < 0.5 s tail: skip
                 break
             chroma = librosa.feature.chroma_cqt(y=y, sr=COARSE_SR).mean(axis=1)
@@ -95,6 +82,8 @@ def coarse_features(path, dur_ms):
         proc.wait()
     if proc.returncode != 0:
         raise RuntimeError(f"ffmpeg failed in coarse_features with exit code {proc.returncode}")
+    if not received:
+        raise RuntimeError("ffmpeg returned no audio")
     if not cols:
         return np.zeros((20, 1))
     feat = np.array(cols).T
