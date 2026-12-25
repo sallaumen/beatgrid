@@ -390,7 +390,8 @@ class Deck {
       this.el.load()
     }
     // WebKit can carry a seek made without metadata into the next resource.
-    if (failedBackup) this.el.currentTime = Math.max(0, atMs / 1000)
+    // An open file stays where the DJ parked it until it is told otherwise.
+    if (failedBackup || open) this.el.currentTime = Math.max(0, atMs / 1000)
     this._pendingSeekMs = atMs
     this._readyToken = token
     retainScratch(this, track.id)
