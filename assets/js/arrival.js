@@ -16,6 +16,21 @@ const visible = node => Boolean(node?.getClientRects().length)
 const booth = () => byId("dj-booth")
 const keyForRecovery = "beatgrid:arrival-since"
 
+const receiptKey = "beatgrid:arrival-receipt"
+
+// Only an acknowledged edit can bring Undo back. Never replay a command.
+function takeReceipt(since) {
+  try {
+    const data = sessionStorage.getItem(receiptKey)
+    sessionStorage.removeItem(receiptKey)
+    const saved = JSON.parse(data)
+    if (saved?.since === since && saved?.done?.undo?.set === byId("dj-console")?.dataset.setId &&
+        saved?.done?.undo && Array.isArray(saved.done.undo.order) && Array.isArray(saved.done.undo.before) &&
+        Date.now() - since < 120000) return saved
+  } catch {}
+  return null
+}
+
 function message(text, tag = "p") {
   const el = document.createElement(tag)
   el.textContent = text
@@ -70,6 +85,15 @@ export default {
       if (this.job) this.tripMessage("Chegou “" + this.el.dataset.title + "”." +
         (this.context().queue && this.el.dataset.wave ? " C toca em seguida." : ""))
     }
+    if (this.job && this.restoring) {
+      const {job, track, done} = this.restoring
+      this.restoring = null
+      if (this.job === job && this.el.dataset.track === track && byId("dj-console")?.dataset.setId === done.undo.set) {
+        this.done = done
+        this.confirm()
+        this.expireLater()
+      }
+    }
     if (this.done) this.el.dataset.done = ""
     const canvas = byId("arrival-wave")
     if (this.canvas !== canvas) {
@@ -92,7 +116,13 @@ export default {
 
   remember() {
     this.since ||= Date.now()
-    try { sessionStorage.setItem(keyForRecovery, String(this.since)) } catch {}
+    try {
+      sessionStorage.setItem(keyForRecovery, String(this.since))
+      if (this.done && !this.pending) {
+        const {job, track} = this.el.dataset
+        sessionStorage.setItem(receiptKey, JSON.stringify({since: this.since, job, track, done: this.done}))
+      } else if (!this.restoring) sessionStorage.removeItem(receiptKey)
+    } catch {}
   },
 
   recover() {
@@ -101,7 +131,11 @@ export default {
       since ||= Number(sessionStorage.getItem(keyForRecovery))
       sessionStorage.removeItem(keyForRecovery)
     } catch {}
-    if (since) this.pushEvent("recover", {since})
+    if (since) {
+      const saved = takeReceipt(since)
+      if (!this.done && !this.pending) this.restoring = saved
+      this.pushEvent("recover", saved ? {since, job: Number(saved.job)} : {since})
+    }
     this.since = null
   },
 
