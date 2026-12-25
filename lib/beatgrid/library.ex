@@ -346,17 +346,15 @@ defmodule Beatgrid.Library do
     Repo.transact(fn ->
       with {:ok, current} <- lock_source(track),
            {:ok, deleted} <- Tracks.delete(current),
-           :ok <- if(shared_file?(current), do: :ok, else: remove_file(current)) do
+           :ok <- remove_file(current) do
         {:ok, deleted}
       end
     end)
   end
 
   defp remove_file(track) do
-    case File.rm(abs_path(track.rel_path)) do
-      {:error, :enoent} -> :ok
-      result -> result
-    end
+    result = if shared_file?(track), do: :ok, else: File.rm(abs_path(track.rel_path))
+    if result == {:error, :enoent}, do: :ok, else: result
   end
 
   @doc """

@@ -5,6 +5,7 @@ defmodule Beatgrid.Library.ImportTest do
   alias Beatgrid.Audio.Metadata
   alias Beatgrid.Library
   alias Beatgrid.Library.Tracks
+  alias Beatgrid.Sets.RecSetQuery
   alias Beatgrid.Workers.IntegrityCheckWorker
 
   setup :isolate_library_root
@@ -158,7 +159,7 @@ defmodule Beatgrid.Library.ImportTest do
         assert %{personal_note: "abre o baile", cue_points: [^marker]} = back
         assert {back.tag_artist, back.tag_title} == {"Trio", "Nome revisado"}
         assert back.file_size_bytes == byte_size(original)
-        assert [_seat] = Beatgrid.Sets.RecSetQuery.rows_for_track(song.id)
+        assert [_seat] = RecSetQuery.rows_for_track(song.id)
         assert_enqueued(worker: IntegrityCheckWorker, args: %{track_id: song.id, prepare: true})
 
         # and now it is in the library
