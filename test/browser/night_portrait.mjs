@@ -29,6 +29,9 @@ try {
     const save = page.locator('#night-save');
     await page.waitForFunction(() => document.querySelector('#night-save')?.disabled === false);
     assert.equal(await page.locator('.rec').count(), 5);
+    // Five records leave room for a name longer than its record: it takes a second line.
+    assert.deepEqual(await page.locator('.rec b').evaluateAll(names => names
+      .filter(el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 2).map(el => el.textContent)), []);
     assert.match(await page.locator('#night-stats').innerText(), /5 gravações .* 1 respiro .*1 não toca/);
     const drawn = await page.locator('#night-land').evaluate(canvas => {
       const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
