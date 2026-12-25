@@ -86,6 +86,109 @@ for (const scenario of ["manual fader", "outgoing ended", "decoded outgoing"]) {
   })
 }
 
+const settle = async () => { for (let i = 0; i < 10; i++) await null }
+
+async function silentMs(rig, seconds) {
+  let silent = 0
+  for (let ms = 0; ms < seconds * 1000; ms += 100) {
+    rig.run(100)
+    await settle()
+    if (!rig.engine.programDeck()) silent += 100
+  }
+  return silent
+}
+
+for (const [curve, type, hand] of [
+  ["smooth", "crossfade", 1], ["smooth", "echo", 1], ["smooth", "filter", 1], ["sharp", "crossfade", .92],
+]) {
+  test(`${type} fails with the ${curve} fader already at ${hand}: the old record is heard again`, async t => {
+    const events = []
+    const rig = await engineRig(t, {transitionCancelled: e => events.push(e), deckError: e => events.push(e)})
+    const {engine, track, b, run} = rig
+    engine.setCrossfaderCurve(curve)
+    engine.setTransitionLength(8)
+    engine.loadDeck("a", track("first"), {autoplay: true})
+    await settle()
+    engine.loadDeck("b", track("broken"))
+    assert.ok(engine.fireManual(type).ok)
+    await settle()
+    run(1500)
+    engine.setCrossfader(hand)
+    run(300)
+    b.error = {code: 3}
+    b.dispatchEvent(new Event("error"))
+    assert.equal(await silentMs(rig, 10), 0)
+    assert.deepEqual(events, [{deck: "a", trackId: "first", failedTrackId: "broken"}])
+    assert.equal(engine.programDeck(), "a")
+  })
+}
+
+test("the new record breaks under the hand nudging it: the old one goes on", async t => {
+  const events = []
+  const rig = await engineRig(t, {transitionCancelled: e => events.push(e), deckError: e => events.push(e)})
+  const {engine, track, b, run} = rig
+  engine.setTransitionLength(8)
+  engine.loadDeck("a", track("first"), {autoplay: true})
+  await settle()
+  engine.loadDeck("b", track("broken"))
+  assert.ok(engine.fireManual("crossfade").ok)
+  await settle()
+  run(1500)
+  engine.jogTouch("b", true)
+  run(200)
+  b.error = {code: 3}
+  b.dispatchEvent(new Event("error"))
+  run(300)
+  engine.jogTouch("b", false)
+  assert.equal(await silentMs(rig, 10), 0)
+  assert.deepEqual(events, [{deck: "a", trackId: "first", failedTrackId: "broken"}])
+})
+
+test("a hand mix whose new record breaks goes back to the one still running behind the fader", async t => {
+  const events = []
+  const rig = await engineRig(t, {deckError: e => events.push(["error", e.deck, e.wasPlaying]),
+    deckStarted: e => events.push(["started", e.deck])})
+  const {engine, track, b, run} = rig
+  engine.loadDeck("a", track("first"), {autoplay: true})
+  await settle()
+  engine.setCrossfader(0)
+  engine.loadDeck("b", track("broken"))
+  engine.playPause("b")
+  await settle()
+  run(2000)
+  engine.setCrossfader(1)
+  run(2000)
+  assert.equal(engine.programDeck(), "b")
+  events.length = 0
+  b.error = {code: 3}
+  b.dispatchEvent(new Event("error"))
+  assert.equal(await silentMs(rig, 10), 0)
+  assert.equal(engine.programDeck(), "a")
+  assert.deepEqual(events, [["started", "a"], ["error", "b", false]])
+})
+
+test("a PLAY refused as the hand lets go in the overlap cancels the old fade too", async t => {
+  const events = []
+  const rig = await engineRig(t, {playRefused: e => events.push(["refused", e.deck]),
+    transitionCancelled: e => events.push(["cancelled", e.deck])})
+  const {engine, track, b, run} = rig
+  engine.setTransitionLength(8)
+  engine.loadDeck("a", track("first"), {autoplay: true})
+  await settle()
+  engine.loadDeck("b", track("second"))
+  assert.ok(engine.fireManual("crossfade").ok)
+  await settle()
+  run(1500)
+  engine.jogTouch("b", true)
+  run(200)
+  b.play = () => Promise.reject(new DOMException("refused", "NotAllowedError"))
+  engine.jogTouch("b", false)
+  await settle()
+  assert.equal(await silentMs(rig, 15), 0)
+  assert.equal(engine.programDeck(), "a")
+  assert.deepEqual(events, [["cancelled", "a"], ["refused", "b"]])
+})
+
 // Trace 151, playLive2. A normal cancellation retains its original media handback.
 test("manual cancellation still resumes a paused receiver from the decoded position", async t => {
   const {engine, track, a, run} = await engineRig(t)
