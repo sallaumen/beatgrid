@@ -35,27 +35,28 @@ export function createRemixHeadroom(ctx, input, output) {
     const now = ctx.currentTime, gain = mix.gain, current = gain.value
     windows = windows.filter(w => w.end > now)
     const edges = new Set([now + EDGE_S])
-    for (const {start, end} of windows) {
-      for (const time of [start, start + EDGE_S, end - EDGE_S, end]) if (time > now) edges.add(time)
+    for (const {start, end, closeS} of windows) {
+      for (const time of [start, start + EDGE_S, end - closeS, end]) if (time > now) edges.add(time)
     }
     gain.cancelScheduledValues(now)
     gain.setValueAtTime(current, now)
     for (const time of [...edges].sort((a, b) => a - b)) {
       // Overlapping effects share one correction; a ringing Dub keeps its own window.
       const strength = windows.reduce((max, w) => Math.max(max,
-        Math.min(1, (time - w.start) / EDGE_S, (w.end - time) / EDGE_S)), 0)
+        Math.min(1, (time - w.start) / EDGE_S, (w.end - time) / w.closeS)), 0)
       gain.linearRampToValueAtTime(strength, time)
     }
   }
 
   return {
-    protect(start, end, tailS = 0, {coverEdges = false, coverStart = coverEdges} = {}) {
+    // closeS: how long the fade out before `end` takes.
+    protect(start, end, tailS = 0, {coverEdges = false, coverStart = coverEdges, closeS = EDGE_S} = {}) {
       if (!mix) connect()
       // A looping filter can peak on the wrap itself. Finish fading in
       // before its first sample and only fade out after its last.
       // A filter switched in at `start` peaks from its first sample: coverStart finishes the
       // fade in before it and still ends on `end`, where the record returns uncorrected.
-      const window = {start: coverStart ? start - EDGE_S : start, end: coverEdges ? end + EDGE_S : end}
+      const window = {start: coverStart ? start - EDGE_S : start, end: coverEdges ? end + EDGE_S : end, closeS}
       windows.push(window)
       schedule()
       return () => {

@@ -178,6 +178,44 @@ test("the headroom guard is on through a peak effect's block and through a Dub's
   assert.ok(mix.gain.value < 1e-6)
 })
 
+test("the headroom guard is whole from Queda's first filtered sample to its last, and gone on the one", async t => {
+  const rig = await fxRig(t), {fx, ctx} = rig
+  assert.equal(fx.fire("queda", block(10_000, 12_000)).ok, true)
+  playTo(rig, 10_001)
+  assert.equal(created(ctx, "shaper").length, 1, "the Queda is guarded")
+  const [mix] = [...created(ctx, "shaper")[0].outputs]
+  for (const ms of [10_001, 11_000, 11_996]) {
+    playTo(rig, ms)
+    assert.ok(Math.abs(mix.gain.value - 1) < 1e-6, `the correction is at ${mix.gain.value.toFixed(2)} at ${ms} ms`)
+  }
+  playTo(rig, 12_001)
+  assert.ok(mix.gain.value < 1e-6, "the one is the record's own")
+})
+
+test("the headroom guard covers a plain Salão through its rest, and through the room a cancel leaves ringing", async t => {
+  const rig = await fxRig(t), {fx, events, ctx} = rig
+  const line = {ms: 12_000, voice_end_ms: 13_000, gap_ms: 3_000, label: "Uma frase"}
+  assert.equal(fx.fire("salao", {lyrics: [line], move: {id: "room", fromMs: 12_750, landMs: 13_000, rest: {fromMs: 13_000, toMs: 16_000}}}).ok, true)
+  playTo(rig, 14_500)
+  assert.ok(Math.abs(fx.rack().room.ret.gain.value - events.at(-1).plan.returnLevel) < 1e-6, "the room is fully open")
+  assert.equal(created(ctx, "shaper").length, 1, "the Salão is guarded")
+  const [mix] = [...created(ctx, "shaper")[0].outputs]
+  assert.ok(Math.abs(mix.gain.value - 1) < 1e-6)
+  playTo(rig, 16_200)
+  assert.ok(mix.gain.value < 1e-6, "and the record is let go with the rest")
+
+  // No measured rest: a cancel shuts the send and the room empties by itself.
+  assert.equal(fx.fire("salao", {}).ok, true)
+  const room = events.at(-1)
+  playTo(rig, room.startMs + 600)
+  fx.fire("salao")
+  assert.equal(fx.state("salao"), "off")
+  playTo(rig, room.startMs + 2_000)
+  assert.ok(Math.abs(mix.gain.value - 1) < 1e-6, "the guard stays while the room empties")
+  playTo(rig, room.plan.tailEndMs + 200)
+  assert.ok(mix.gain.value < 1e-6)
+})
+
 test("Suspensão declines a passage with no peak headroom and never adds more than the passage has left", () => {
   assert.equal(suspensionProfile(tone(44_100, 4, 0.85), 0, 4_000), null, "a peak at 0.85 leaves no room for added partials")
   for (const level of [0.3, 0.6, 0.78]) {
