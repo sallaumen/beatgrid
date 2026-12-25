@@ -27,6 +27,7 @@ defmodule BeatgridWeb.TrackLive do
   alias Beatgrid.Operations
   alias Beatgrid.Playback
   alias Beatgrid.Repertoire
+  alias Beatgrid.Rescue
   alias Beatgrid.Sets
   alias Beatgrid.VocalReview
 
@@ -388,6 +389,19 @@ defmodule BeatgridWeb.TrackLive do
     end
   end
 
+  def handle_event("reread_file", _params, socket) do
+    case Rescue.reread(socket.assigns.track) do
+      {:ok, _track} ->
+        {:noreply,
+         socket
+         |> reload()
+         |> assign(toast: {:ok, "Arquivo lido. Ele toca até o fim."})}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, toast: {:error, reread_error(reason)})}
+    end
+  end
+
   def handle_event("opening_choice", %{"action" => action, "key" => key}, socket) do
     track = socket.assigns.track
     info = MusicalOpening.info(track)
@@ -500,6 +514,15 @@ defmodule BeatgridWeb.TrackLive do
   def handle_event(event, _, socket)
       when event in ~w(prepare_delete cancel_delete delete_track),
       do: {:noreply, assign(socket, deletion: nil)}
+
+  defp reread_error(:different_take),
+    do:
+      "O arquivo tem outra duração. Pode ser outra gravação. Para tirar daqui, mova a faixa para a quarentena."
+
+  defp reread_error(:copy_corrupt), do: "O arquivo não toca até o fim. Nada mudou aqui."
+  defp reread_error(:copy_changed), do: "O arquivo mudou durante a leitura. Tente de novo."
+  defp reread_error(:source_missing), do: "Arquivo de áudio não encontrado."
+  defp reread_error(_reason), do: "Não foi possível ler o arquivo. Tente de novo."
 
   defp deletion_error(socket, reason) do
     socket = if reason in [:source_missing, :source_changed], do: reload(socket), else: socket
@@ -1647,6 +1670,23 @@ defmodule BeatgridWeb.TrackLive do
                     class="rounded-md border border-white/10 bg-input px-3 py-1.5 text-body font-semibold text-ink-secondary hover:text-ink"
                   >
                     Mover para a quarentena
+                  </button>
+                </div>
+                <div
+                  :if={@track.status != :missing}
+                  class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/6 pt-3"
+                >
+                  <p class="min-w-0 flex-1 basis-64 text-body-sm text-ink-muted">
+                    Outro programa gravou neste arquivo? Leia de novo para poder apagar ou usar no Resgate. Título e artista daqui não mudam.
+                  </p>
+                  <button
+                    id="reread-file"
+                    type="button"
+                    phx-click="reread_file"
+                    phx-disable-with="Lendo…"
+                    class="rounded-md border border-white/10 bg-input px-3 py-1.5 text-body font-semibold text-ink-secondary hover:text-ink"
+                  >
+                    Ler este arquivo de novo
                   </button>
                 </div>
                 <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/6 pt-3">
