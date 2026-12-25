@@ -150,6 +150,37 @@ try {
   await playing(page, first, during.at + 0.1)
   assert.ok(await audio.evaluate(el => el === document.querySelector("#dj-audio-a")))
 
+  // On a phone the night is one song a row, starting at the one on air.
+  // The records last twelve seconds: go back so the opener outlasts this check.
+  await page.evaluate(() => window.__djEngine.decks.a.seek(1))
+  const desk = page.viewportSize()
+  await page.setViewportSize({width: 375, height: 812})
+  const nightButton = page.locator("#dj-night-focus")
+  await nightButton.click()
+  await map.waitFor()
+  await map.locator(".night-line").first().waitFor()
+  const phone = await map.evaluate(el => ({
+    wider: document.documentElement.scrollWidth - innerWidth,
+    top: el.getBoundingClientRect().top < innerHeight / 2,
+    rows: [...el.querySelectorAll(".night-line")].map(line => line.querySelectorAll(".night-tune").length),
+    air: el.querySelector(".night-measure strong").textContent,
+    next: el.querySelector(".night-who strong").textContent,
+    decks: document.querySelector(".dj-booth-stage").checkVisibility(),
+  }))
+  assert.deepEqual(phone, {wider: 0, top: true, rows: [1, 1], air: "Abertura", next: "2  Fecho", decks: false})
+  // Turning the phone, or the window growing past it, keeps the night open.
+  await page.setViewportSize({width: 812, height: 375})
+  assert.ok(await map.isVisible())
+  await page.setViewportSize(desk)
+  assert.ok(await map.isVisible())
+  await page.setViewportSize({width: 375, height: 812})
+  await nightButton.click()
+  await map.waitFor({state: "hidden"})
+  assert.ok(await page.locator(".dj-booth-stage").isVisible())
+  await page.setViewportSize(desk)
+  await playing(page, first, 1.1)
+  assert.ok(await audio.evaluate(el => el === document.querySelector("#dj-audio-a")))
+
   const paints = deck => page.locator(`#dj-wave-${deck}`).evaluate(async canvas => {
     const ctx = canvas.getContext("2d")
     const clear = ctx.clearRect

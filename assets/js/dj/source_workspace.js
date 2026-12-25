@@ -27,7 +27,7 @@ export function mountSourceWorkspace(booth, context) {
   const search = () => booth.querySelector("#dj-lib-query")
   const nightButton = booth.querySelector("#dj-night-focus")
   const inNight = () => booth.dataset.sourceFocus === "night"
-  const night = nightButton && mountNight({...context, booth, openSources, showDesk})
+  const night = nightButton && mountNight({...context, booth, wide: available, openSources, showDesk})
   let previous = false
   const inSources = () => booth.dataset.sourceFocus === "true"
   const catalog = booth.querySelector("#dj-lib-list")
@@ -109,9 +109,9 @@ export function mountSourceWorkspace(booth, context) {
 
   booth.addEventListener("dj:locate-queue-track", event => event.target.focus(), options)
   function toggleNight() {
-    if (!available.matches || !night) return
+    if (!night) return
     if (inNight()) {
-      if (previous) openSources()
+      if (previous && available.matches) openSources()
       else { showDesk(); nightButton.focus({preventScroll: true}) }
       return
     }
@@ -126,7 +126,8 @@ export function mountSourceWorkspace(booth, context) {
   sources.addEventListener("click", openSources, options)
   desk.addEventListener("click", showDesk, options)
   available.addEventListener("change", event => {
-    if (!event.matches) showDesk()
+    // The night has its own phone layout; the sources only stand beside the decks when wide.
+    if (!event.matches && inSources()) showDesk()
   }, options)
   win.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.isComposing ||
@@ -134,7 +135,7 @@ export function mountSourceWorkspace(booth, context) {
     const target = event.target
     if (target.closest?.("#dj-preflight, [role=dialog]")) return
     const field = target.matches?.("input, textarea, select, [contenteditable=true]") || target.isContentEditable
-    if (available.matches && night && !field && event.key.toLowerCase() === "m" && !event.shiftKey) {
+    if (night && !field && event.key.toLowerCase() === "m" && !event.shiftKey) {
       event.preventDefault()
       if (!event.repeat) toggleNight()
       return
