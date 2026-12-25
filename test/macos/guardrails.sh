@@ -1,0 +1,79 @@
+#!/bin/bash
+# Run the actual launcher in a disposable HOME. Even a regression reaches only doubles.
+set -euo pipefail
+launcher=${1:?launcher}
+sandbox=$(mktemp -d)
+trap 'rm -rf "$sandbox"' EXIT
+export HOME="$sandbox/Ação [1]"
+state="$HOME/.beatgrid-mac"
+package="$state/mac-1"
+mkdir -p "$package/bin"
+cp "$launcher" "$package/desktop"
+echo fixture > "$package/runtime.lock"
+key=$(shasum -a 256 "$package/runtime.lock" | cut -c1-16)
+tools="$state/tools-$key"
+mkdir -p "$tools/bin"
+touch "$tools/.ready"
+cat > "$sandbox/inert" <<'SH'
+#!/bin/bash
+echo "${0##*/}" >> "$HOME/called"
+exit 88
+SH
+chmod +x "$sandbox/inert"
+for program in ffmpeg ffprobe postgres initdb pg_ctl pg_dump pg_restore python3 yt-dlp; do
+  cp "$sandbox/inert" "$tools/bin/$program"
+done
+cp "$sandbox/inert" "$package/micromamba"
+cp "$sandbox/inert" "$package/bin/beatgrid"
+
+# Reserve no port. Only test failure paths, with an unused port on loopback.
+export BEATGRID_MAC_PORT=0
+failures=0
+refuse() {
+  local mode=$1 message=$2
+  rm -f "$HOME/called"
+  if /bin/bash "$package/desktop" "$mode" 2>"$sandbox/error" ||
+    ! grep -qF "$message" "$sandbox/error" || [[ -e "$HOME/called" ]]; then
+    echo "$mode did not stop before using tools ($message)" >&2
+    failures=$((failures+1))
+  fi
+}
+
+# A brand new install reaches the inert initdb.
+if /bin/bash "$package/desktop" install; then exit 1; fi
+grep -qx initdb "$HOME/called"
+for marker in seeded installed previous.dump; do
+  echo preserved > "$state/$marker"
+  for action in prepare start install; do
+    refuse "$action" "banco de dados"
+    grep -qx preserved "$state/$marker"
+  done
+  rm "$state/$marker"
+done
+
+mkdir -p "$state/database"
+echo 16 > "$state/database/PG_VERSION"
+rm "$state/database.key"
+for action in prepare start install; do
+  refuse "$action" "database.key"
+  if [[ -e "$state/database.key" ]]; then
+    echo "overwrote the missing key" >&2
+    failures=$((failures+1))
+    rm "$state/database.key"
+  fi
+done
+
+# Preparing an update must fail before the launcher stops the current version.
+echo fixture > "$state/database.key"
+rm -f "$HOME/called"
+/bin/bash "$package/desktop" prepare
+test ! -e "$HOME/called"
+for binary in ffprobe pg_restore; do
+  mv "$tools/bin/$binary" "$sandbox/$binary"
+  for action in prepare start install; do
+    refuse "$action" "$binary"
+  done
+  mv "$sandbox/$binary" "$tools/bin/$binary"
+done
+
+exit "$failures"
