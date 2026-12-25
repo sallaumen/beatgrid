@@ -8,7 +8,7 @@ defmodule BeatgridWeb.LibraryLive do
 
   alias Beatgrid.Analysis
   alias Beatgrid.Library
-  alias Beatgrid.Library.{GenreFolders, Health, NameSync, Tracks}
+  alias Beatgrid.Library.{GenreFolders, Health, NameSync, TempoReference, Tracks}
   alias Beatgrid.Loudness
   alias Beatgrid.Markers
   alias Beatgrid.Operations
@@ -1094,8 +1094,8 @@ defmodule BeatgridWeb.LibraryLive do
   defp reference_scope(nil, _filters), do: %{}
 
   defp reference_scope(%{bpm: bpm, camelot: camelot}, filters) do
-    reach = bpm * reference_span(filters) / 100
-    tempo = %{bpm_min: to_string(bpm - reach), bpm_max: to_string(bpm + reach)}
+    # Leave the manual range in the URL for Acervo and for releasing the reference.
+    tempo = %{bpm_min: nil, bpm_max: nil, bpm_reference: {bpm, reference_span(filters)}}
 
     if camelot && !filters[:any_key],
       do: Map.merge(tempo, %{camelot: camelot, camelot_compatible: true}),
@@ -1109,7 +1109,7 @@ defmodule BeatgridWeb.LibraryLive do
 
   defp load_reference(id) do
     with [track] <- Tracks.library(%{ids: [id]}),
-         %{bpm: bpm} = heard when is_number(bpm) <- Library.effective(track) do
+         %{bpm: bpm} = heard when is_number(bpm) and bpm > 0 <- Library.effective(track) do
       %{id: id, track: track, bpm: bpm, camelot: heard.camelot}
     else
       _ -> nil
@@ -2373,7 +2373,9 @@ defmodule BeatgridWeb.LibraryLive do
         >
           {track.tag_album}
         </span>
-        <.tempo_fader :if={@reference} bpm={bpm(track)} reference={@reference} reach={@reach} />
+        <% pitch =
+          @reference && TempoReference.nearest(Library.effective(track).bpm, @reference.bpm, @reach) %>
+        <.tempo_fader :if={pitch} pitch={pitch} />
         <span
           :if={@mixing?}
           class="lib-length text-right font-mono text-body-sm tabular-nums text-ink-secondary"
@@ -2381,7 +2383,12 @@ defmodule BeatgridWeb.LibraryLive do
           {length_label(track)}
         </span>
         <.row_wave :if={!@mixing?} track={track} />
-        <span class="text-right font-mono text-body text-primary">{bpm(track)}</span>
+        <span class="lib-tempo text-right font-mono text-body text-primary">
+          <span :if={pitch && elem(pitch, 0) != :original} class="text-ink-secondary">
+            {if elem(pitch, 0) == :half, do: "½", else: "2×"}
+          </span>
+          {bpm(track)}
+        </span>
         <div :if={@reference} class="flex min-w-0 items-center gap-2">
           <.camelot_seal value={camelot(track)} />
           <span class="truncate text-caption text-ink-muted">
@@ -2537,25 +2544,24 @@ defmodule BeatgridWeb.LibraryLive do
     """
   end
 
-  attr :bpm, :any, required: true
-  attr :reference, :map, required: true
-  attr :reach, :integer, required: true
+  attr :pitch, :any, required: true
 
-  # The reference is the fader at rest; every other record is where the pitch would have to go.
-  defp tempo_fader(assigns) do
-    delta = if is_number(assigns.bpm), do: assigns.bpm - assigns.reference.bpm, else: 0
-    reach = assigns.reference.bpm * assigns.reach / 100
-
+  defp tempo_fader(%{pitch: {pulse, delta, position}} = assigns) do
     assigns =
       assign(assigns,
+        pulse: pulse,
         label: signed_tempo(round(delta)),
-        at: (delta / reach) |> max(-1.0) |> min(1.0) |> Float.round(3)
+        at: position |> max(-1.0) |> min(1.0) |> Float.round(3)
       )
 
     ~H"""
     <div class="lib-fader" style={"--at:#{@at}"}>
       <span class="lib-fader-label">
-        {@label}<span class="sr-only"> BPM em relação à referência</span>
+        {@label}<span class="block text-caption text-ink-muted">BPM</span><span class="sr-only">{case @pulse do
+          :half -> " em relação à metade do andamento da referência"
+          :double -> " em relação ao dobro do andamento da referência"
+          :original -> " em relação à referência"
+        end}</span>
       </span>
       <span class="lib-fader-lane" aria-hidden="true"></span>
     </div>

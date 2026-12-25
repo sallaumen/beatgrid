@@ -328,6 +328,46 @@ defmodule Beatgrid.Library.TrackQueryTest do
       assert [_, _] = ids
     end
 
+    test "the reference pitch range scales with each pulse and uses the effective BPM" do
+      half = insert(:track, bpm_detected: 47.0)
+      same = insert(:track, bpm_manual: 106.0, bpm_detected: 130.0)
+      double = insert(:track, soundcharts_song: build(:soundcharts_song, tempo_bpm: 212.0))
+      insert(:track, bpm_manual: 53.1, bpm_detected: 50.0)
+      insert(:track, bpm_detected: 93.9)
+      insert(:track, bpm_detected: 187.9)
+      insert(:track, bpm_detected: 212.1)
+      insert(:track, status: :missing, bpm_detected: 100.0)
+      insert(:track, bpm_detected: nil)
+
+      filters = %{bpm_reference: {100.0, 6}, sort: {:bpm, :asc}}
+
+      assert %{tracks: [middle], total: 3} =
+               TrackQuery.library_page(Map.merge(filters, %{offset: 1, limit: 1}))
+
+      assert middle.id == same.id
+
+      assert Enum.sort(TrackQuery.library_ids(filters)) ==
+               Enum.sort([half.id, same.id, double.id])
+
+      assert TrackQuery.count_library(filters) == 3
+    end
+
+    test "all three windows respect the other filters and normal BPM bounds stay literal" do
+      original = insert(:track, bpm_manual: 70.0, rating: 8, camelot_manual: "8A")
+      matched = insert(:track, bpm_manual: 140.0, rating: 9, camelot_manual: "8B")
+      insert(:track, bpm_manual: 140.0, rating: 2, camelot_manual: "8A")
+      insert(:track, bpm_manual: 35.0, rating: 9, camelot_manual: "3B")
+      insert(:track, bpm_manual: 108.0, rating: 9, camelot_manual: "8A")
+
+      filters = %{rating_min: "7", camelot: "8A", camelot_compatible: true}
+      ids = TrackQuery.library_ids(Map.put(filters, :bpm_reference, {70.0, 6}))
+      assert Enum.sort(ids) == Enum.sort([original.id, matched.id])
+
+      assert TrackQuery.library_ids(Map.merge(filters, %{bpm_min: "65", bpm_max: "75"})) == [
+               original.id
+             ]
+    end
+
     test "sorts by a chosen field + direction (nils last)" do
       fast =
         insert(:track,
