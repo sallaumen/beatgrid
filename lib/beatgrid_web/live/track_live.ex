@@ -3,7 +3,7 @@ defmodule BeatgridWeb.TrackLive do
   use BeatgridWeb, :live_view
 
   import BeatgridWeb.UI
-  import BeatgridWeb.UI.Format, only: [timecode: 1]
+  import BeatgridWeb.UI.Format, only: [counted: 3, timecode: 1]
   import BeatgridWeb.RecommendationComponents, only: [rec_row: 1]
 
   alias Beatgrid.Analysis
@@ -2777,7 +2777,7 @@ defmodule BeatgridWeb.TrackLive do
         Map.merge(item, %{tone: :idle, state: "Sem voz transcrita"})
 
       true ->
-        Map.merge(item, %{tone: :ok, state: "#{length(lines)} linhas"})
+        Map.merge(item, %{tone: :ok, state: counted(length(lines), "linha", "linhas")})
     end
   end
 
