@@ -6,6 +6,41 @@ defmodule BeatgridWeb.SetGroupLiveTest do
   alias Beatgrid.{GroupSessions, SetGroups, Sets}
   alias Beatgrid.Library.Track
 
+  test "a saved queue shows its first divergence without touching the decks or the queue", %{
+    conn: conn
+  } do
+    a = insert(:track, tag_title: "Feira")
+    b = insert(:track, tag_title: "Fogueira")
+    {:ok, first} = Sets.create_filled("Abertura", [a])
+    {:ok, last} = Sets.create_filled("Volta", [b, a])
+    {:ok, group} = SetGroups.create("Baile", :planner)
+    for set <- [first, last], do: SetGroups.link(group.id, set.id, nil, :planner)
+    [_, right] = SetGroups.plan(group.id).blocks
+    {:ok, session} = GroupSessions.start(group.id, :planner)
+
+    {:ok, view, _} = live(conn, ~p"/grupos/#{group.id}")
+    view |> element("#group-saved") |> render_click()
+    compare = "#compare-#{session.id}"
+    view |> element(compare) |> render_click()
+    assert has_element?(view, "#queue-comparison", "Mesmas faixas na mesma ordem")
+    Sets.broadcast_set_changed(session.id)
+    refute has_element?(view, "#queue-comparison")
+    view |> element(compare) |> render_click()
+    assert has_element?(view, "#queue-comparison", "Mesmas faixas na mesma ordem")
+    {:ok, _} = SetGroups.move(group.id, right.id, 1, :planner)
+    refute has_element?(view, "#queue-comparison")
+    view |> element("#group-repeats") |> render_click()
+    assert has_element?(view, "#repeat-breakdown", "ordem atual")
+    assert has_element?(view, "#repeat-breakdown li", "Em seguida")
+    view |> element(compare) |> render_click()
+    assert has_element?(view, "#queue-comparison", "Primeira diferença na faixa 1")
+    assert has_element?(view, "#queue-comparison [data-saved]", "Feira")
+    assert has_element?(view, "#queue-comparison [data-planned]", "Fogueira")
+    assert Enum.map(GroupSessions.entries(session), & &1.track.id) == [a.id, b.id, a.id]
+    view |> element(compare) |> render_click()
+    refute has_element?(view, "#queue-comparison")
+  end
+
   test "the planner locates both ends of a repeat and refreshes when the order changes", %{
     conn: conn
   } do

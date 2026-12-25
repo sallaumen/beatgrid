@@ -3,6 +3,16 @@ defmodule Beatgrid.SetGroups.PlanTest do
 
   alias Beatgrid.SetGroups.Plan
 
+  test "first difference compares recording IDs including repeated tracks and a missing tail" do
+    a = track("a", 120_000)
+    b = track("b", 120_000)
+    blocks = [block("1", "start", [a, b]), block("2", "end", [a])]
+    assert Plan.first_difference(blocks, [a, b, a]) == nil
+    assert %{position: 2, planned: ^b, saved: ^a} = Plan.first_difference(blocks, [a, a, b])
+    assert %{position: 3, planned: ^a, saved: nil} = Plan.first_difference(blocks, [a, b])
+    assert %{position: 4, planned: nil, saved: ^b} = Plan.first_difference(blocks, [a, b, a, b])
+  end
+
   test "each replay starts at the previous occurrence, even when a set is linked twice" do
     a = track("a", 120_000)
 
