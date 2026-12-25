@@ -23,6 +23,8 @@ defmodule BeatgridWeb.RecSetLive do
   alias BeatgridWeb.{TrackIdentity, TrackNavigation}
   alias Phoenix.LiveView.JS
 
+  @plan_defaults %{"mode" => "duration", "duration_minutes" => "300", "track_count" => "96"}
+
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket) do
@@ -60,8 +62,7 @@ defmodule BeatgridWeb.RecSetLive do
        sets_open: true,
        plan_presets: Sets.plan_presets(),
        max_plan_tracks: Sets.max_plan_tracks(),
-       plan_preset: "custom",
-       plan_prefill: Sets.preset_fields("custom"),
+       plan_params: Map.merge(@plan_defaults, preset_params("custom")),
        planning_sets: MapSet.new(),
        subscribed_sets: MapSet.new()
      )
@@ -1072,11 +1073,15 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_event("fill", _params, socket), do: {:noreply, socket}
 
-  # Picking a preset pre-fills the studio controls (its allowed/excluded styles +
-  # arc shape); the DJ then adjusts freely on top.
-  def handle_event("preset_changed", %{"preset" => key}, socket) do
-    {:noreply, assign(socket, plan_preset: key, plan_prefill: Sets.preset_fields(key))}
+  # The form is drawn from what the DJ last sent, or every redraw would reset it.
+  # Picking a preset pre-fills its styles and arc shape; the DJ then adjusts
+  # freely on top.
+  def handle_event("plan_changed", %{"_target" => ["preset"], "preset" => key} = params, socket) do
+    {:noreply, assign(socket, :plan_params, Map.merge(params, preset_params(key)))}
   end
+
+  def handle_event("plan_changed", params, socket),
+    do: {:noreply, assign(socket, :plan_params, params)}
 
   # O plano roda fora do processo da página: a UI segue viva ("Planejando…"),
   # e um plano que falhe volta como flash — a transação em Sets.plan garante
@@ -1089,7 +1094,9 @@ defmodule BeatgridWeb.RecSetLive do
     verb = if params["fill_mode"] == "append", do: "estendido", else: "planejado"
 
     {:noreply,
-     start_set_operation(socket, {:plan, set.id, verb}, fn -> Sets.plan(set, params) end)}
+     socket
+     |> assign(:plan_params, params)
+     |> start_set_operation({:plan, set.id, verb}, fn -> Sets.plan(set, params) end)}
   end
 
   def handle_event("plan_set", _params, socket), do: {:noreply, socket}
@@ -1208,6 +1215,16 @@ defmodule BeatgridWeb.RecSetLive do
   end
 
   def handle_event("dismiss_toast", _params, socket), do: {:noreply, assign(socket, toast: nil)}
+
+  defp preset_params(key) do
+    fields = Sets.preset_fields(key)
+
+    %{
+      "preset" => key,
+      "style_tier" => Map.new(fields.allow_styles, &{&1, "primary"}),
+      "arc_shape" => to_string(fields.arc_shape)
+    }
+  end
 
   defp select_positions(socket, positions) do
     ids = for e <- socket.assigns.entries, e.position in positions, do: e.track.id
@@ -2472,8 +2489,7 @@ defmodule BeatgridWeb.RecSetLive do
                   <.plan_form
                     set_id={@set.id}
                     presets={@plan_presets}
-                    preset={@plan_preset}
-                    prefill={@plan_prefill}
+                    params={@plan_params}
                     max_tracks={@max_plan_tracks}
                     folders={@folders}
                     set_details={@set_details}
@@ -3104,8 +3120,7 @@ defmodule BeatgridWeb.RecSetLive do
 
   attr :set_id, :string, required: true
   attr :presets, :list, required: true
-  attr :preset, :string, required: true
-  attr :prefill, :map, required: true
+  attr :params, :map, required: true
   attr :max_tracks, :integer, required: true
   attr :folders, :list, required: true
   attr :other_sets, :list, required: true
@@ -3120,16 +3135,21 @@ defmodule BeatgridWeb.RecSetLive do
     {"steady", "Constante"}
   ]
 
+  # Every select marks its current option: redrawn without one, it goes blank and
+  # submits nothing. The last reference may be the set now open, which is not listed.
   defp plan_form(assigns) do
-    assigns = assign(assigns, arc_shapes: @arc_shapes)
+    reference = Enum.find(assigns.other_sets, &(&1.id == assigns.params["reference_set_id"]))
+    assigns = assign(assigns, arc_shapes: @arc_shapes, reference_id: reference && reference.id)
 
     ~H"""
-    <form id="plan-set-form" phx-submit="plan_set" class="space-y-3 p-4">
+    <form id="plan-set-form" phx-change="plan_changed" phx-submit="plan_set" class="space-y-3 p-4">
       <input type="hidden" name="set_id" value={@set_id} />
       <label class="block space-y-1">
         <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">Preset</span>
-        <select name="preset" phx-change="preset_changed" class={plan_input()}>
-          <option :for={p <- @presets} value={p.key} selected={p.key == @preset}>{p.name}</option>
+        <select name="preset" class={plan_input()}>
+          <option :for={p <- @presets} value={p.key} selected={p.key == @params["preset"]}>
+            {p.name}
+          </option>
         </select>
         <span class="block text-caption text-ink-muted">Escolha um preset e ajuste os controles.</span>
       </label>
@@ -3138,8 +3158,8 @@ defmodule BeatgridWeb.RecSetLive do
         <label class="col-span-2 min-w-0 space-y-1 @min-[22rem]:col-span-1">
           <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">Medir por</span>
           <select name="mode" class={plan_input()}>
-            <option value="duration" selected>Duração</option>
-            <option value="tracks">Faixas</option>
+            <option value="duration" selected={@params["mode"] != "tracks"}>Duração</option>
+            <option value="tracks" selected={@params["mode"] == "tracks"}>Faixas</option>
           </select>
         </label>
         <label class="space-y-1">
@@ -3147,7 +3167,7 @@ defmodule BeatgridWeb.RecSetLive do
           <input
             type="number"
             name="duration_minutes"
-            value="300"
+            value={@params["duration_minutes"]}
             min="15"
             max="720"
             class={plan_input()}
@@ -3158,7 +3178,7 @@ defmodule BeatgridWeb.RecSetLive do
           <input
             type="number"
             name="track_count"
-            value="96"
+            value={@params["track_count"]}
             min="2"
             max={@max_tracks}
             class={plan_input()}
@@ -3171,8 +3191,14 @@ defmodule BeatgridWeb.RecSetLive do
           Set de referência
         </span>
         <select name="reference_set_id" class={plan_input()}>
-          <option value="">— biblioteca toda</option>
-          <option :for={s <- @other_sets} value={s.id}>{SetChoices.label(s, @set_details)}</option>
+          <option value="" selected={@reference_id == nil}>— biblioteca toda</option>
+          <option
+            :for={s <- @other_sets}
+            value={s.id}
+            selected={s.id == @reference_id}
+          >
+            {SetChoices.label(s, @set_details)}
+          </option>
         </select>
         <span class="block text-[10px] text-ink-faint/70">
           Usa só as músicas desse set como base — sets menores e refinados.
@@ -3195,9 +3221,13 @@ defmodule BeatgridWeb.RecSetLive do
               name={"style_tier[#{f.key}]"}
               class="h-8 rounded-md border border-white/8 bg-input px-2 text-[11px] focus:border-primary/50 focus:outline-none"
             >
-              <option value="">—</option>
-              <option value="primary" selected={f.key in @prefill.allow_styles}>Principal</option>
-              <option value="secondary">Se muito boa</option>
+              <option value="" selected={@params["style_tier"][f.key] in [nil, ""]}>—</option>
+              <option value="primary" selected={@params["style_tier"][f.key] == "primary"}>
+                Principal
+              </option>
+              <option value="secondary" selected={@params["style_tier"][f.key] == "secondary"}>
+                Se muito boa
+              </option>
             </select>
           </label>
         </div>
@@ -3209,6 +3239,7 @@ defmodule BeatgridWeb.RecSetLive do
           <input
             type="number"
             name="bpm_min"
+            value={@params["bpm_min"]}
             min="0"
             max="250"
             placeholder="—"
@@ -3220,6 +3251,7 @@ defmodule BeatgridWeb.RecSetLive do
           <input
             type="number"
             name="bpm_max"
+            value={@params["bpm_max"]}
             min="0"
             max="250"
             placeholder="—"
@@ -3234,6 +3266,7 @@ defmodule BeatgridWeb.RecSetLive do
           <input
             type="number"
             name="min_rating"
+            value={@params["min_rating"]}
             min="0"
             max="10"
             placeholder="—"
@@ -3249,7 +3282,7 @@ defmodule BeatgridWeb.RecSetLive do
             <option
               :for={{val, label} <- @arc_shapes}
               value={val}
-              selected={val == to_string(@prefill.arc_shape)}
+              selected={val == @params["arc_shape"]}
             >
               {label}
             </option>
@@ -3263,39 +3296,59 @@ defmodule BeatgridWeb.RecSetLive do
             Ouro garantido
           </span>
           <select name="gold_every" class={plan_input()}>
-            <option value="" selected>—</option>
-            <option value="8">≥1 a cada 8</option>
-            <option value="5">≥1 a cada 5</option>
-            <option value="3">≥1 a cada 3</option>
+            <option value="" selected={@params["gold_every"] in [nil, ""]}>—</option>
+            <option :for={n <- ~w(8 5 3)} value={n} selected={@params["gold_every"] == n}>
+              ≥1 a cada {n}
+            </option>
           </select>
         </label>
       </div>
 
       <div class="flex flex-wrap gap-x-4 gap-y-1">
         <label class="flex items-center gap-2 text-caption text-ink-secondary">
-          <input type="checkbox" name="avoid_artist_repeat" value="true" class="accent-primary" />
-          Não repetir artista
+          <input
+            type="checkbox"
+            name="avoid_artist_repeat"
+            value="true"
+            checked={@params["avoid_artist_repeat"] == "true"}
+            class="accent-primary"
+          /> Não repetir artista
         </label>
         <label
           class="flex items-center gap-2 text-caption text-ink-secondary"
           title="As notas que você deu puxam a escolha — influencia, não exclui quem não tem nota"
         >
-          <input type="checkbox" name="prioritize_rating" value="true" class="accent-primary" />
-          Priorizar bem avaliadas
+          <input
+            type="checkbox"
+            name="prioritize_rating"
+            value="true"
+            checked={@params["prioritize_rating"] == "true"}
+            class="accent-primary"
+          /> Priorizar bem avaliadas
         </label>
         <label
           class="flex items-center gap-2 text-caption text-ink-secondary"
           title="Só as mais instrumentais do acervo (menos vozes) — exige análise Soundcharts"
         >
-          <input type="checkbox" name="less_vocals" value="true" class="accent-primary" />
-          Menos vozes (instrumental)
+          <input
+            type="checkbox"
+            name="less_vocals"
+            value="true"
+            checked={@params["less_vocals"] == "true"}
+            class="accent-primary"
+          /> Menos vozes (instrumental)
         </label>
         <label
           class="flex items-center gap-2 text-caption text-ink-secondary"
           title="Encadeia tons compatíveis (Camelot) faixa a faixa — desligado por padrão: em playlists longas prende tudo num tom só"
         >
-          <input type="checkbox" name="match_keys" value="true" class="accent-primary" />
-          Casar tons (harmonia)
+          <input
+            type="checkbox"
+            name="match_keys"
+            value="true"
+            checked={@params["match_keys"] == "true"}
+            class="accent-primary"
+          /> Casar tons (harmonia)
         </label>
       </div>
 
@@ -3313,6 +3366,7 @@ defmodule BeatgridWeb.RecSetLive do
               type="checkbox"
               name="exclude_set_ids[]"
               value={s.id}
+              checked={s.id in (@params["exclude_set_ids"] || [])}
               class="shrink-0 accent-primary"
             />
             <span class="min-w-0 [overflow-wrap:anywhere]">
