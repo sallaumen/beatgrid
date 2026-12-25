@@ -120,6 +120,7 @@ export function mountController({doc, win, engine, knobs, fireButtons, workspace
   function setSection([section, tab]) {
     reveal(section)
     clearOutline()
+    knobs.letGo()
     if (section !== "lista") clearCursor()
     focus = {section, index: 0, deck: focus.deck}
     if (tab) selectRail(tab)
@@ -140,6 +141,7 @@ export function mountController({doc, win, engine, knobs, fireButtons, workspace
       const deck = delta < 0 ? "a" : "b"
       if (deck === focus.deck) return
       clearOutline()
+      knobs.letGo()
       focus.deck = deck
       outline()
       return log(`Efeitos → deck ${deck.toUpperCase()}`)
@@ -169,13 +171,17 @@ export function mountController({doc, win, engine, knobs, fireButtons, workspace
   function level(deck, value) {
     if (focus.section !== "efeitos") return
     const [filter, echo] = FX_DECK[focus.deck]
-    knobs.turn(deck === "a" ? filter : echo, value)
+    turn(deck === "a" ? filter : echo, value)
+  }
+
+  function turn(id, value) {
+    if (knobs.turn(id, value) === "away") notice("Leve o botão da controladora até a posição da tela para assumir.")
   }
 
   function cueLevel(value) {
     if (focus.section === "lista") engine.setCueLevel(value * 1.2)
     else if (focus.section === "transicoes") desk.length(1.5 + value * (20 - 1.5))
-    else knobs.turn(FX_DECK[focus.deck][2], value)
+    else turn(FX_DECK[focus.deck][2], value)
   }
 
   const held = {

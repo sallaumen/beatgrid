@@ -51,10 +51,12 @@ try {
 
   await midi({ type: 'browse', delta: 0 });
   await collapsed();
+  await midi({ type: 'level', deck: 'a', value: 0.5 }); // the knob takes the filter where the screen has it
   await midi({ type: 'level', deck: 'a', value: 0.8 });
   const filters = () => page.evaluate(() => ['a', 'b'].map(id => window.__djEngine.deckMix(id).filter));
   assert.deepEqual(await filters(), [0.6, 0], 'A stationary encoder must keep the filter on deck A');
   await midi({ type: 'browse', delta: 1 });
+  await midi({ type: 'level', deck: 'a', value: 0.5 });
   await midi({ type: 'level', deck: 'a', value: 0.3 });
   assert.deepEqual(await filters(), [0.6, -0.4], 'Turning right must still address deck B');
   for (const [deck, label] of [['a', 'Corta graves'], ['b', 'Corta agudos']]) {

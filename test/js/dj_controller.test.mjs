@@ -22,7 +22,7 @@ function rig({tracks = ["one", "two", "three"], railTab = "fila", query = "", li
   const names = ["cueButton", "jogTouch", "playPause", "togglePfl", "cueTo", "beatLoop", "setCrossfader", "setMasterLevel", "setCueLevel", "jogTurn"]
   const controller = mountController({
     doc, win, engine: Object.fromEntries(names.map(name => [name, record(name)])),
-    knobs: {turn: record("turn"), zero: record("zero")}, fireButtons: fire, workspace: {showDesk: record("showDesk")},
+    knobs: {turn: record("turn"), zero: record("zero"), letGo() {}}, fireButtons: fire, workspace: {showDesk: record("showDesk")},
     desk: {length: record("length"), sync: record("sync"), pitch: record("pitch")}, push: record("push"), railTab,
     log() {}, notice: record("notice")
   })

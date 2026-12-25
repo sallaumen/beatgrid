@@ -3,7 +3,8 @@
 import {paintText} from "./paint.js"
 
 const CYCLES = ["½", "1", "2", "4"]
-const REFUSED = {empty: "deck sem faixa", not_ready: "aguarde a faixa carregar", held: "solte o prato primeiro"}
+const REFUSED = {empty: "deck sem faixa", not_ready: "aguarde a faixa carregar", held: "solte o prato primeiro",
+  busy: "espere a passagem terminar"}
 
 export function mountScratchPanel({doc, win, engine, log}) {
   const byId = id => doc.getElementById(id)
