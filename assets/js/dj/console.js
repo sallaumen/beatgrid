@@ -492,7 +492,10 @@ export const DjConsole = {
     this.onKeptBooth = () => this.notice("A cabine está tocando. Pause os decks para voltar à página anterior.")
     window.addEventListener("beatgrid:kept-booth", this.onKeptBooth)
 
-    this.sourceWorkspace = mountSourceWorkspace(this.el.closest("#dj-booth"))
+    this.sourceWorkspace = mountSourceWorkspace(this.el.closest("#dj-booth"), {
+      engine, session: this.session, push: (name, args) => this.pushEvent(name, args),
+      connected: () => this.online && this.liveSocket.isConnected(),
+    })
     this.controller = mountController({
       doc: document, win: window, engine, knobs: this.knobs, fireButtons: this.fireBtns, workspace: this.sourceWorkspace,
       desk: {sync: d => this.faces[d].sync(), pitch: (d, v, step) => this.faces[d].pitch(v, step), length: s => this.applyLen(s)},
@@ -648,6 +651,7 @@ export const DjConsole = {
       loop: this.storedLoop(),
     })
     this.session.reported()
+    this.sourceWorkspace?.refreshNight?.()
   },
 
   destroyed() {
@@ -897,7 +901,7 @@ export const DjConsole = {
     this.showTimeline.paint(snap)
     // Only the scrolling canvas disappears. Keep the overview and lyric
     // navigation on the live platter even while the desk is covered.
-    const showWave = !document.hidden && !this.trip.open && !this.sourceWorkspace.inSources()
+    const showWave = !document.hidden && !this.trip.open && !this.sourceWorkspace.inSources() && !this.sourceWorkspace.inNight()
     const fireMs = showWave && snap.auto ? this.engine.firePointMs() : null
     const lyricsBand = showWave && ["a", "b"].some(d => this.tracks[d]?.lyrics?.length)
     for (const d of ["a", "b"]) {

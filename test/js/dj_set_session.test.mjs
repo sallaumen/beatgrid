@@ -243,3 +243,16 @@ test("a set that ran dry goes on only with Auto, unless its record failed on air
     assert.equal(Boolean(session.report(desk("one", null, "a", auto), null).ended), asked, `auto ${auto}, failed ${failed}`)
   }
 })
+
+test("night history records the first start of each occurrence and clears with the set", () => {
+  const session = createSetSession("baile")
+  session.tookFloor("take-a", true, 1000)
+  session.tookFloor("take-a", true, 1300)
+  session.tookFloor("take-b", false, 3000)
+  session.choose("baile")
+  assert.deepEqual([...session.played], ["take-a","take-b"])
+  assert.deepEqual([...session.starts], [["take-a",1000],["take-b",3000]])
+  session.choose("after")
+  assert.equal(session.starts.size, 0)
+  assert.equal(session.played.size, 0)
+})

@@ -14,7 +14,6 @@ defmodule BeatgridWeb.BoothTracks do
   alias Beatgrid.GroupSessions.Session
   alias Beatgrid.Library
   import Beatgrid.Library.Track, only: [playback_id: 1]
-  alias Beatgrid.Sets
   alias BeatgridWeb.BoothLibrary
 
   attr :track, :map, required: true
@@ -98,6 +97,8 @@ defmodule BeatgridWeb.BoothTracks do
   end
 
   attr :set, :map, default: nil
+  attr :night, :map, default: nil
+  attr :breathers, :any, default: %MapSet{}
   attr :entries, :list, default: []
   attr :pointer_id, :string, default: nil
   attr :playing, :boolean, default: false
@@ -354,6 +355,7 @@ defmodule BeatgridWeb.BoothTracks do
       <ol
         :if={@set}
         id="dj-queue-list"
+        data-night-ready={to_string(is_map(@night))}
         phx-hook=".QueueFind"
         data-set-id={@set.id}
         aria-describedby="dj-queue-help"
@@ -367,6 +369,18 @@ defmodule BeatgridWeb.BoothTracks do
           draggable="true"
           data-track-id={playback_id(e.track)}
           data-position={e.position}
+          data-title={e.track.tag_title || e.track.filename}
+          data-artist={e.track.tag_artist}
+          data-bpm={Library.effective(e.track).bpm}
+          data-key={Library.effective(e.track).camelot}
+          data-blocked={to_string(not is_nil(load_blocker(@health, e.track.id)))}
+          data-levels={if is_nil(load_blocker(@health, e.track.id)), do: wave_path(e.track)}
+          data-breather={to_string(breathes?(@breathers, e.track))}
+          data-ms={@night[playback_id(e.track)][:ms] || e.track.duration_ms}
+          data-in-ms={@night[playback_id(e.track)][:in_ms] || 0}
+          data-rest-ms={@night[playback_id(e.track)][:rest_ms] || 0}
+          data-jump={@night[playback_id(e.track)][:jump]}
+          data-relation={@night[playback_id(e.track)][:relation]}
           data-block={e[:block] && e.block["number"]}
           style={e[:block] && block_color(e.block["color"])}
           aria-current={@pointer_id == playback_id(e.track) && "step"}
@@ -450,7 +464,9 @@ defmodule BeatgridWeb.BoothTracks do
               ]}
               title={e.transition["reason"] || "Transição de entrada desta faixa"}
             >
-              {if Sets.breather?(e), do: "Respiro · "}{transition_label(e.transition["type"])}
+              {if breathes?(@breathers, e.track), do: "Respiro · "}{transition_label(
+                e.transition["type"]
+              )}
             </span>
           </div>
           <div
@@ -1124,6 +1140,8 @@ defmodule BeatgridWeb.BoothTracks do
   defp loaded?(deck_ids, id), do: Enum.any?(deck_ids, fn {_deck, track_id} -> track_id == id end)
 
   defp alerts(health, id), do: Map.get(health, id, [])
+
+  defp breathes?(breathers, track), do: MapSet.member?(breathers, playback_id(track))
 
   defp load_blocker(health, id),
     do: Enum.find(alerts(health, id), &(Library.Health.severity(&1) == :blocking))

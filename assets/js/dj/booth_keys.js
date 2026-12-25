@@ -5,6 +5,7 @@ const LIST = [
   ["T", "dispara a próxima"], ["W", "adia 1 s"], ["X", "cancela"], ["A", "Auto"],
   ["E S R P U G", "efeitos no deck no ar"], ["Shift", "o mesmo, no outro deck"],
   ["N", "pula o próximo efeito"], [", .", "linha da letra, deck parado"],
+  ["M", "mostra a noite"], ["J K", "escolhe na Noite"],
   ["← →", "crossfader"], ["0", "zera o filtro em foco"], ["/", "busca faixas"], ["?", "fecha"],
 ]
 
@@ -16,7 +17,7 @@ export function keyMarks(onAir) {
   return [
     ...throws, [".dj-passage-next", "T W X"], ['[phx-click="toggle_auto"]', "A"],
     [`#dj-pauta-${onAir} .booth-pauta-head`, "N"], [`#dj-pauta-${other} .booth-pauta-head`, "⇧N"],
-    ["#dj-xfader", "← →", "below"], ["#dj-source-focus", "/"],
+    ["#dj-xfader", "← →", "below"], ["#dj-source-focus", "/"], ["#dj-night-focus", "M"],
   ]
 }
 

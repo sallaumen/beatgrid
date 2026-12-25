@@ -4,7 +4,7 @@
 // A hint is the next record, armed to follow another. A load plays as soon as its deck is free.
 // `snap` and `onAir` are the engine's snapshot and session deck, null when the floor is silent.
 export function createSetSession(id) {
-  const played = new Set()
+  const played = new Set(), starts = new Map()
   let setId = id || null
   let lastPlayedId = null // an ending clears it, so a silent record that is still here was paused
   let hint = null, pendingHint = null // armed on its deck, or waiting for one
@@ -12,6 +12,8 @@ export function createSetSession(id) {
   let dry
 
   return {
+    get played() { return played },
+    get starts() { return starts },
     get setId() { return setId },
     get lastPlayedId() { return lastPlayedId },
     get hint() { return hint },
@@ -21,13 +23,14 @@ export function createSetSession(id) {
     get pendingLoad() { return pendingLoad },
 
     choose(id) {
-      if (id !== setId) played.clear()
+      if (id !== setId) { played.clear(); starts.clear() }
       setId = id
       if (pendingLoad?.set_id !== id) pendingLoad = null
     },
 
     // A record that takes the floor answers whatever load was waiting to fill the silence.
-    tookFloor(trackId, online) {
+    tookFloor(trackId, online, now = Date.now()) {
+      if (!played.has(trackId)) starts.set(trackId, now)
       lastPlayedId = trackId
       played.add(trackId)
       pendingLoad = dry = null
