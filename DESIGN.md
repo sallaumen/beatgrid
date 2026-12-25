@@ -530,6 +530,13 @@ a file that cannot be read leaves the lane plain.
 - The bars cover about 0.3s each on a four-minute record. They place a section,
   never a beat; beat work stays with the booth's scrolling wave.
 
+### The reference
+In Mixagem one record can ask the library what mixes with it (`R`). It is the pitch
+fader at rest: every other record sits left or right of it by the tempo it would have to
+give up, in BPM and in `primary`, and says its key as a relation ("vizinho",
+"relativo") instead of a second code to decode. In tempo order the marks draw the
+fader's slope through the one that asked, which stays in the middle of the screen.
+
 ### Keys on the controls
 `?` in the booth draws each key on the control it moves, in `ink` with `base`
 lettering, the only inverted caps in the app, plus one bar with the whole list.

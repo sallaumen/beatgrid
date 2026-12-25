@@ -83,6 +83,7 @@ defmodule BeatgridWeb.LibraryLive do
        health: %{},
        health_counts: nil,
        health_scope: %{},
+       reference: nil,
        suggestions: %{},
        job_toast: nil,
        set_toast: nil,
@@ -105,12 +106,16 @@ defmodule BeatgridWeb.LibraryLive do
 
     # A presentation-only patch keeps streamed pages, their selection and the scroll position.
     view_only? =
-      section != socket.assigns.filter_section and
+      section != socket.assigns.filter_section and is_nil(filters[:ref]) and
         match?(%{filters: ^filters, sort: ^sort, return_focus: ^focus}, socket.assigns)
+
+    # The reference belongs to Mixagem; back in Acervo it lets the whole list go.
+    reference = if section == "mix", do: load_reference(filters[:ref])
 
     socket =
       assign(socket,
         filters: filters,
+        reference: reference,
         sort: sort,
         filter_section: section,
         library_path: path,
@@ -406,6 +411,29 @@ defmodule BeatgridWeb.LibraryLive do
       _ -> {:noreply, socket}
     end
   end
+
+  # The reference: everything that mixes with one record, in tempo order around it.
+  def handle_event("refer", %{"id" => id}, socket) do
+    case load_reference(LibraryNavigation.focus(%{"focus" => id})) do
+      nil ->
+        {:noreply, put_flash(socket, :error, "Sem BPM não há referência. Analise a faixa antes.")}
+
+      %{id: id} ->
+        filters = socket.assigns.filters |> Map.drop([:search]) |> Map.put(:ref, id)
+        {:noreply, socket |> patch_reference(filters, {:bpm, :asc}, id)}
+    end
+  end
+
+  def handle_event("release_reference", _params, socket) do
+    %{filters: filters} = socket.assigns
+    {:noreply, patch_reference(socket, Map.delete(filters, :ref), {:artist, :asc}, filters[:ref])}
+  end
+
+  def handle_event("reference_span", %{"span" => span}, socket),
+    do: {:noreply, retune(socket, :span, span)}
+
+  def handle_event("reference_any_key", %{"any" => any}, socket),
+    do: {:noreply, retune(socket, :any_key, any)}
 
   # --- selection: a checkbox on every row, Shift+click for a range ---
 
@@ -1032,6 +1060,17 @@ defmodule BeatgridWeb.LibraryLive do
 
   # Replacing the list location keeps the current result shareable and restores
   # it after opening a track without putting every keystroke in browser history.
+  # The record asked about stays in the middle of the screen while the list changes around it.
+  defp patch_reference(socket, filters, sort, focus) do
+    push_patch(socket,
+      to: LibraryNavigation.path(filters, sort, focus, "mix"),
+      replace: true
+    )
+  end
+
+  defp retune(%{assigns: %{filters: filters, sort: sort}} = socket, key, value),
+    do: patch_reference(socket, Map.put(filters, key, value), sort, filters[:ref])
+
   defp patch_library(socket) do
     filters = LibraryNavigation.filters(socket.assigns.filters)
     to = LibraryNavigation.path(filters, socket.assigns.sort, nil, socket.assigns.filter_section)
@@ -1044,8 +1083,36 @@ defmodule BeatgridWeb.LibraryLive do
 
   defp base_filters(socket) do
     socket.assigns.filters
+    |> Map.merge(reference_scope(socket.assigns.reference, socket.assigns.filters))
     |> Map.put(:sort, socket.assigns.sort)
     |> Map.merge(socket.assigns.health_scope)
+  end
+
+  # What mixes with the reference: its tempo give or take a turn of the pitch fader and, unless
+  # the DJ lets go of it, its key and the key's neighbors.
+  defp reference_scope(nil, _filters), do: %{}
+
+  defp reference_scope(%{bpm: bpm, camelot: camelot}, filters) do
+    reach = bpm * reference_span(filters) / 100
+    tempo = %{bpm_min: to_string(bpm - reach), bpm_max: to_string(bpm + reach)}
+
+    if camelot && !filters[:any_key],
+      do: Map.merge(tempo, %{camelot: camelot, camelot_compatible: true}),
+      else: tempo
+  end
+
+  defp reference_span(filters), do: String.to_integer(filters[:span] || "6")
+
+  # The record and its readings; a record that left, or that has no tempo yet, refers to nothing.
+  defp load_reference(nil), do: nil
+
+  defp load_reference(id) do
+    with [track] <- Tracks.library(%{ids: [id]}),
+         %{bpm: bpm} = heard when is_number(bpm) <- Library.effective(track) do
+      %{id: id, track: track, bpm: bpm, camelot: heard.camelot}
+    else
+      _ -> nil
+    end
   end
 
   defp change_key_filter(socket, code),
@@ -1329,6 +1396,7 @@ defmodule BeatgridWeb.LibraryLive do
         <.move_toast :if={@move_toast} toast={@move_toast} />
         <.job_toast :if={@job_toast} toast={@job_toast} />
         <.set_toast :if={@set_toast} toast={@set_toast} />
+        <.reference_bar :if={@reference} reference={@reference} filters={@filters} count={@total} />
         <datalist id="library-tag-options">
           <option :for={tag <- @all_tags} value={tag} />
         </datalist>
@@ -1358,6 +1426,7 @@ defmodule BeatgridWeb.LibraryLive do
               tags={@all_tags}
               sort={@sort}
               wheel_open?={@tom_wheel_open}
+              reference?={@reference != nil}
               section={@filter_section}
               counts={@health_counts || %{}}
             />
@@ -1372,7 +1441,7 @@ defmodule BeatgridWeb.LibraryLive do
             data-previous-version={@previous_version}
             aria-label="Faixas da biblioteca"
             tabindex="0"
-            class="relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 sm:px-5 sm:py-4 desk:py-2"
+            class="relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 sm:px-5 sm:py-4 desk:pb-2 desk:pt-0"
           >
             <button
               :if={@first_page > 1}
@@ -1397,6 +1466,8 @@ defmodule BeatgridWeb.LibraryLive do
               tag_menu={@tag_menu}
               folders={@folders}
               playing_id={@playing_track_id}
+              reference={@reference}
+              reach={reference_span(@filters)}
               library_path={@library_path}
               return_focus={@return_focus}
               show_paths?={is_binary(@filters[:search])}
@@ -1521,6 +1592,7 @@ defmodule BeatgridWeb.LibraryLive do
             }
           </script>
           <script :type={Phoenix.LiveView.ColocatedHook} name=".LibraryKeys">
+            import {glideRows, rowPlaces} from "@/js/glide.js"
             import {mountLibraryWaves} from "@/js/library_waves.js"
             export default {
               mounted() {
@@ -1565,6 +1637,9 @@ defmodule BeatgridWeb.LibraryLive do
                     this.pushEvent("toggle_defect", {id: this.cursor});
                   } else if (key === "t") {
                     this.pushEvent("tag_menu_toggle", {id: this.cursor});
+                  } else if (key === "r") {
+                    if (this.cursor === this.el.dataset.referenceId) this.pushEvent("release_reference", {});
+                    else this.pushEvent("refer", {id: this.cursor});
                   } else if (key === "x") {
                     this.pushEvent("toggle_select", {id: this.cursor});
                   } else if (key === "arrowleft" || key === "arrowright") {
@@ -1612,9 +1687,23 @@ defmodule BeatgridWeb.LibraryLive do
                 if (reveal) document.getElementById(`library-track-${id}`)?.scrollIntoView({block: "nearest"});
               },
               // A patch rewrites the rows: put the cursor back on its track.
+              beforeUpdate() {
+                this.places = rowPlaces(this.rows(), this.pane);
+                this.asked = this.el.dataset.reference;
+              },
               updated() {
                 if (this.cursor) this.setCursor(this.cursor, false);
                 this.waves.refresh();
+                const {reference, referenceId} = this.el.dataset;
+                if (reference === this.asked) return;
+                // The record asked about takes the middle and the others gather around it.
+                const row = referenceId && document.getElementById(`library-track-${referenceId}`);
+                if (row) {
+                  this.setCursor(referenceId, false);
+                  row.scrollIntoView({block: "center"});
+                }
+                const before = this.places;
+                requestAnimationFrame(() => glideRows(before, rowPlaces(this.rows(), this.pane), this.pane));
               },
               destroyed() {
                 this.waves.destroy();
@@ -1746,6 +1835,8 @@ defmodule BeatgridWeb.LibraryLive do
   attr :wheel_open?, :boolean, required: true
   attr :section, :string, required: true
   attr :counts, :map, required: true
+
+  attr :reference?, :boolean, default: false, doc: "the reference decides tempo and key"
 
   defp filters_panel(assigns) do
     assigns =
@@ -1920,7 +2011,7 @@ defmodule BeatgridWeb.LibraryLive do
       </div>
     </div>
     <div id="library-filter-mix" class={@section != "mix" && "hidden"}>
-      <div class="mt-4">
+      <div :if={!@reference?} class="mt-4">
         <p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">Tom</p>
         <button
           id="library-wheel-toggle"
@@ -2017,7 +2108,7 @@ defmodule BeatgridWeb.LibraryLive do
           </div>
         </div>
 
-        <div>
+        <div :if={!@reference?}>
           <p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
             Faixa de BPM
           </p>
@@ -2063,13 +2154,21 @@ defmodule BeatgridWeb.LibraryLive do
   attr :tag_menu, :string, required: true
   attr :folders, :list, required: true
   attr :playing_id, :string, default: nil
+  attr :reference, :map, default: nil
+  attr :reach, :integer, default: 6, doc: "percent of tempo each side of the reference"
 
   defp track_table(assigns) do
     ~H"""
     <div
       id="library-table"
       phx-hook=".LibraryKeys"
-      class={[@mixing? && "library-mix-table", @selecting? && "has-selection"]}
+      data-reference={@reference && "#{@reference.id}/#{length(@tracks)}/#{@reach}"}
+      data-reference-id={@reference && @reference.id}
+      class={[
+        @mixing? && "library-mix-table",
+        @reference && "library-ref-table",
+        @selecting? && "has-selection"
+      ]}
     >
       <div class="lib-grid sticky top-0 z-10 grid items-center gap-2 border-b border-white/6 bg-base px-1.5 py-2 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
         <span></span>
@@ -2081,6 +2180,9 @@ defmodule BeatgridWeb.LibraryLive do
           </div>
         </div>
         <span class="lib-release">Álbum</span>
+        <div :if={@reference} class="lib-fader lib-fader-scale" aria-hidden="true">
+          <span>−{@reach}%</span><span>0</span><span>+{@reach}%</span>
+        </div>
         <span :if={@mixing?} class="lib-length text-right">Dur.</span>
         <div :if={!@mixing?} class="lib-sound lib-ruler">
           <span :for={minute <- 0..3} style={"left:#{minute * 20}%"} aria-hidden="true">
@@ -2120,6 +2222,7 @@ defmodule BeatgridWeb.LibraryLive do
           "lib-grid lib-row grid items-center gap-2 rounded-md px-1.5 py-1",
           cond do
             track.id == @playing_id -> "bg-primary/15 ring-1 ring-primary/40"
+            @reference && track.id == @reference.id -> "lib-ref-row"
             row_selected?(@selected, track.id) -> "bg-primary/10"
             true -> "hover:bg-surface-2"
           end
@@ -2269,6 +2372,7 @@ defmodule BeatgridWeb.LibraryLive do
         >
           {track.tag_album}
         </span>
+        <.tempo_fader :if={@reference} bpm={bpm(track)} reference={@reference} reach={@reach} />
         <span
           :if={@mixing?}
           class="lib-length text-right font-mono text-body-sm tabular-nums text-ink-secondary"
@@ -2277,7 +2381,13 @@ defmodule BeatgridWeb.LibraryLive do
         </span>
         <.row_wave :if={!@mixing?} track={track} />
         <span class="text-right font-mono text-body text-primary">{bpm(track)}</span>
-        <.camelot_seal value={camelot(track)} />
+        <div :if={@reference} class="flex min-w-0 items-center gap-2">
+          <.camelot_seal value={camelot(track)} />
+          <span class="truncate text-caption text-ink-muted">
+            {key_relation(@reference.camelot, camelot(track))}
+          </span>
+        </div>
+        <.camelot_seal :if={!@reference} value={camelot(track)} />
         <.row_energy value={energy_pct(track)} mixing?={@mixing?} />
         <div :if={!@mixing?} class="hidden text-right lg:block">
           <button
@@ -2333,6 +2443,18 @@ defmodule BeatgridWeb.LibraryLive do
         >
           <span class="hero-arrows-right-left size-3.5 shrink-0" aria-hidden="true" /> Parecidas
         </button>
+        <button
+          :if={@mixing?}
+          type="button"
+          phx-click="refer"
+          phx-value-id={track.id}
+          aria-pressed={to_string(@reference != nil and @reference.id == track.id)}
+          aria-label={"Ver o que casa com #{title}"}
+          title="Ver o que casa com ela (R)"
+          class="lib-refer booth-feedback booth-press size-7 place-items-center rounded-md text-ink-muted hover:bg-white/6 hover:text-ink aria-pressed:text-primary-soft"
+        >
+          <span class="hero-viewfinder-circle size-4" aria-hidden="true" />
+        </button>
         <.row_menu
           track={track}
           mixing?={@mixing?}
@@ -2350,6 +2472,109 @@ defmodule BeatgridWeb.LibraryLive do
       </div>
     </div>
     """
+  end
+
+  attr :reference, :map, required: true
+  attr :filters, :map, required: true
+  attr :count, :integer, required: true
+
+  defp reference_bar(assigns) do
+    ~H"""
+    <div
+      id="library-reference"
+      role="group"
+      aria-label="Referência"
+      class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-white/6 bg-primary/10 px-3 py-2 text-body lg:px-5"
+    >
+      <p class="min-w-0 flex-1 text-ink-secondary [overflow-wrap:anywhere]">
+        O que casa com
+        <span class="font-semibold text-ink">{@reference.track.tag_title || @reference.track.filename}</span>
+        <span class="whitespace-nowrap font-mono text-body-sm tabular-nums">
+          {round(@reference.bpm)} BPM{@reference.camelot && " · #{@reference.camelot}"}
+        </span>
+      </p>
+      <span role="status" class="font-mono text-body-sm tabular-nums text-ink-secondary">
+        {max(@count - 1, 0)} {if @count == 2, do: "faixa", else: "faixas"}
+      </span>
+      <div role="group" aria-label="Alcance do pitch" class="lib-segments">
+        <button
+          :for={span <- ~w(6 10 16)}
+          type="button"
+          phx-click="reference_span"
+          phx-value-span={span}
+          aria-pressed={to_string((@filters[:span] || "6") == span)}
+        >
+          ±{span}%
+        </button>
+      </div>
+      <div :if={@reference.camelot} role="group" aria-label="Tom" class="lib-segments">
+        <button
+          type="button"
+          phx-click="reference_any_key"
+          phx-value-any="false"
+          aria-pressed={to_string(!@filters[:any_key])}
+        >
+          Casa no tom
+        </button>
+        <button
+          type="button"
+          phx-click="reference_any_key"
+          phx-value-any="true"
+          aria-pressed={to_string(@filters[:any_key] == true)}
+        >
+          Qualquer tom
+        </button>
+      </div>
+      <button
+        type="button"
+        phx-click="release_reference"
+        class="booth-feedback rounded-sm px-1.5 py-1 text-body-sm font-semibold text-primary-soft hover:underline"
+      >
+        Soltar
+      </button>
+    </div>
+    """
+  end
+
+  attr :bpm, :any, required: true
+  attr :reference, :map, required: true
+  attr :reach, :integer, required: true
+
+  # The reference is the fader at rest; every other record is where the pitch would have to go.
+  defp tempo_fader(assigns) do
+    delta = if is_number(assigns.bpm), do: assigns.bpm - assigns.reference.bpm, else: 0
+    reach = assigns.reference.bpm * assigns.reach / 100
+
+    assigns =
+      assign(assigns,
+        label: signed_tempo(round(delta)),
+        at: (delta / reach) |> max(-1.0) |> min(1.0) |> Float.round(3)
+      )
+
+    ~H"""
+    <div class="lib-fader" style={"--at:#{@at}"}>
+      <span class="lib-fader-label">
+        {@label}<span class="sr-only"> BPM em relação à referência</span>
+      </span>
+      <span class="lib-fader-lane" aria-hidden="true"></span>
+    </div>
+    """
+  end
+
+  defp signed_tempo(0), do: "0"
+  defp signed_tempo(n) when n > 0, do: "+#{n}"
+  defp signed_tempo(n), do: "−#{abs(n)}"
+
+  defp key_relation(nil, _key), do: nil
+  defp key_relation(_reference, nil), do: "sem tom"
+  defp key_relation(key, key), do: "mesmo tom"
+
+  defp key_relation(reference, key) do
+    cond do
+      not Camelot.compatible?(reference, key) -> "fora do tom"
+      Camelot.wheel_distance(reference, key) == 0 -> "relativo"
+      true -> "vizinho"
+    end
   end
 
   # The ruler of every wave in the table (RULER_MS in library_waves.js).
@@ -2416,6 +2641,7 @@ defmodule BeatgridWeb.LibraryLive do
       {"T", "tag"},
       {"D", "com defeito"},
       {"X", "seleciona"},
+      {"R", "o que casa"},
       {"S", "pôr no set"},
       {"Espaço", "prévia"}
     ]
@@ -2840,6 +3066,14 @@ defmodule BeatgridWeb.LibraryLive do
             ]}
           >
             Buscar faixas parecidas
+          </button>
+          <button
+            type="button"
+            phx-click="refer"
+            phx-value-id={@track.id}
+            class="flex w-full items-center px-3 py-1.5 text-left text-body-sm text-ink-secondary hover:bg-white/6 hover:text-ink"
+          >
+            Ver o que casa com ela
           </button>
           <.link
             data-library-return={@return_path}
