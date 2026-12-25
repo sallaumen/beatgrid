@@ -17,9 +17,18 @@ def duration_ms(path):
     return duration
 
 
+def check_duration(count, rate, expected_ms):
+    """Allow encoder delay and isolated bad frames, but not a missing passage."""
+    actual_ms = count * 1000 / rate
+    tolerance = min(5000, max(250, expected_ms * .075))
+    if count == 0 or actual_ms + tolerance < expected_ms:
+        raise RuntimeError(f"short decode: {actual_ms:.0f} ms of {expected_ms} ms")
+
+
 def decode_command(path, *, seek=(), output=()):
-    # Without -xerror a damaged input can produce a short buffer and exit zero.
-    return ["ffmpeg", "-v", "error", "-nostdin", "-xerror", *seek, "-i", path,
+    # A bad frame or trailing tags must not discard hours of usable audio.
+    # Check the decoded sample count instead of aborting at the first error.
+    return ["ffmpeg", "-v", "error", "-nostdin", *seek, "-i", path,
             "-map", "0:a:0", *output, "-f", "f32le", "-c:a", "pcm_f32le", "-"]
 
 

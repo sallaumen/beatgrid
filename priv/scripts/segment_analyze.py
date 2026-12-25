@@ -24,7 +24,7 @@ import subprocess
 import numpy as np
 import librosa
 
-from audio_decode import decode_command, decode_pcm, duration_ms, samples
+from audio_decode import check_duration, decode_command, decode_pcm, duration_ms, samples
 
 MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
 MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
@@ -50,8 +50,10 @@ def progress(stage, done, total):
 
 def decode_window(path, start_ms, dur_ms, sr):
     """Decode [start_ms, start_ms+dur_ms) to a mono float32 array via ffmpeg."""
-    return decode_pcm(path, seek=["-ss", f"{start_ms / 1000:.3f}", "-t", f"{dur_ms / 1000:.3f}"],
-                      output=["-ac", "1", "-ar", str(sr)])
+    y = decode_pcm(path, seek=["-ss", f"{start_ms / 1000:.3f}", "-t", f"{dur_ms / 1000:.3f}"],
+                   output=["-ac", "1", "-ar", str(sr)])
+    check_duration(len(y), sr, dur_ms)
+    return y
 
 
 def coarse_features(path, dur_ms):
@@ -59,7 +61,7 @@ def coarse_features(path, dur_ms):
     column per COARSE_HOP_S. Memory bounded to one hop chunk + the compact matrix."""
     hop = int(COARSE_SR * COARSE_HOP_S)
     cmd = decode_command(path, output=["-ac", "1", "-ar", str(COARSE_SR)])
-    received = False
+    received = 0
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
     cols = []
     total = max(1, dur_ms // 1000)
@@ -69,7 +71,7 @@ def coarse_features(path, dur_ms):
             if not buf:
                 break
             y = samples(buf)
-            received = True
+            received += len(y)
             if len(y) < COARSE_SR // 2:  # < 0.5 s tail: skip
                 break
             chroma = librosa.feature.chroma_cqt(y=y, sr=COARSE_SR).mean(axis=1)
@@ -82,8 +84,7 @@ def coarse_features(path, dur_ms):
         proc.wait()
     if proc.returncode != 0:
         raise RuntimeError(f"ffmpeg failed in coarse_features with exit code {proc.returncode}")
-    if not received:
-        raise RuntimeError("ffmpeg returned no audio")
+    check_duration(received, COARSE_SR, dur_ms)
     if not cols:
         return np.zeros((20, 1))
     feat = np.array(cols).T

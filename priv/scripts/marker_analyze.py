@@ -28,7 +28,7 @@ import numpy as np
 import librosa
 
 from beat_tracking import tempo_and_beats
-from audio_decode import decode_pcm, duration_ms
+from audio_decode import check_duration, decode_pcm, duration_ms
 from musical_opening import recorded_opening
 from musical_ending import recorded_mix_out
 
@@ -47,9 +47,11 @@ def progress(stage, done, total):
     emit({"progress": {"stage": stage, "done": done, "total": total}})
 
 
-def decode(path):
+def decode(path, expected_ms=None):
     """Decode the whole file to mono float32 at SR via ffmpeg."""
-    return decode_pcm(path, output=["-ac", "1", "-ar", str(SR)])
+    y = decode_pcm(path, output=["-ac", "1", "-ar", str(SR)])
+    check_duration(len(y), SR, expected_ms if expected_ms is not None else duration_ms(path))
+    return y
 
 
 def beat_grid(y):
@@ -187,7 +189,7 @@ def main():
     path = sys.argv[1]
     dur = duration_ms(path)
     progress("decoding", 0, 1)
-    y = decode(path)
+    y = decode(path, dur)
     progress("decoding", 1, 1)
     bpm, beat_times, beat_frames = beat_grid(y)
     progress("beats", 1, 1)

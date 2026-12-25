@@ -1,5 +1,6 @@
 """Decoder failures must never be reported as a finished musical analysis."""
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -48,11 +49,33 @@ done
 exit 2""")
         self.assertEqual(30000, segment.duration_ms(self.path))
 
-    def test_ffmpeg_reports_corruption_instead_of_returning_a_partial_result(self):
-        self.fake("ffmpeg", """for item; do
+    def test_a_bad_frame_does_not_discard_the_remaining_audio(self):
+        # A decoder with -xerror exits on the first damaged frame, even if
+        # subsequent frames are readable or only the trailing tags are bad.
+        samples = self.bin / "valid.pcm"
+        samples.write_bytes(bytes(19 * 8000 * 4))
+        self.fake("ffmpeg", f"""for item; do
   if [ "$item" = -xerror ]; then exit 1; fi
 done
-printf '\\000\\000\\000\\000'""")
+/bin/cat "{samples}" """)
+        self.assertEqual(19 * 8000, len(segment.decode_window(self.path, 0, 20_000, 8000)))
+
+    def test_a_zero_exit_cannot_hide_a_truncated_recording(self):
+        import marker_analyze
+
+        samples = self.bin / "cut.pcm"
+        samples.write_bytes(bytes(4000 * 4))
+        self.fake("ffmpeg", f'/bin/cat "{samples}"')
+        for fn, args in [
+            (segment.decode_window, (self.path, 0, 1000, 8000)),
+            (segment.coarse_features, (self.path, 30_000)),
+            (marker_analyze.decode, (self.path,)),
+        ]:
+            with self.subTest(fn=fn.__name__), self.assertRaises(RuntimeError):
+                fn(*args)
+
+    def test_nonzero_decodes_remain_failures(self):
+        self.fake("ffmpeg", "exit 1")
         with self.assertRaises(subprocess.CalledProcessError):
             segment.decode_window(self.path, 0, 1000, 8000)
         with self.assertRaises(RuntimeError):
@@ -74,3 +97,35 @@ printf '\\000\\000\\000\\000'""")
         ]:
             with self.subTest(fn=fn.__name__), self.assertRaises(RuntimeError):
                 fn(*args)
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires ffmpeg and ffprobe")
+class DamagedRecordingTest(unittest.TestCase):
+    def test_bad_trailing_data_does_not_mask_a_truncated_mp3(self):
+        import marker_analyze
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "Silêncio [1].mp3"
+            subprocess.run(
+                ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                 "anullsrc=r=44100:cl=mono", "-t", "20", "-b:a", "128k", str(path)],
+                check=True, capture_output=True,
+            )
+            data = path.read_bytes()
+            duration = segment.duration_ms(str(path))
+            for label, payload in [
+                ("clean", data),
+                ("trailing junk", data + b"X" * 4096),
+                ("bad frames", data[:152000] + bytes(3072) + data[155072:]),
+            ]:
+                with self.subTest(case=label):
+                    path.write_bytes(payload)
+                    self.assertGreater(len(marker_analyze.decode(str(path))), 18 * marker_analyze.SR)
+                    self.assertGreater(len(segment.decode_window(str(path), 0, duration, 8000)), 18 * 8000)
+
+            # This stream retains a header declaring the original duration.
+            path.write_bytes(data[:len(data) // 2])
+            with self.assertRaises(RuntimeError):
+                marker_analyze.decode(str(path), duration)
+            with self.assertRaises(RuntimeError):
+                segment.decode_window(str(path), 0, duration, 8000)
