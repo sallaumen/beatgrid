@@ -396,6 +396,12 @@ defmodule Beatgrid.Library do
     with :ok <- FileInfo.check_library_root(library_root()), do: {:ok, :absent}
   end
 
+  # Undoing an adoption leaves a known gap with no digest. A new file
+  # arriving there belongs to a scan, never to the old deletion prompt.
+  defp deletion_identity(%{content_sha256: nil} = track, _stamp)
+       when track.integrity_status == :missing_file or track.status == :missing,
+       do: {:error, :source_changed}
+
   defp deletion_identity(track, stamp) do
     with digest when is_binary(digest) <- FileInfo.sha256(abs_path(track.rel_path)),
          true <- is_nil(track.content_sha256) or track.content_sha256 == digest,
