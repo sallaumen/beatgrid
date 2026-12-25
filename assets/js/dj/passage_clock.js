@@ -30,7 +30,8 @@ export function countdownTime(remaining) {
 }
 
 // What the DJ reads while waiting: the mixer card and the trip screen show the same
-// words. `color` is an urgency, "" when there is none.
+// words. `color` is an urgency, "" when there is none. `startsIn` is the listening time until
+// the next song sounds, only when AUTO is sure to play it then.
 export function boothCountdown({hint, engine, roomMissing, snapshot}) {
   const passage = engine.passage()
   if (passage) {
@@ -45,13 +46,15 @@ export function boothCountdown({hint, engine, roomMissing, snapshot}) {
     return {text: "Carregando a próxima faixa…", color: "#ffb020"}
   }
   if (snap.breatherTail) return {text: "Fim da faixa · respiro a seguir", color: "#ffb020"}
+  const sure = snap.auto && snap.hintReady && !roomMissing
   if (snap.breather) {
     const s = Math.ceil(snap.breather.remainingMs / 1000)
-    return {text: `Respiro · próxima em ${s}s`, color: "#ffb020"}
+    return {text: `Respiro · próxima em ${s}s`, color: "#ffb020", startsIn: sure ? snap.breather.remainingMs : null}
   }
   const active = snap.activeDeck
   if (!hint || !active || !snap[active].playing) return {text: "—", color: ""}
   if (!snap.auto) return {text: "manual", color: ""}
+  if (engine.decks[active].loop.on) return {text: "Loop ligado · a troca espera", color: ""}
   // Entrada SEQ: não há blend planejado — a faixa toca até o fim e
   // corta. Dizer QUANDO, em vez de um "—" mudo.
   if (!hint.transition) {
@@ -59,6 +62,7 @@ export function boothCountdown({hint, engine, roomMissing, snapshot}) {
     return {
       text: left > 0 ? `Corte no fim em ${countdownTime(left)}` : "Corte no fim",
       color: left <= 10_000 ? "#ffb020" : "",
+      startsIn: sure ? left : null,
     }
   }
   // O deck da próxima ainda não está pronto: o AUTO não vai disparar
@@ -75,10 +79,20 @@ export function boothCountdown({hint, engine, roomMissing, snapshot}) {
     return {
       text: remaining > 0 ? `Respiro em ${countdownTime(remaining)}` : "Respiro",
       color: "#ffb020",
+      afterBreather: sure,
     }
   }
   return {
     text: remaining > 0 ? `em ${countdownTime(remaining)}` : "agora",
     color: remaining <= 10_000 ? "#ff5d6c" : remaining <= 30_000 ? "#ffb020" : "",
+    startsIn: sure ? remaining : null,
   }
+}
+
+// The request card (arrival.js) answers "when does it play?" from the countdown above. It has
+// no number when another song is next, or when nothing guarantees the moment.
+export function requestClock({startsIn, afterBreather}, next, id) {
+  if (!id || next?.track?.id !== id) return ""
+  if (afterBreather) return "Toca depois do respiro"
+  return startsIn > 0 && Number.isFinite(startsIn) ? "Toca em " + countdownTime(startsIn) : ""
 }

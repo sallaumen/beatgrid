@@ -264,17 +264,31 @@ export default {
     const {position} = this.done
     const text = boothSounding() ? "É a próxima. Nº " + position + " da fila." : "Entrou na fila, no nº " + position + ". Nada toca agora."
     this.tripMessage("“" + this.el.dataset.title + "”. " + text)
-    const phones = action("pfl", "")
-    panel.replaceChildren(message(text), action("undo", "Desfazer"), phones)
+    const phones = action("pfl", ""), status = message(text), when = message("")
+    // The booth writes here the moment its own countdown gives the song (paintCountdown in console.js).
+    // The panel is a live region: a reader hears the seat, not every second.
+    when.id = "arrival-when"
+    when.dataset.track = this.done.id
+    when.ariaHidden = "true"
+    panel.replaceChildren(status, when, action("undo", "Desfazer"), phones)
     const row = byId("dj-queue-track-" + this.done.id)
     if (!row) { phones.hidden = true; return }
+    // The queue can still change under the card.
+    let seat = String(position)
     const update = () => {
+      const now = !row.isConnected ? "fora" : row.matches("[aria-current=step]") ? "no ar" : row.dataset.position
+      if (now !== seat) {
+        seat = now
+        status.textContent = now === "fora" ? "Saiu da fila." : now === "no ar" ? "No ar." :
+          now === String(position) ? text : "Nº " + now + " da fila."
+      }
       const deck = this.deck()
       phones.hidden = !deck
       if (deck) phones.textContent = "F  Fone no deck " + deck.toUpperCase()
     }
     this.watch = new MutationObserver(update)
-    this.watch.observe(row, {childList: true, subtree: true, attributes: true, attributeFilter: ["data-loaded-deck", "aria-current"]})
+    this.watch.observe(row, {childList: true, subtree: true, attributes: true, attributeFilter: ["data-loaded-deck", "aria-current", "data-position"]})
+    if (row.parentElement) this.watch.observe(row.parentElement, {childList: true})
     update()
   },
 

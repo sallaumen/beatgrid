@@ -60,6 +60,12 @@ try {
   await booth.keyboard.press("c")
   await request.locator('[data-action="undo"]').waitFor()
   assert.equal(await booth.locator("#dj-queue-track-" + id).getAttribute("data-position"), "2")
+  // The card says when it plays, with the very number the next song's card counts.
+  await booth.waitForFunction(() => {
+    const time = selector => document.querySelector(selector)?.textContent.match(/\d+:\d\d/)?.[0]
+    return document.querySelector("#arrival-when")?.textContent.startsWith("Toca em ") &&
+      time("#arrival-when") === time("#dj-countdown")
+  })
   await booth.waitForFunction(id => {
     const audio = document.querySelector("#dj-audio-b")
     return audio.currentSrc.includes(id) && audio.readyState >= 2 &&
