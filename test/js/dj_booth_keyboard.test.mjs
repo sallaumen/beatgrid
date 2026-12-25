@@ -238,3 +238,39 @@ test("the plain effect letters sit on the deck on air and Shift on the other one
   assert.equal(marks["#dj-pauta-b .booth-pauta-head"], "N")
   assert.equal(marks["#dj-pauta-a .booth-pauta-head"], "⇧N")
 })
+
+test("numbers only choose a visible standby row once, never fire a transition", () => {
+  const {doc, rehearsal, slider, body, key, calls, release} = fixture()
+  const surface = rehearsal.closest()
+  rehearsal.open = false
+  const frames = []
+  doc.defaultView.requestAnimationFrame = frame => frames.push(frame)
+  const button = {click: () => calls.push("load"), getClientRects: () => [1], getAttribute: () => "b"}
+  surface.querySelector = selector => selector.includes('data-standby="2"') ? button : null
+  doc.querySelector = () => null
+  doc.activeElement = body
+  assert.equal(key("2"), true)
+  key("2", true)
+  button.getClientRects = () => []
+  key("2")
+  button.getClientRects = () => [1]
+  doc.activeElement = slider
+  key("2")
+  doc.activeElement = body
+  doc.querySelector = () => ({open: true})
+  key("2")
+  release()
+  assert.deepEqual(calls, ["load"])
+  assert.equal(frames.length, 1)
+  frames[0]() // a closed booth cannot redirect the next keystroke
+})
+
+test("the manual cut stays out of keyboard focus until this record can play", async () => {
+  const {standbyStatus} = await import("../../assets/js/dj/booth_keyboard.js")
+  const deck = {id: "b", trackId: "song", ready: () => false, el: {}}
+  assert.equal(standbyStatus(deck), "Carregando B…")
+  deck.ready = () => true
+  assert.equal(standbyStatus(deck), "B pronto · troca manual")
+  deck.el.error = {}
+  assert.equal(standbyStatus(deck), "Falha no deck B")
+})

@@ -10,8 +10,6 @@ defmodule BeatgridWeb.Navigation do
   slot :arrival
 
   def menu(assigns) do
-    # shortcut: one health read per page mount (the menu re-renders only when its
-    # assigns change); cache it if the library outgrows a few thousand tracks.
     assigns = assign(assigns, blocked: assigns.blocked || blocked_count())
 
     ~H"""
@@ -110,13 +108,7 @@ defmodule BeatgridWeb.Navigation do
   missing and flagged corrupt counts twice: `Health.counts/0` counts problems.
   """
   @spec blocked_count() :: non_neg_integer()
-  def blocked_count do
-    counts = Health.counts()
-
-    Enum.sum(
-      for problem <- Health.problems(), Health.severity(problem) == :blocking, do: counts[problem]
-    )
-  end
+  defdelegate blocked_count(), to: Health
 
   @doc "Every destination of the menu, in its order."
   @spec destinations() :: [map()]
