@@ -88,8 +88,22 @@ for (const name of ["webkit", "chromium"]) {
     const after = await playing(page, previous, before.at)
     assert.equal(after.deck, before.deck, "the return of the server moves nothing")
     await page.locator("#dj-queue-title").getByText("Fila 2/5").waitFor({state: "attached", timeout: 10_000})
+
+    // It leaves again just as a passage starts, before the booth has heard what comes after it.
+    await page.evaluate(id => {
+      const {decks} = window.__djEngine
+      Object.values(decks).find(deck => deck.trackId === id).seek(9)
+    }, previous)
+    await playing(page, tracks[2])
+    await app.close()
+    await page.evaluate(id => {
+      const {decks} = window.__djEngine
+      Object.values(decks).find(deck => deck.trackId === id).seek(9)
+    }, tracks[2])
+    const last = await playing(page, tracks[3])
+    await playing(page, tracks[3], last.at + 0.5, 10_000)
     assert.deepEqual(errors, [])
-    console.log(`booth reserve in ${name}: five passages without a server past a broken file, and the queue came back in place`)
+    console.log(`booth reserve in ${name}: five passages without a server past a broken file, the queue back in place, and one more outage mid-passage`)
   } catch (error) {
     console.error(diagnose())
     throw error
