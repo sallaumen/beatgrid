@@ -412,6 +412,32 @@ defmodule BeatgridWeb.GenresLiveTest do
       assert has_element?(view, "#classify-inbox[disabled]", "Classificar 0 com IA")
     end
 
+    test "a different tab cannot take over a pending move or its undo button", %{conn: conn} do
+      insert(:track, genre_folder: nil)
+      {:ok, view, _} = live(conn, ~p"/generos")
+      view |> element("#pick-all") |> render_click()
+      view |> form("#move-picked", %{folder: "mpb"}) |> render_submit()
+      assert [job] = all_enqueued(worker: MoveBatchWorker)
+      other = Uniq.UUID.uuid7()
+      ours = Uniq.UUID.uuid7()
+
+      Beatgrid.Library.broadcast_moved(%{
+        moved: 3,
+        failed: 0,
+        batch_id: other,
+        job_id: job.id + 1
+      })
+
+      assert has_element?(view, "#move-toast", "Movimentação solicitada")
+      refute has_element?(view, "#move-toast button", "Desfazer")
+      Beatgrid.Library.broadcast_moved(%{moved: 1, failed: 0, batch_id: ours, job_id: job.id})
+      assert has_element?(view, "#move-toast", "1 faixa movida.")
+      render_click(view, "undo_move", %{"batch" => other})
+      refute_enqueued(worker: UndoBatchWorker)
+      view |> element("#move-toast button", "Desfazer") |> render_click()
+      assert_enqueued(worker: UndoBatchWorker, args: %{batch_id: ours})
+    end
+
     test "picked tracks move as one batch that can be undone", %{conn: conn} do
       a = insert(:track, genre_folder: nil)
       b = insert(:track, genre_folder: nil)
@@ -424,12 +450,12 @@ defmodule BeatgridWeb.GenresLiveTest do
       view |> form("#move-picked", %{folder: "mpb"}) |> render_submit()
 
       assert_enqueued(worker: MoveBatchWorker, args: %{folder: "mpb"})
-      assert [%{args: %{"ids" => ids}}] = all_enqueued(worker: MoveBatchWorker)
+      assert [%{id: job_id, args: %{"ids" => ids}}] = all_enqueued(worker: MoveBatchWorker)
       assert Enum.sort(ids) == Enum.sort([a.id, b.id])
       assert has_element?(view, "#move-toast", "Movimentação solicitada · 2 faixas")
 
       batch_id = Uniq.UUID.uuid7()
-      Beatgrid.Library.broadcast_moved(%{moved: 2, failed: 0, batch_id: batch_id})
+      Beatgrid.Library.broadcast_moved(%{moved: 2, failed: 0, batch_id: batch_id, job_id: job_id})
       assert has_element?(view, "#move-toast", "2 faixas movidas.")
 
       view |> element("#move-toast button", "Desfazer") |> render_click()
@@ -446,7 +472,15 @@ defmodule BeatgridWeb.GenresLiveTest do
       view |> element("#pick-all") |> render_click()
       view |> form("#move-picked", %{folder: "mpb"}) |> render_submit()
 
-      Beatgrid.Library.broadcast_moved(%{moved: 1, failed: 1, batch_id: Uniq.UUID.uuid7()})
+      [job] = all_enqueued(worker: MoveBatchWorker)
+
+      Beatgrid.Library.broadcast_moved(%{
+        moved: 1,
+        failed: 1,
+        batch_id: Uniq.UUID.uuid7(),
+        job_id: job.id
+      })
+
       assert has_element?(view, "#move-toast", "1 faixa movida. 1 ficou onde estava.")
     end
   end
