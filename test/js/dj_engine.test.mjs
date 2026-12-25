@@ -5924,6 +5924,29 @@ test("the DJ can pause and resume the recording when the backup has lost its met
   assert.equal(waveformLabel(engine, "b"), "Tocando")
 })
 
+for (const loss of ["waiting", "error"]) {
+  test(`a record whose stream dies mid-song goes on from its decoded copy: ${loss}`, async t => {
+    const errors = []
+    const {engine, a, hint, advances} = await scratchBooth(t, "one", 2, {deckError: e => errors.push(e)})
+    const create = engine.ctx.createBufferSource.bind(engine.ctx)
+    let voice
+    t.mock.method(engine.ctx, "createBufferSource", () => (voice = create()))
+    hint(null)
+    const head = a.currentTime
+    if (loss === "error") a.error = {code: 2}
+    a.dispatchEvent(new Event(loss))
+    assert.ok(voice, "the copy took over")
+    assert.equal(engine.audibleDeck(), "a")
+    assert.ok(Math.abs(engine.decks.a.positionMs() / 1000 - head) < 0.05, "from where it stopped")
+    engine.ctx.currentTime += 1
+    assert.ok(engine.decks.a.positionMs() / 1000 > head + 0.9, "and it moves")
+    voice.onended()
+    await Promise.resolve()
+    assert.deepEqual(errors, [])
+    assert.deepEqual(advances.map(e => e.toTrackId), ["two"], "AUTO still leaves it at its end")
+  })
+}
+
 test("sequential AUTO still advances once at the end of a recording with a dead backup", async t => {
   const errors = []
   const {engine, a, hint, advances} = await scratchBooth(t, "one", 2, {deckError: e => errors.push(e)})

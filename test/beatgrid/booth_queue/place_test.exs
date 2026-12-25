@@ -59,6 +59,36 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
     assert next(place, t, :c, ~w(a d)a) == :d
   end
 
+  test "the recording that took the seat of the one on air is not played after it", %{tracks: t} do
+    for {on_air, before, rest, following} <- [
+          {:b, ~w(a b c)a, ~w(a d c)a, :c},
+          {:a, ~w(a b c)a, ~w(d b c)a, :b}
+        ] do
+      place = t |> playing(on_air, before) |> Place.edited(queue(t, rest))
+      assert next(place, t, on_air, rest) == following
+
+      # The next record came in, and the DJ gave the floor back.
+      place = start(place, t, following, {:from, t[on_air].id}, rest)
+      place = start(place, t, on_air, {:back_from, t[following].id}, rest)
+      assert next(place, t, on_air, rest) == following
+    end
+  end
+
+  test "a record out of the library keeps its seat and is passed over", %{tracks: t} do
+    quarantined = %{t | c: %{t.c | status: :quarantined}}
+    names = ~w(a b c d)a
+    assert next(playing(t, :b, names), quarantined, :b, names) == :d
+    assert next(playing(t, :c, names), quarantined, :c, names) == :d
+
+    failed = Place.instead_of(playing(t, :a, names), t.b.id, queue(quarantined, names), t.a)
+    assert name(failed) == :d
+
+    assert ["b", "d", "a"] ==
+             playing(t, :a, names)
+             |> Place.ahead(queue(quarantined, names), t.a, 3)
+             |> Enum.map(& &1.track.tag_title)
+  end
+
   test "a predecessor asked for next plays next, even after the record on air lost its seat", %{
     tracks: t
   } do
@@ -133,5 +163,28 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
 
     opened = Place.choose(place, queue(t, ~w(d e)a), [])
     assert next(opened, t, :c, ~w(d e)a) == :d
+  end
+
+  describe "ahead/4" do
+    defp ahead(place, tracks, name, names, count) do
+      for hint <- Place.ahead(place, queue(tracks, names), tracks[name], count) do
+        {from, _} = Enum.find(tracks, fn {_, track} -> track.id == hint.source_track_id end)
+        {from, name(hint)}
+      end
+    end
+
+    test "names each passage up to the end of a set, or around it on repeat", %{tracks: tracks} do
+      names = ~w(a b c)a
+      place = playing(tracks, :b, names)
+      assert ahead(place, tracks, :b, names, 4) == [b: :c, c: :a, a: :b, b: :c]
+      assert ahead(%{place | loop: false}, tracks, :b, names, 4) == [b: :c]
+    end
+
+    test "goes on from where a record without a seat stood", %{tracks: tracks} do
+      place = playing(tracks, :b, ~w(a b c d)a)
+      left = ~w(a c d)a
+      place = Place.edited(place, queue(tracks, left))
+      assert ahead(place, tracks, :b, left, 2) == [b: :c, c: :d]
+    end
   end
 end

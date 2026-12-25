@@ -75,7 +75,9 @@ config :beatgrid, Oban,
 
 config :beatgrid, Beatgrid.Playback.QuietMode,
   controller: Beatgrid.Playback.QuietMode.ObanController,
-  scope: [:default, :scan, :soundcharts, :ai, :mixes]
+  scope: [:default, :scan, :soundcharts, :ai, :mixes],
+  # A pause between two records, or a booth whose connection fell, ends well within this.
+  grace_ms: 60_000
 
 # Integration ports (ports & adapters). Tests override these with Mox mocks.
 config :beatgrid, Beatgrid.Audio, adapter: Beatgrid.Audio.Ffprobe

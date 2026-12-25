@@ -113,7 +113,7 @@ defmodule BeatgridWeb.NightCheckLive do
   # ── the sound ───────────────────────────────────────────────────────────────
 
   def handle_event("sound_probe", _params, socket),
-    do: {:reply, %{playing: Playback.quiet_mode_active?()}, socket}
+    do: {:reply, %{playing: Playback.sounding?()}, socket}
 
   # A tone that ends after the DJ moved to another set answers nothing here.
   def handle_event("sound_" <> _, _params, %{assigns: %{checks: checks}} = socket)

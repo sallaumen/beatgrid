@@ -180,6 +180,8 @@ jobs:
         run: mix run --no-start test/browser/booth_breather.exs
       - name: Set loop from the last record back to the first in WebKit
         run: mix run --no-start test/browser/booth_set_loop.exs
+      - name: Set going on without a server in WebKit and Chromium
+        run: mix run --no-start test/browser/booth_reserve.exs
       - name: Booth lyrics in WebKit
         run: mix run --no-start test/browser/booth_lyrics.exs
       - name: Repeated lyric correction from track to booth in WebKit

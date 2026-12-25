@@ -379,6 +379,22 @@ defmodule Beatgrid.LibraryMoveTest do
     end
 
     @tag :tmp_dir
+    test "a booth learns when a record of its queue leaves the library", ctx do
+      {:ok, set} = Beatgrid.Sets.create_filled("Baile", [ctx.track])
+      Beatgrid.Sets.subscribe_set(set.id)
+
+      assert {:ok, _} = Library.quarantine_by_hand(ctx.track, Ecto.UUID.generate())
+      assert_receive {:set_changed, id} when id == set.id
+
+      assert {:error, :already_quarantined} =
+               Library.quarantine_by_hand(Tracks.get(ctx.track.id), Ecto.UUID.generate())
+
+      refute_receive {:set_changed, _}, 20
+      assert {:ok, _} = Library.hard_delete(Tracks.get(ctx.track.id))
+      assert_receive {:set_changed, id} when id == set.id
+    end
+
+    @tag :tmp_dir
     test "holds a track until Resgate: no move or rename takes it out half restored", ctx do
       {:ok, _} = Library.quarantine_by_hand(ctx.track, Ecto.UUID.generate())
       held = Tracks.get(ctx.track.id)

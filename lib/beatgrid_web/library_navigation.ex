@@ -12,7 +12,7 @@ defmodule BeatgridWeb.LibraryNavigation do
                  @flag_filters ++
                  @integer_filters ++
                  @number_filters ++ ~w(confidence camelot gain quality_issue problema)a
-  @sort_fields ~w(artist folder bpm key energy rating loudness confidence state)a
+  @sort_fields ~w(artist folder duration bpm key energy rating loudness confidence state)a
   # `:not_in_library` cannot happen to a row of the Library, which lists present tracks.
   @problems Map.new(Health.problems() -- [:not_in_library], &{Atom.to_string(&1), &1})
   @default_sort {:artist, :asc}

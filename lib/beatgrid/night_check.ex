@@ -116,39 +116,10 @@ defmodule Beatgrid.NightCheck do
           do: concern(entry, problems)
 
     dead = Enum.count(concerns, &(Health.severity(hd(&1.problems)) == :blocking))
-    count = length(concerns)
     # `Health` judges the gain of a measured recording and says nothing of the others.
     unmeasured = Enum.count(recordings, &is_nil(&1.track.loudness_lufs))
 
-    volume =
-      if unmeasured > 0,
-        do:
-          " #{of(unmeasured, total)} #{plural(unmeasured, "nunca teve", "nunca tiveram")} o volume medido.",
-        else: ""
-
-    cond do
-      dead > 0 ->
-        message =
-          "#{of(dead, total)} #{plural(dead, "não toca na cabine: saiu", "não tocam na cabine: saíram")} da biblioteca ou #{plural(dead, "está marcada como corrompida", "estão marcadas como corrompidas")}."
-
-        result(:set, :blocking, message <> volume, :set, concerns)
-
-      count > 0 ->
-        message =
-          "#{of(count, total)} #{plural(count, "toca, mas pede", "tocam, mas pedem")} preparo."
-
-        result(:set, :warning, message <> volume, :set, concerns)
-
-      unmeasured > 0 ->
-        result(:set, :unknown, "Nenhuma pendência conhecida." <> volume, :loudness)
-
-      true ->
-        result(
-          :set,
-          :ok,
-          "#{total} #{plural(total, "faixa", "faixas")} sem pendência de preparo."
-        )
-    end
+    set_result(dead, concerns, unmeasured, total)
   end
 
   # ── disk ────────────────────────────────────────────────────────────────────
@@ -302,6 +273,38 @@ defmodule Beatgrid.NightCheck do
 
   defp points(1), do: "1 ponto"
   defp points(n), do: "#{n} pontos"
+
+  # ── reading the set ─────────────────────────────────────────────────────────
+
+  defp set_result(0, [], 0, total) do
+    message = "#{total} #{plural(total, "faixa", "faixas")} sem pendência de preparo."
+    result(:set, :ok, message)
+  end
+
+  defp set_result(0, [], unmeasured, total) do
+    message = "Nenhuma pendência conhecida." <> unmeasured(unmeasured, total)
+    result(:set, :unknown, message, :loudness)
+  end
+
+  defp set_result(0, concerns, unmeasured, total) do
+    count = length(concerns)
+    asks = plural(count, "toca, mas pede", "tocam, mas pedem")
+    message = "#{of(count, total)} #{asks} preparo."
+    result(:set, :warning, message <> unmeasured(unmeasured, total), :set, concerns)
+  end
+
+  defp set_result(dead, concerns, unmeasured, total) do
+    left = plural(dead, "não toca na cabine: saiu", "não tocam na cabine: saíram")
+    marked = plural(dead, "está marcada como corrompida", "estão marcadas como corrompidas")
+    message = "#{of(dead, total)} #{left} da biblioteca ou #{marked}."
+    result(:set, :blocking, message <> unmeasured(unmeasured, total), :set, concerns)
+  end
+
+  defp unmeasured(0, _total), do: ""
+
+  defp unmeasured(count, total) do
+    " #{of(count, total)} #{plural(count, "nunca teve", "nunca tiveram")} o volume medido."
+  end
 
   # ── judging the files ───────────────────────────────────────────────────────
 

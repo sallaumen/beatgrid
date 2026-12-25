@@ -41,6 +41,16 @@ defmodule BeatgridWeb.Navigation do
         </button>
         <button
           type="button"
+          data-find-open
+          aria-label="Achar música, set ou tela"
+          aria-keyshortcuts="Meta+K Control+K"
+          title="Achar música, set ou tela (⌘K)"
+          class="booth-feedback booth-press flex size-11 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-white/5 hover:text-ink md:size-7 md:nav-collapsed:hidden"
+        >
+          <span class="hero-magnifying-glass size-4" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
           data-nav-toggle
           aria-label="Recolher menu lateral"
           class="hidden size-7 shrink-0 md:flex items-center justify-center rounded-md text-ink-faint booth-feedback booth-press hover:bg-white/5 hover:text-ink md:nav-collapsed:hidden"
@@ -104,6 +114,10 @@ defmodule BeatgridWeb.Navigation do
       for problem <- Health.problems(), Health.severity(problem) == :blocking, do: counts[problem]
     )
   end
+
+  @doc "Every destination of the menu, in its order."
+  @spec destinations() :: [map()]
+  def destinations, do: Enum.flat_map(sections(), & &1.items)
 
   defp sections do
     [

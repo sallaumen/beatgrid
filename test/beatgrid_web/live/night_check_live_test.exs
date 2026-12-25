@@ -9,6 +9,7 @@ defmodule BeatgridWeb.NightCheckLiveTest do
 
   alias Beatgrid.Audio.IntegrityCheckerMock
   alias Beatgrid.{Backup, GroupSessions, Library, Playback, Repo, SetGroups, Sets}
+  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Workers.DbBackupWorker
 
   @moduletag :tmp_dir
@@ -153,8 +154,14 @@ defmodule BeatgridWeb.NightCheckLiveTest do
 
     render_hook(element(view, "#sound-test"), "sound_probe", %{})
     assert_reply(view, %{playing: false})
+    # Maintenance stays held a while after the music, and after boot; that alone is not music.
+    :sys.replace_state(QuietMode, &%{&1 | hold: make_ref(), lost?: false})
+    on_exit(fn -> :sys.replace_state(QuietMode, &%{&1 | hold: nil, lost?: false}) end)
+    assert Playback.quiet_mode_active?()
+    render_hook(element(view, "#sound-test"), "sound_probe", %{})
+    assert_reply(view, %{playing: false})
+
     Playback.activate_quiet_mode()
-    on_exit(fn -> Playback.deactivate_quiet_mode() end)
     render_hook(element(view, "#sound-test"), "sound_probe", %{})
     assert_reply(view, %{playing: true})
 
