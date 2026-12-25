@@ -10,6 +10,8 @@ export function pageContext(doc, {pathname, search}) {
     path: pathname,
     track: page === "track" ? id : doc.querySelector("[data-row][data-cursor]")?.dataset.row,
     set: page === "set" ? id : new URLSearchParams(search).get("set"),
+    // The booth takes a song only into the queue it has open.
+    queue: page === "discotecagem" && Boolean(doc.querySelector("#dj-console")?.dataset.setId),
   }
 }
 
@@ -47,7 +49,7 @@ export default {
       this.input.focus()
       // Leaving the booth would silence it: with a record playing the page opens beside it.
       if (option.href) option.target = boothSounding() ? "_blank" : ""
-      if (option.href || option.dataset.plays) this.dialog.close()
+      if (option.href || "closes" in option.dataset) this.dialog.close()
     })
     this.handleEvent("find_step", () => { this.input.value = ""; this.point(0) })
   },
