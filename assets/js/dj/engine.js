@@ -352,10 +352,12 @@ class Deck {
   }
 
   // Loading is REFUSED while audible — the incoming track belongs on the idle deck.
-  // `keep` a file that is already open here and ready: opening it again is silence in the room.
+  // `keep` a file that is open here and resting at that point: opening it again is silence in the
+  // room. One that has to move is opened again: WebKit may lose a seek made over another.
   load(track, atMs = 0, cueMs = atMs || transportCue(track), {keep = false} = {}) {
     if (this.audible()) return false
-    const open = keep && this.trackId === track.id && this.src === track.src && this.ready() && !this.el.error && !this.el.ended
+    const open = keep && this.trackId === track.id && this.src === track.src && this.ready() && !this.el.error &&
+      !this.el.seeking && [this.el.currentTime * 1000, this.positionMs()].every(ms => Math.abs(ms - atMs) < 50)
     this.useMedia(false)
     this.playPending = false
     this.wantsPlayback = false
@@ -390,9 +392,7 @@ class Deck {
       this.el.load()
     }
     // WebKit can carry a seek made without metadata into the next resource.
-    // In an open file the DJ's last seek may still be on its way, and it would land after this one.
-    // Only then: a seek costs the room as much silence as opening the file again.
-    if (failedBackup || (open && this.el.seeking)) this.el.currentTime = Math.max(0, atMs / 1000)
+    if (failedBackup) this.el.currentTime = Math.max(0, atMs / 1000)
     this._pendingSeekMs = atMs
     this._readyToken = token
     retainScratch(this, track.id)
@@ -1294,13 +1294,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // The record on air is gone before its time, and this one still runs.
   function returnFloor(deck) {
     startOnFloor(deck)
-    openOnAir()
+    if (shut(deck)) setCrossfader(sideOf(deck.id))
   }
 
   // The record the room heard is over, and the one on air runs behind a fader the DJ left shut.
-  function openOnAir() {
+  function openOnAir(over) {
     const deck = decks[state.activeDeck]
-    if (deck?.audible() && shut(deck)) setCrossfader(sideOf(deck.id))
+    if (over.wantsPlayback && !muted(over) && !state.cancelEntry && deck?.audible() && shut(deck)) setCrossfader(sideOf(deck.id))
   }
 
   function startOnFloor(deck) {
@@ -1328,6 +1328,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     deck.recordStopped = () => {
       if (!deck.entry && deck.el.paused) show.cancel(deck)
       if (!sessionDeck()) programMeter?.stop()
+      // At its end a file pauses first, and the next record takes this deck before "ended".
+      if (state.autoOn && deck.ended() && !deck.loop.on) openOnAir(deck)
       if (!deckBusy(deck.id)) emit("deckFreed", {deck: deck.id})
       // The next record waited for this deck and no longer wants it: the queue is asked instead.
       if (state.waitingForNext && !state.hint) {
@@ -1361,7 +1363,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (deck.id !== state.activeDeck) {
         // A drop back to it cannot land any more: the record on air goes on.
         if (state.pendingEntry === deck.id) state.cancelEntry?.()
-        if (state.autoOn) openOnAir()
+        if (state.autoOn) openOnAir(deck)
         return releaseDeck(deck)
       }
       if (state.breatherGap) return state.breatherGap.beginGap()
@@ -1428,7 +1430,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // and a replacement cannot load over it.
       const behind = roomAvailable && (deck.wantsPlayback || deckHeld(deck.id)) && shut(other)
       if ((opening || behind) && state.activeDeck === deck.id && other.audible() && !other.cueState && !yields(other)) returnFloor(other)
-      if (state.activeDeck !== deck.id && deck.wantsPlayback) openOnAir()
+      openOnAir(deck)
       const wasPlaying = state.activeDeck === deck.id && Boolean(deck.wantsPlayback || sessionDeck() === deck.id)
       if (wasPlaying && yields(other)) other.pause()
       deck.pause()
