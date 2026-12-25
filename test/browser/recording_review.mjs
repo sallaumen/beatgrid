@@ -148,6 +148,8 @@ async function review(page, name) {
   assert.equal(await typing.inputValue(), 'v');
   await typing.fill('');
 
+  // Paused until here. Leaving the name field must not move the row away from the click.
+  assert.ok(await audio.evaluate(player => player.paused));
   await target.locator('[data-seg-play]').click();
   await page.waitForFunction(() => {
     const player = document.getElementById('mix-audio');
