@@ -50,7 +50,9 @@ def progress(stage, done, total):
 def decode(path, expected_ms=None):
     """Decode the whole file to mono float32 at SR via ffmpeg."""
     y = decode_pcm(path, output=["-ac", "1", "-ar", str(SR)])
-    check_duration(len(y), SR, expected_ms if expected_ms is not None else duration_ms(path))
+    if expected_ms is None:
+        expected_ms = duration_ms(path, decoded_ms=round(len(y) * 1000 / SR))
+    check_duration(len(y), SR, expected_ms)
     return y
 
 
@@ -187,9 +189,9 @@ def repeated_sections(features, beat_times):
 
 def main():
     path = sys.argv[1]
-    dur = duration_ms(path)
     progress("decoding", 0, 1)
-    y = decode(path, dur)
+    y = decode(path)
+    dur = round(len(y) * 1000 / SR)
     progress("decoding", 1, 1)
     bpm, beat_times, beat_frames = beat_grid(y)
     progress("beats", 1, 1)

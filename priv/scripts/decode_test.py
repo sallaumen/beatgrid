@@ -101,6 +101,38 @@ done
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires ffmpeg and ffprobe")
 class DamagedRecordingTest(unittest.TestCase):
+    def test_estimated_mp3_duration_is_not_evidence_of_missing_audio(self):
+        import marker_analyze
+
+        # Two bit rates and no Xing header. The first seconds do not
+        # represent the average bit rate of the rest of this recording.
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "variable.mp3"
+            with path.open("wb") as target:
+                for rate in ("64k", "192k"):
+                    subprocess.run(
+                        ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                         "anullsrc=r=44100:cl=mono", "-t", "10", "-b:a", rate,
+                         "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", "-"],
+                        stdout=target, check=True,
+                    )
+            self.assertAlmostEqual(len(marker_analyze.decode(str(path))) / marker_analyze.SR, 20, delta=.2)
+            self.assertAlmostEqual(segment.duration_ms(str(path)), 20_000, delta=200)
+
+    def test_longer_video_does_not_extend_the_audio_timeline(self):
+        import marker_analyze
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "longer.mp4"
+            subprocess.run(
+                ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                 "anullsrc=r=44100:cl=mono:d=3", "-f", "lavfi", "-i",
+                 "color=size=32x32:rate=2:duration=6", "-c:v", "mpeg4", str(path)],
+                check=True, capture_output=True,
+            )
+            self.assertAlmostEqual(len(marker_analyze.decode(str(path))) / marker_analyze.SR, 3, delta=.1)
+            self.assertAlmostEqual(segment.duration_ms(str(path)), 3000, delta=100)
+
     def test_bad_trailing_data_does_not_mask_a_truncated_mp3(self):
         import marker_analyze
 
