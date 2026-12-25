@@ -196,9 +196,7 @@ defmodule BeatgridWeb.ArrivalLive do
             duration: track.duration_ms,
             wave: if(not missing, do: UI.wave_path(track)),
             missing: missing,
-            measuring:
-              not (missing or card.reused?) and is_nil(outcome) and is_nil(track.analyzed_at) and
-                (is_nil(reading.bpm) or is_nil(reading.camelot)),
+            measuring: measuring?(missing, card, outcome, track, reading),
             outcome: outcome,
             reading: reading
           })
@@ -206,6 +204,11 @@ defmodule BeatgridWeb.ArrivalLive do
         assign(socket, :card, Map.put(card, :relation, relation(card)))
     end
   end
+
+  defp measuring?(false, %{reused?: false}, nil, %{analyzed_at: nil}, reading),
+    do: is_nil(reading.bpm) or is_nil(reading.camelot)
+
+  defp measuring?(_, _, _, _, _), do: false
 
   defp unavailable?(track) do
     Health.blocking_problem(track) != nil or not PlaylistMatches.audio_present?(track)
