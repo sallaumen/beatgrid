@@ -156,7 +156,8 @@ export function mountNight({booth, engine, session, push, connected, wide, openS
     for (const r of records) cells.set(r.id, tune(r))
     cells.get(selected)?.el.setAttribute("data-selected", "")
     empty.hidden = !!records.length
-    empty.textContent = !set ? "Escolha um set ou grupo para ver a noite." : "Fila vazia. Abra Faixas e use + para pôr músicas."
+    empty.textContent = !set ? "Escolha um set ou grupo para ver a noite." : wide.matches ? "Fila vazia. Abra Faixas e use + para pôr músicas." :
+      "Fila vazia. Volte à cabine e use + na Biblioteca."
     strip.hidden = score.hidden = lens.hidden = !records.length
     layout()
     if (old.size) {
