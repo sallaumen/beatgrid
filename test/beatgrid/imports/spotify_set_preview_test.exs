@@ -79,6 +79,18 @@ defmodule Beatgrid.Imports.SpotifySetPreviewTest do
   end
 
   @tag :tmp_dir
+  test "a local suggestion that has disappeared no longer offers a second link field" do
+    expect(DownloaderMock, :list_entries, fn "ytsearch3:Trio Feira" ->
+      {:ok, [%{id: "aaaaaaaaaaa", title: "Feira"}]}
+    end)
+
+    song = %{artist: "Trio", title: "Feira", library_review: true, library_id: nil}
+    assert [row] = SpotifySetPreview.prepare([song])
+    refute row[:library_review]
+    assert [%{id: "aaaaaaaaaaa"}] = row.versions
+  end
+
+  @tag :tmp_dir
   test "a pasted video survives a new local credit match, with or without search results",
        %{tmp_dir: root} do
     row = %{artist: "Trio", title: "Nova", library_id: nil, versions: []}

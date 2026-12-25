@@ -100,6 +100,9 @@ defmodule Beatgrid.Imports.SpotifySetPreview do
   end
 
   defp review(track, matches) do
+    # A partial match in the earlier catalogue may have gone away.
+    track = Map.delete(track, :library_review)
+
     case Map.get(matches, SpotifyMatches.identity(track), []) do
       [] ->
         search(track)
