@@ -100,24 +100,19 @@ defmodule Beatgrid.Rescue do
 
   defp take_in(track, path, attrs, version) do
     with {:ok, %{} = facts} <- decode_unchanged(path, attrs, version),
-         true <- same_recording_length?(track, attrs, facts) || {:error, :different_take} do
-      Library.transact_publication(fn ->
-        with %Track{status: status} = current when status in [:present, :quarantined] <-
-               Tracks.lock_at_path(track.id, track.rel_path),
-             {:ok, :current} <- FileInfo.scan_version(path, version) do
-          sha = facts.content_sha256
+         true <- same_recording_length?(track, attrs, facts) || {:error, :different_take},
+         do: Library.transact_publication(fn -> publish_reading(track, path, facts, version) end)
+  end
 
-          Tracks.update(
-            current,
-            Map.merge(facts, %{
-              content_sha256: current.content_sha256 || sha,
-              written_sha256: sha
-            })
-          )
-        else
-          _ -> {:error, :copy_changed}
-        end
-      end)
+  defp publish_reading(track, path, facts, version) do
+    with %Track{status: status} = current when status in [:present, :quarantined] <-
+           Tracks.lock_at_path(track.id, track.rel_path),
+         {:ok, :current} <- FileInfo.scan_version(path, version) do
+      sha = facts.content_sha256
+      known = %{content_sha256: current.content_sha256 || sha, written_sha256: sha}
+      Tracks.update(current, Map.merge(facts, known))
+    else
+      _changed -> {:error, :copy_changed}
     end
   end
 
