@@ -575,6 +575,7 @@ defmodule BeatgridWeb.RescueLive do
   end
 
   attr :entry, :map, required: true
+  attr :track_path, :string, required: true
 
   defp resolved_row(assigns) do
     assigns = assign(assigns, damaged?: assigns.entry.track.integrity_status == :corrupt)
@@ -607,7 +608,7 @@ defmodule BeatgridWeb.RescueLive do
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <.link navigate={~p"/track/#{@entry.track.id}"} class={quiet_button()}>Abrir faixa</.link>
+        <.link navigate={@track_path} class={quiet_button()}>Abrir faixa</.link>
         <button
           :if={@entry.undo}
           type="button"
@@ -625,6 +626,9 @@ defmodule BeatgridWeb.RescueLive do
 
   attr :section, :atom, required: true
   attr :resolved, :list, required: true
+  attr :query, :string, required: true
+  attr :availability, :string, required: true
+  attr :damaged_query, :string, required: true
 
   defp resolved_list(assigns) do
     assigns =
@@ -636,7 +640,13 @@ defmodule BeatgridWeb.RescueLive do
       aria-label="Resolvidas nesta visita"
       class="mt-3 divide-y divide-white/6 rounded-xl border border-green/30 bg-surface"
     >
-      <.resolved_row :for={entry <- @entries} entry={entry} />
+      <.resolved_row
+        :for={entry <- @entries}
+        entry={entry}
+        track_path={
+          TrackNavigation.from_rescue(entry.track.id, @query, @availability, @damaged_query)
+        }
+      />
     </ul>
     """
   end
@@ -713,12 +723,12 @@ defmodule BeatgridWeb.RescueLive do
           <% @fixes -> %>
             <p class="font-medium text-coral">A faixa da biblioteca está sem arquivo.</p>
             <.link
-              navigate={~p"/track/#{@fixes.id}"}
+              navigate={TrackNavigation.from_rescue(@fixes.id, @query, @availability, @damaged_query)}
               class="break-words font-mono text-ink-secondary hover:text-ink hover:underline [overflow-wrap:anywhere]"
             >{@fixes.rel_path}</.link>
           <% @twin -> %>
             <.link
-              navigate={~p"/track/#{@twin.id}"}
+              navigate={TrackNavigation.from_rescue(@twin.id, @query, @availability, @damaged_query)}
               aria-label={"Abrir a faixa que toca na biblioteca: #{@twin.rel_path}"}
               class="break-words font-mono text-ink-secondary hover:text-ink hover:underline [overflow-wrap:anywhere]"
             >{@twin.rel_path}</.link>
@@ -1142,7 +1152,13 @@ defmodule BeatgridWeb.RescueLive do
             Nenhum arquivo ausente ou corrompido identificado. Verifique a biblioteca para atualizar o diagnóstico.
           </p>
 
-          <.resolved_list section={:damaged} resolved={@resolved} />
+          <.resolved_list
+            section={:damaged}
+            resolved={@resolved}
+            query={@query}
+            availability={@availability}
+            damaged_query={@damaged_query}
+          />
 
           <ul
             :if={@visible_damaged != []}
@@ -1241,79 +1257,88 @@ defmodule BeatgridWeb.RescueLive do
             >Limpar filtros</button>
           </div>
 
-          <form
-            :if={MapSet.size(@selected) > 0}
-            id="quarantine-batch"
-            phx-submit="restore_selected"
-            class="sticky top-0 z-10 mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-primary/35 bg-surface px-3 py-2"
-          >
-            <p
-              id="quarantine-selection"
-              tabindex="-1"
-              role="status"
-              class="text-body font-semibold text-ink"
+          <div id="quarantine-actions" class="sticky top-0 z-10">
+            <form
+              :if={MapSet.size(@selected) > 0}
+              id="quarantine-batch"
+              phx-submit="restore_selected"
+              class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-primary/35 bg-surface px-3 py-2"
             >
-              <span class="font-mono tabular-nums">{MapSet.size(@selected)}</span>
-              {if MapSet.size(@selected) == 1, do: "selecionada", else: "selecionadas"}
-            </p>
-            <div :if={@hidden_count > 0} class="flex flex-wrap items-center gap-x-3 gap-y-1 text-body">
-              <p class="text-amber" role="status">{@hidden_count} fora do filtro</p>
-              <button
-                id="review-hidden"
-                type="button"
-                phx-click={
-                  JS.focus(to: "#quarantine-selection") |> JS.push("clear_quarantine_filter")
-                }
-                class={quiet_button()}
-              >Mostrar todas</button>
-              <button
-                :if={@visible_count > 0}
-                id="keep-visible"
-                type="button"
-                phx-click={JS.focus(to: "#quarantine-selection") |> JS.push("keep_visible")}
-                class={quiet_button()}
+              <p
+                id="quarantine-selection"
+                tabindex="-1"
+                role="status"
+                class="text-body font-semibold text-ink"
               >
-                {if @visible_count == 1,
-                  do: "Manter só a visível",
-                  else: "Manter só as #{@visible_count} visíveis"}
-              </button>
-            </div>
-            <label
-              :if={@needs_folder?}
-              class="flex items-center gap-2 text-body-sm text-ink-secondary"
-            >
-              As sem origem vão para
-              <select
+                <span class="font-mono tabular-nums">{MapSet.size(@selected)}</span>
+                {if MapSet.size(@selected) == 1, do: "selecionada", else: "selecionadas"}
+              </p>
+              <div
+                :if={@hidden_count > 0}
+                class="flex flex-wrap items-center gap-x-3 gap-y-1 text-body"
+              >
+                <p class="text-amber" role="status">{@hidden_count} fora do filtro</p>
+                <button
+                  id="review-hidden"
+                  type="button"
+                  phx-click={
+                    JS.focus(to: "#quarantine-selection") |> JS.push("clear_quarantine_filter")
+                  }
+                  class={quiet_button()}
+                >Mostrar todas</button>
+                <button
+                  :if={@visible_count > 0}
+                  id="keep-visible"
+                  type="button"
+                  phx-click={JS.focus(to: "#quarantine-selection") |> JS.push("keep_visible")}
+                  class={quiet_button()}
+                >
+                  {if @visible_count == 1,
+                    do: "Manter só a visível",
+                    else: "Manter só as #{@visible_count} visíveis"}
+                </button>
+              </div>
+              <label
+                :if={@needs_folder?}
+                class="flex items-center gap-2 text-body-sm text-ink-secondary"
+              >
+                As sem origem vão para
+                <select
+                  disabled={@hidden_count > 0}
+                  name="folder"
+                  class="h-8 rounded-md border border-white/10 bg-input px-2 font-mono text-body-sm"
+                >
+                  <option :for={folder <- @folders} value={folder} selected={folder == "_Inbox"}>
+                    {folder}
+                  </option>
+                </select>
+              </label>
+              <button
                 disabled={@hidden_count > 0}
-                name="folder"
-                class="h-8 rounded-md border border-white/10 bg-input px-2 font-mono text-body-sm"
+                type="submit"
+                class="booth-feedback booth-press disabled:opacity-40 inline-flex min-h-8 items-center rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white"
               >
-                <option :for={folder <- @folders} value={folder} selected={folder == "_Inbox"}>
-                  {folder}
-                </option>
-              </select>
-            </label>
-            <button
-              disabled={@hidden_count > 0}
-              type="submit"
-              class="booth-feedback booth-press disabled:opacity-40 inline-flex min-h-8 items-center rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white"
-            >
-              Restaurar {MapSet.size(@selected)}
-            </button>
-            <button type="button" phx-click="clear_selection" class={quiet_button()}>
-              Limpar seleção
-            </button>
-            <span class="ms-auto text-body-sm text-ink-muted">
-              <%= cond do %>
-                <% @hidden_count > 0 -> %>
-                  Confira a seleção antes de restaurar.
-                <% @needs_folder? -> %>
-                  As demais voltam à origem. Nada é apagado.
-                <% true -> %>
-                  Cada uma volta à origem. Nada é apagado.
-              <% end %>
-            </span>
-          </form>
+                Restaurar {MapSet.size(@selected)}
+              </button>
+              <button
+                type="button"
+                phx-click={JS.focus(to: "#quarantine-query") |> JS.push("clear_selection")}
+                class={quiet_button()}
+              >
+                Limpar seleção
+              </button>
+              <span class="ms-auto text-body-sm text-ink-muted">
+                <%= cond do %>
+                  <% @hidden_count > 0 -> %>
+                    Confira a seleção antes de restaurar.
+                  <% @needs_folder? -> %>
+                    As demais voltam à origem. Nada é apagado.
+                  <% true -> %>
+                    Cada uma volta à origem. Nada é apagado.
+                <% end %>
+              </span>
+            </form>
+          </div>
 
           <p :if={@quarantined == []} class="mt-2 text-body text-ink-muted">Quarentena vazia.</p>
           <p
@@ -1323,10 +1348,17 @@ defmodule BeatgridWeb.RescueLive do
             Nenhuma faixa corresponde à busca e aos filtros.
           </p>
 
-          <.resolved_list section={:quarantine} resolved={@resolved} />
+          <.resolved_list
+            section={:quarantine}
+            resolved={@resolved}
+            query={@query}
+            availability={@availability}
+            damaged_query={@damaged_query}
+          />
 
           <ul
             :if={@visible_quarantined != []}
+            id="quarantine-rows"
             aria-label="Arquivos na quarentena"
             class="mt-3 divide-y divide-white/6 rounded-xl border border-white/8 bg-surface"
           >

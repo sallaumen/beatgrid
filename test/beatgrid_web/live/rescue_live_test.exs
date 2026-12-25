@@ -241,7 +241,7 @@ defmodule BeatgridWeb.RescueLiveTest do
 
     assert has_element?(
              view,
-             "#resolvida-#{track.id} a[href='/track/#{track.id}']",
+             "#resolvida-#{track.id} a[href='/track/#{track.id}?from=rescue']",
              "Abrir faixa"
            )
 
@@ -352,7 +352,11 @@ defmodule BeatgridWeb.RescueLiveTest do
     assert has_element?(view, "#veredito-all[aria-current=true]", "4")
 
     # the twin sits beside the copy, with what differs
-    assert has_element?(view, "#arquivo-#{duplicate.id} a[href='/track/#{playing.id}']")
+    assert has_element?(
+             view,
+             "#arquivo-#{duplicate.id} a[href='/track/#{playing.id}?from=rescue']"
+           )
+
     assert has_element?(view, "#arquivo-#{duplicate.id}", "3:43 · 323 kbps")
     assert has_element?(view, "#arquivo-#{duplicate.id} .text-amber", "Duração difere 0:48")
     assert has_element?(view, "#arquivo-#{only.id}", "Única cópia")
@@ -360,6 +364,12 @@ defmodule BeatgridWeb.RescueLiveTest do
 
     view |> element("#veredito-duplicate") |> render_click()
     assert_patch(view, "/resgate?availability=duplicate")
+
+    assert has_element?(
+             view,
+             "#arquivo-#{duplicate.id} a[href='/track/#{playing.id}?availability=duplicate&from=rescue']"
+           )
+
     assert has_element?(view, "#arquivo-#{duplicate.id}")
     refute has_element?(view, "#arquivo-#{only.id}")
 
@@ -490,6 +500,15 @@ defmodule BeatgridWeb.RescueLiveTest do
       end)
 
       %{ghost: ghost, twin: twin, conflict: conflict}
+    end
+
+    test "both sides of a repair keep the same search on return", %{conn: conn} = ctx do
+      {:ok, view, _} = live(conn, "/resgate?availability=fixes&damaged=Agora&query=Edmilson")
+      filters = "availability=fixes&damaged=Agora&from=rescue&query=Edmilson"
+
+      for id <- [ctx.ghost.id, ctx.twin.id] do
+        assert has_element?(view, "#arquivo-#{ctx.twin.id} a[href='/track/#{id}?#{filters}']")
+      end
     end
 
     test "the card lists every copy and one click repairs the track", %{conn: conn} = ctx do
