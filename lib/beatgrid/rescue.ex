@@ -274,7 +274,6 @@ defmodule Beatgrid.Rescue do
     with :ok <- Transfer.check_parents(candidate.rel),
          :ok <- Transfer.check_parents(ghost.rel_path),
          {:ok, %{type: :regular}} <- File.lstat(path),
-         :ok <- decodes(path),
          {:ok, %Track{} = adopted} <- scan_and_publish(ghost, candidate, path) do
       broadcast({:integrity_checked, adopted.id})
       {:ok, adopted}
@@ -298,26 +297,44 @@ defmodule Beatgrid.Rescue do
     end
   end
 
-  # Keep the source open through publication. The digest binds the timing
-  # measurements to these bytes, the file version binds those bytes to the path.
+  # Hold the scanned descriptor through decoding and publication. Check the
+  # name on both sides of the slow decoder, then verify bytes too: an in-place
+  # edit can keep the inode, size and second-precision timestamps.
   defp scan_and_publish(ghost, candidate, path) do
     FileInfo.with_scan_file(path, fn attrs, version ->
-      facts =
-        attrs
-        |> Map.take(~w(content_sha256 file_size_bytes format bitrate_kbps sample_rate_hz
-                      channels duration_ms quality_issues)a)
-        |> Map.merge(integrity_attrs(:ok))
+      with {:ok, :current} <- FileInfo.scan_version(path, version),
+           true <-
+             attrs.content_sha256 == candidate.track.content_sha256 || {:error, :copy_changed},
+           {:ok, verdict} <- decoded_facts(path),
+           {:ok, :current} <- FileInfo.scan_version(path, version),
+           true <- attrs.content_sha256 == FileInfo.sha256(path) || {:error, :copy_changed} do
+        facts =
+          attrs
+          |> Map.take(~w(content_sha256 file_size_bytes format bitrate_kbps sample_rate_hz
+                        channels duration_ms quality_issues)a)
+          |> Map.merge(verdict)
 
-      publish_adoption(ghost, Map.put(candidate, :version, version), facts)
+        publish_adoption(ghost, Map.put(candidate, :version, version), facts)
+      end
     end)
   end
 
-  defp decodes(path) do
+  defp decoded_facts(path) do
     case @adapter.check(path) do
-      :ok -> :ok
-      {:error, :enoent} -> {:error, :source_missing}
-      {:error, {:corrupt, _}} -> {:error, :copy_corrupt}
-      {:error, {:unchecked, _}} -> {:error, :unverified_copy}
+      :ok ->
+        {:ok, integrity_attrs(:ok)}
+
+      {:ok, ms} when is_integer(ms) and ms > 0 ->
+        {:ok, Map.put(integrity_attrs(:ok), :duration_ms, ms)}
+
+      {:error, :enoent} ->
+        {:error, :source_missing}
+
+      {:error, {:corrupt, _}} ->
+        {:error, :copy_corrupt}
+
+      {:error, {:unchecked, _}} ->
+        {:error, :unverified_copy}
     end
   end
 
