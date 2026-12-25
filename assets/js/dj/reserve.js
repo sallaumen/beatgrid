@@ -28,11 +28,12 @@ export function createReserve({
     loading = false
   }
 
-  // Skips a record whose audio never arrived. `count` bounds a set on repeat.
+  // Skips a record whose audio never arrived, and the DJ's second copy of the one on air:
+  // found by its source, it would follow itself forever. `count` bounds a set on repeat.
   function* from(id) {
     let at = id
     for (let count = 0; count < hints.length; count++) {
-      const hint = hints.find(h => h.source_track_id === at)
+      const hint = hints.find(h => h.source_track_id === at && h.track.id !== at)
       if (!hint) return
       at = hint.track.id
       if (kept.has(hint.track.src)) yield hint
