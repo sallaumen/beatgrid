@@ -53,29 +53,36 @@ defmodule BeatgridWeb.DedupLive do
     obvious = for group <- groups, Dedup.obvious?(group), into: MapSet.new(), do: group.id
     filter = socket.assigns.filter
 
-    assign(socket,
-      groups: groups,
-      selected: MapSet.new(),
-      confirm: nil,
-      picks: picks,
-      obvious: obvious,
-      # A filter that emptied (its last group was resolved) would hide the rest.
-      filter: if(visible_groups(groups, filter, obvious) == [], do: nil, else: filter),
-      sets:
-        Sets.names_by_track(for group <- groups, member <- group.members, do: member.track_id),
-      scan: Dedup.last_scan()
-    )
+    socket =
+      assign(socket,
+        groups: groups,
+        selected: MapSet.new(),
+        confirm: nil,
+        picks: picks,
+        obvious: obvious,
+        sets:
+          Sets.names_by_track(for group <- groups, member <- group.members, do: member.track_id),
+        scan: Dedup.last_scan()
+      )
+
+    # After the last resolution, remove the empty type from the URL too.
+    if filter && visible_groups(groups, filter, obvious) == [],
+      do: change_scope(socket, socket.assigns.query, nil),
+      else: socket
   end
 
-  @filters %{
-    "exact_hash" => :exact_hash,
-    "fuzzy_meta" => :fuzzy_meta,
-    "near_meta" => :near_meta,
-    "title_duration" => :title_duration,
-    "import_meta" => :import_meta,
-    "tagged" => :tagged,
-    "obvious" => :obvious
-  }
+  @impl true
+  def handle_params(params, _uri, socket) do
+    %{query: query, filter: filter} = TrackNavigation.dedup_filters(params)
+    {:noreply, assign(socket, query: query, filter: filter, selected: MapSet.new(), confirm: nil)}
+  end
+
+  defp change_scope(socket, query, type) do
+    %{query: query, filter: filter} =
+      TrackNavigation.dedup_filters(%{"q" => query, "tipo" => type})
+
+    push_patch(socket, to: TrackNavigation.dedup_path(query, filter), replace: true)
+  end
 
   defp visible_groups(groups, nil, _obvious), do: groups
 
@@ -131,7 +138,7 @@ defmodule BeatgridWeb.DedupLive do
 
   @impl true
   def handle_event("search", %{"q" => q}, socket) do
-    {:noreply, assign(socket, query: q, selected: MapSet.new(), confirm: nil)}
+    {:noreply, change_scope(socket, q, to_string(socket.assigns.filter))}
   end
 
   def handle_event("select", %{"group" => gid}, socket) do
@@ -160,8 +167,7 @@ defmodule BeatgridWeb.DedupLive do
   def handle_event("apply_selected", _, socket), do: {:noreply, socket}
 
   def handle_event("filter", %{"type" => type}, socket) do
-    {:noreply,
-     assign(socket, filter: Map.get(@filters, type), selected: MapSet.new(), confirm: nil)}
+    {:noreply, change_scope(socket, socket.assigns.query, type)}
   end
 
   def handle_event("cancel_confirm", _params, socket),
@@ -783,6 +789,8 @@ defmodule BeatgridWeb.DedupLive do
               <.group_card
                 :for={group <- @visible}
                 group={group}
+                query={@query}
+                filter={@filter}
                 pick={@picks[group.id]}
                 selected?={MapSet.member?(@selected, group.id)}
                 sets={@sets}
@@ -873,7 +881,10 @@ defmodule BeatgridWeb.DedupLive do
                 return;
               } else if (/^[1-9]$/.test(key)) {
                 const radio = group.querySelectorAll("input[type=radio]")[Number(key) - 1];
-                if (radio && !radio.disabled) radio.click();
+                if (radio && !radio.disabled) {
+                  radio.click();
+                  radio.closest("th").scrollIntoView({block: "nearest", inline: "nearest"});
+                }
               } else if (key === "m") {
                 press(group, "[data-dedup-keep-all]");
               } else if (key === "Escape") {
@@ -1131,6 +1142,8 @@ defmodule BeatgridWeb.DedupLive do
   end
 
   attr :group, :map, required: true
+  attr :query, :string, required: true
+  attr :filter, :atom, default: nil
   attr :pick, :string, default: nil
   attr :selected?, :boolean, required: true
   attr :sets, :map, required: true
@@ -1250,7 +1263,7 @@ defmodule BeatgridWeb.DedupLive do
       </header>
 
       <%!-- No popover lives in this table, so the horizontal scroll five or six copies need clips nothing. --%>
-      <div class="overflow-x-auto">
+      <div class="overflow-x-auto scroll-pl-24 sm:scroll-pl-28">
         <%!-- Equal columns: a value sits at the same distance in every copy. --%>
         <table
           id={"compare-copies-#{@group.id}"}
@@ -1258,7 +1271,7 @@ defmodule BeatgridWeb.DedupLive do
           style={"min-width:#{7 + 15 * length(@members)}rem"}
         >
           <colgroup>
-            <col class="w-28" />
+            <col class="w-24 sm:w-28" />
             <col :for={_member <- @members} />
           </colgroup>
           <caption class="sr-only">Cópias de {@group_label}: escolha a que fica</caption>
@@ -1276,6 +1289,7 @@ defmodule BeatgridWeb.DedupLive do
                 ]}
               >
                 <.copy_heading
+                  track_path={TrackNavigation.from_dedup(member.track_id, @query, @filter)}
                   group_id={@group.id}
                   member={member}
                   index={index}
@@ -1460,6 +1474,7 @@ defmodule BeatgridWeb.DedupLive do
   end
 
   attr :group_id, :string, required: true
+  attr :track_path, :string, required: true
   attr :member, :map, required: true
   attr :index, :integer, required: true
   attr :chosen, :boolean, required: true
@@ -1490,7 +1505,7 @@ defmodule BeatgridWeb.DedupLive do
       />
       <div class="min-w-0">
         <.link
-          navigate={TrackNavigation.from_dedup(@track.id)}
+          navigate={@track_path}
           aria-label={"Abrir #{@title}: #{@track.rel_path}"}
           title={@track.rel_path}
           class="line-clamp-2 font-mono text-body font-medium text-ink [overflow-wrap:anywhere] hover:text-primary hover:underline"

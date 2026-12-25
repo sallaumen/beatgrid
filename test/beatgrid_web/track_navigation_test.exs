@@ -54,6 +54,22 @@ defmodule BeatgridWeb.TrackNavigationTest do
              TrackNavigation.origin(%{"from" => "genres", "id" => "//somewhere"})
   end
 
+  test "duplicate details carry only bounded search text and a known comparison type" do
+    params = %{"from" => "dedup", "q" => "Baião & xote", "tipo" => "tagged"}
+    assert TrackNavigation.from_dedup("track", params["q"], :tagged) == ~p"/track/track?#{params}"
+
+    assert %{path: path, active: :dedup, params: ^params} =
+             TrackNavigation.origin(Map.merge(params, %{"confirm" => "batch", "return" => "//x"}))
+
+    assert path == ~p"/dedup?#{Map.delete(params, "from")}"
+
+    assert %{path: "/dedup", params: %{"from" => "dedup"}} =
+             TrackNavigation.origin(%{"from" => "dedup", "tipo" => "invalid", "q" => ["x"]})
+
+    assert %{query: q} = TrackNavigation.dedup_filters(%{"q" => String.duplicate("ã", 181)})
+    assert String.length(q) == 180
+  end
+
   test "duplicate and recording origins have a fixed local destination" do
     assert %{path: "/dedup", active: :dedup} = TrackNavigation.origin(%{"from" => "dedup"})
     id = Ecto.UUID.generate()
