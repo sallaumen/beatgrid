@@ -7,9 +7,9 @@ defmodule BeatgridWeb.BoothDomContractTest do
   import Beatgrid.Factory
   import Phoenix.LiveViewTest
 
-  # Rendered only when the loaded record has sung lines, or when a next record is armed;
-  # the modules check for them.
-  @conditional ~w(dj-lyrics-a dj-lyrics-b dj-countdown
+  # Rendered only when the loaded record has sung lines, when a next record is armed, or
+  # while the request card shows (arrival.js); the modules check for them.
+  @conditional ~w(dj-lyrics-a dj-lyrics-b dj-countdown arrival-when
                   dj-next-card dj-next-kind dj-next-voices-glance)
 
   test "every element the booth modules look up by id is on the page", %{conn: conn} do
