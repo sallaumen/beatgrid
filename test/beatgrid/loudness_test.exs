@@ -164,6 +164,30 @@ defmodule Beatgrid.LoudnessTest do
       assert {:ok, %{lufs: -14.5, true_peak: -1.2, lra: 7.3}} = FfmpegLoudness.parse(out)
     end
 
+    test "never reads measurements from a tag when the loudnorm report is incomplete" do
+      metadata = ~s|comment: {"input_i":"-40","input_tp":"-30","input_lra":"2"}|
+      header = "[Parsed_loudnorm_0 @ 0x0]\n"
+      truncated = ~s|{"input_i":"-15"|
+
+      assert {:error, :no_loudness_data} =
+               FfmpegLoudness.parse(metadata <> "\n" <> header <> truncated)
+
+      assert {:error, :no_loudness_data} = FfmpegLoudness.parse(metadata)
+    end
+
+    test "requires a complete numeric loudness and true peak" do
+      for json <- [
+            ~s|{"input_i":"-40"}|,
+            ~s|{"input_i":"-40dB","input_tp":"-12"}|,
+            ~s|{"input_i":"-40","input_tp":"-2e"}|,
+            ~s|{"input_i":true,"input_tp":"-12"}|,
+            ~s|{"input_i":"-40","input_tp":{}}|
+          ] do
+        assert {:error, :no_loudness_data} =
+                 FfmpegLoudness.parse("[Parsed_loudnorm_0 @ 0x0]\n" <> json)
+      end
+    end
+
     test "silence (-inf integrated) → error",
       do:
         assert(
@@ -359,6 +383,26 @@ defmodule Beatgrid.LoudnessTest do
       assert updated.true_peak_dbtp == -2.0
       assert File.read!(Path.join(root, rel_path)) == "gained-by-attempt-1"
       assert Operations.list_by(track_id: track.id, kind: :gain) == []
+    end
+
+    @tag :tmp_dir
+    test "a rounded boost must prove it still fits the ceiling before publication", %{
+      tmp_dir: root
+    } do
+      for {peak, reason} <- [{-0.5, :peak_above_ceiling}, {nil, :loudness_not_measured}] do
+        track = insert(:track, loudness_lufs: -20.0, true_peak_dbtp: -2.0)
+        write_library_file(root, track.rel_path, "original")
+
+        expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -2.0}} end)
+        expect(GainApplierMock, :apply, fn path, 1.0 -> File.write(path, "rounded") end)
+        expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -18.5, true_peak: peak}} end)
+
+        job = %Oban.Job{args: %{"track_id" => track.id, "batch_id" => Uniq.UUID.uuid7()}}
+        assert {:cancel, ^reason} = GainApplyWorker.perform(job)
+        assert File.read!(Path.join(root, track.rel_path)) == "original"
+        assert Repo.get!(Track, track.id).gain_applied_at == nil
+        assert Operations.list_by(track_id: track.id, kind: :gain) == []
+      end
     end
 
     @tag :tmp_dir
