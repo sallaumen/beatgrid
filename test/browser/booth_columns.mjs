@@ -225,7 +225,7 @@ try {
   // The AUTO note beside "Troca de faixa" follows the switch, though the banks are client-owned.
   const note = page.locator("#dj-details-trans .dj-fire-legend-note")
   assert.ok(await note.isVisible(), "AUTO starts on and the note shows")
-  const auto = page.locator("button[phx-click=toggle_auto]")
+  const auto = page.locator("button[data-dj-auto]")
   const lastLine = () => page.locator("#dj-log p").first().textContent()
   const toast = page.locator("#dj-toast")
   await auto.click()

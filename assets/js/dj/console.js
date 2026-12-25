@@ -348,31 +348,19 @@ export const DjConsole = {
       onChange: () => this.paintReserve(),
     })
     this.handleEvent("dj_reserve", ({hints}) => this.reserve.set(hints))
-    // The two transport buttons the server answers. The resync reports what they did.
-    this.onOfflineClick = event => {
-      const command = !this.online && event.target.closest?.("[phx-click]")?.getAttribute("phx-click")
-      if (command !== "toggle_auto" && command !== "stop_all") return
+    this.onTransportClick = event => {
+      if (event.target.closest?.("[data-dj-auto]")) return this.actAuto(true)
+      if (this.online || !event.target.closest?.('[phx-click="stop_all"]')) return
       event.preventDefault()
       event.stopPropagation()
-      if (command === "stop_all") this.stopBooth()
-      else this.actAuto()
+      this.stopBooth()
     }
     this.booth = this.el.closest("#dj-booth")
-    this.booth.addEventListener("click", this.onOfflineClick, true)
+    this.booth.addEventListener("click", this.onTransportClick, true)
     this.handleEvent("dj_hint", (hint) => this.armHint(hint))
     this.handleEvent("dj_hint_clear", () => {
       this.session.clearHints()
       this.engine.clearHint()
-    })
-    this.handleEvent("dj_auto", ({on}) => {
-      this.engine.setAuto(on)
-      this.log(on ? "AUTO ligado" : "AUTO desligado")
-      // O toast confirma o estado REAL só quando foi a tecla A que
-      // pediu — o dj_auto do mount/resync não vira aviso fantasma.
-      if (this._autoKeyAt && performance.now() - this._autoKeyAt < 2500) {
-        this._autoKeyAt = null
-        this.toast(on ? "AUTO ligado" : "AUTO desligado")
-      }
     })
     this.handleEvent("dj_loop", ({on}) => {
       try {
@@ -654,7 +642,7 @@ export const DjConsole = {
     cancelAnimationFrame(this.raf)
     this.stopAnnouncing()
     this.reserve.destroy()
-    this.booth.removeEventListener("click", this.onOfflineClick, true)
+    this.booth.removeEventListener("click", this.onTransportClick, true)
     this.fxBooth?.destroy()
     this.placar?.destroy()
     for (const pauta of Object.values(this.pautas || {})) pauta.destroy()
@@ -740,15 +728,14 @@ export const DjConsole = {
     }
   },
 
-  actAuto() {
-    if (!this.online) {
-      const on = !this.engine.snapshot().auto
-      this.engine.setAuto(on)
-      this.notice(on ? "AUTO ligado" : "AUTO desligado")
-      return
-    }
-    this._autoKeyAt = performance.now()
-    this.pushEvent("toggle_auto", {})
+  actAuto(clicked = false) {
+    const on = !this.engine.snapshot().auto
+    // Ending a natural rest can report track_ended inside setAuto.
+    if (this.online) this.pushEvent("set_auto", {on})
+    this.engine.setAuto(on)
+    const message = on ? "AUTO ligado" : "AUTO desligado"
+    if (clicked && this.online) this.log(message)
+    else this.notice(message)
   },
 
   // , and . walk a stopped deck's needle through its sung lines: the same cue

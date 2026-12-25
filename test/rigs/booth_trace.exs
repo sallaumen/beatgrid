@@ -238,6 +238,14 @@ defmodule BeatgridWeb.BoothTraceTest do
     r(common ++ from_hint)
   end
 
+  @legacy_auto File.read!("lib/beatgrid_web/live/discotecagem_live.ex")
+               |> String.contains?(~s|handle_event("toggle_auto"|)
+  defp run(%{view: v}, {:ev, "toggle_auto", _}) do
+    if @legacy_auto,
+      do: render_hook(v, "toggle_auto", %{}),
+      else: render_hook(v, "set_auto", %{"on" => not assigns(v).auto?})
+  end
+
   defp run(%{view: v}, {:ev, name, params}), do: render_hook(v, name, params)
   defp run(%{view: v}, {:select, id}), do: render_hook(v, "select_set", %{"set_id" => id || ""})
 
@@ -351,6 +359,7 @@ defmodule BeatgridWeb.BoothTraceTest do
 
   defp flush(acc \\ []) do
     receive do
+      {_ref, {:push_event, "dj_auto", _}} -> flush(acc)
       {_ref, {:push_event, name, payload}} -> flush([{name, slim(payload)} | acc])
       :show_started -> flush([:show_started | acc])
       _ -> flush(acc)
@@ -375,6 +384,7 @@ defmodule BeatgridWeb.BoothTraceTest do
   # compared as a bag. The queue's order is in the dump.
   defp clean(html) do
     html
+    |> String.replace(~s(phx-click="toggle_auto"), ~s(data-dj-auto="true"))
     |> String.replace(~r{<option value="S[12]".*?</option>}s, "")
     |> String.replace(
       ~r{(id="phx-[^"]*"|data-phx-(session|static)="[^"]*"|csrf-token" content="[^"]*"|name="_csrf_token"[^>]*)},

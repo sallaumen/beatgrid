@@ -80,6 +80,11 @@ defmodule Beatgrid.SimulatedConsole do
     })
   end
 
+  def toggle_auto(console) do
+    on = not console.auto?
+    report(%{console | auto?: on}, "set_auto", %{"on" => on})
+  end
+
   def pause(console), do: report(%{console | playing?: false}, "console_idle", %{})
 
   @doc "The record on air reaches its end: a cut into the armed one, or silence."
@@ -176,7 +181,6 @@ defmodule Beatgrid.SimulatedConsole do
   # ── what the server asks for ─────────────────────────────────────────────────
 
   defp obey(console, "dj_set", %{id: id}), do: %{console | set: id}
-  defp obey(console, "dj_auto", %{on: auto?}), do: %{console | auto?: auto?}
   defp obey(console, "dj_loop", %{on: loop?}), do: %{console | loop?: loop?}
   defp obey(console, "dj_hint_clear", _payload), do: %{console | hint: nil}
 

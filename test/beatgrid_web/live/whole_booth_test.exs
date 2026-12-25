@@ -158,7 +158,7 @@ defmodule BeatgridWeb.WholeBoothTest do
 
   defp without_server(booth) do
     back = {"back", &back/1}
-    clicks = for event <- ["toggle_auto", "stop_all"], do: {event, &hand(&1, "click", event)}
+    clicks = for event <- ["auto", "stop_all"], do: {event, &hand(&1, "click", event)}
     row = pick(booth.tracks)
 
     edit =
@@ -184,8 +184,8 @@ defmodule BeatgridWeb.WholeBoothTest do
       {"queue_move", Map.put(seat, "to", "#{:rand.uniform(4)}")},
       {"queue_remove", seat},
       {"eject_deck", %{"deck" => idle}},
-      {"toggle_auto", %{}},
-      {"toggle_auto", %{}},
+      {"auto", %{}},
+      {"auto", %{}},
       {"toggle_loop", %{}},
       {"play_set", %{}},
       {"stop_all", %{}},
@@ -194,7 +194,7 @@ defmodule BeatgridWeb.WholeBoothTest do
 
     for(
       {event, params} <- events,
-      do: {"#{event} #{name(booth, params["track_id"])}", &server(&1, event, params)}
+      do: {"#{event} #{name(booth, params["track_id"])}", &gesture(&1, event, params)}
     ) ++
       [
         {"another tab removes #{name(booth, row)}",
@@ -207,6 +207,9 @@ defmodule BeatgridWeb.WholeBoothTest do
         {"cut and back", &(&1 |> cut() |> play(500) |> back())}
       ]
   end
+
+  defp gesture(booth, "auto", _params), do: hand(booth, "click", "auto")
+  defp gesture(booth, event, params), do: server(booth, event, params)
 
   defp idle(booth), do: if(booth.heard["active"] == "a", do: "b", else: "a")
 
@@ -290,7 +293,7 @@ defmodule BeatgridWeb.WholeBoothTest do
   defp hands_off(booth) do
     booth = if booth.view, do: booth, else: back(booth)
     booth = replenish(booth, assigns(booth).set)
-    booth = if assigns(booth).auto?, do: booth, else: server(booth, "toggle_auto", %{})
+    booth = if assigns(booth).auto?, do: booth, else: hand(booth, "click", "auto")
     booth = if assigns(booth).place.loop, do: booth, else: server(booth, "toggle_loop", %{})
     booth = play(booth, 30_000)
     booth = if booth.heard["playing"], do: booth, else: server(booth, "play_set", %{})
