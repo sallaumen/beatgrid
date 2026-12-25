@@ -1594,9 +1594,11 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (PEAK_FX.includes(kind)) {
       // A delay or a room rings on after its send shuts: the guard stays until its last repeat.
       const tailS = THROWS.includes(kind) ? tailEndS - endS : 0
-      // The climb's filter is switched in within a millisecond and can peak at once. Its
-      // landing gives the record back: only a loop's wrap keeps the guard past the end.
-      armed.releasePeak = headroom.protect(startS, tailEndS, tailS, {coverEdges: loopClimb, coverStart: kind === "subida"})
+      // A filter switched in within milliseconds (the climb, the drop) can peak at once. Its
+      // landing gives the record back: only a loop's wrap keeps the guard past the end. The drop
+      // peaks to its last sample, so its guard leaves only as the gate brings the record in.
+      armed.releasePeak = headroom.protect(startS, tailEndS, tailS, {coverEdges: loopClimb,
+        coverStart: ["subida", "queda"].includes(kind), closeS: kind === "queda" ? EDGE_S : undefined})
     }
     const beatS = plan.beatMs / rate() / 1000
     const send = param => openSend(param, startS, plan.attackMs / rate() / 1000, at(plan.fadeFromMs), endS)

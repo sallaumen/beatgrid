@@ -178,6 +178,20 @@ test("the headroom guard is on through a peak effect's block and through a Dub's
   assert.ok(mix.gain.value < 1e-6)
 })
 
+test("the headroom guard is whole from Queda's first filtered sample to its last, and gone on the one", async t => {
+  const rig = await fxRig(t), {fx, ctx} = rig
+  assert.equal(fx.fire("queda", block(10_000, 12_000)).ok, true)
+  playTo(rig, 10_001)
+  assert.equal(created(ctx, "shaper").length, 1, "the Queda is guarded")
+  const [mix] = [...created(ctx, "shaper")[0].outputs]
+  for (const ms of [10_001, 11_000, 11_996]) {
+    playTo(rig, ms)
+    assert.ok(Math.abs(mix.gain.value - 1) < 1e-6, `the correction is at ${mix.gain.value.toFixed(2)} at ${ms} ms`)
+  }
+  playTo(rig, 12_001)
+  assert.ok(mix.gain.value < 1e-6, "the one is the record's own")
+})
+
 test("the headroom guard covers a plain Salão through its rest, and through the room a cancel leaves ringing", async t => {
   const rig = await fxRig(t), {fx, events, ctx} = rig
   const line = {ms: 12_000, voice_end_ms: 13_000, gap_ms: 3_000, label: "Uma frase"}

@@ -21,14 +21,14 @@ const TABLE = {
   salao: {name: "Salão", lane: "voz", group: "salao", peaks: true, bus: "room", shape: "throw"},
   radio: {name: "Rádio", lane: "banda", group: "filtro", peaks: true, takes: "filters"},
   plateia: {name: "Plateia", lane: "voz", group: "voz", peaks: false},
-  // A climbing high-pass cuts level, yet it turns a hot record's flat tops into spikes over its own peak.
+  // A high-pass (Subida, Queda) cuts level, yet it turns a hot record's flat tops into spikes over its own peak.
   subida: {name: "Subida", lane: "banda", group: "filtro", peaks: true, takes: "filters", shape: "bed"},
   pingpong: {name: "Ping-pong", lane: "voz", group: "pingpong", peaks: true, bus: "pingpong", shape: "throw", catches: true},
   dub: {name: "Dub", lane: "voz", group: "dub", peaks: true, bus: "dub", shape: "throw"},
   jato: {name: "Jato", lane: "banda", group: "jato", peaks: true, bus: "jato", shape: "bed"},
   varredura: {name: "Varredura", lane: "banda", group: "filtro", peaks: true, takes: "filters", shape: "bed"},
   repete: {name: "Repete", lane: "banda", group: "seco", peaks: false, bus: "repete", takes: "dry", shape: "bed", whole: true},
-  queda: {name: "Queda do grave", lane: "banda", group: "grave", peaks: false, shape: "bed"},
+  queda: {name: "Queda do grave", lane: "banda", group: "grave", peaks: true, shape: "bed"},
   reverso: {name: "Reverso", lane: "voz", group: "reverso", peaks: false, bus: "reverso"},
   phaser: {name: "Phaser", lane: "banda", group: "phaser", peaks: false, bus: "phaser", shape: "bed"},
   tremolo: {name: "Tremolo", lane: "banda", group: "seco", peaks: false, takes: "dry", shape: "bed"},
