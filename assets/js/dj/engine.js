@@ -352,10 +352,12 @@ class Deck {
   }
 
   // Loading is REFUSED while audible — the incoming track belongs on the idle deck.
-  // `keep` a file that is already open here and ready: opening it again is silence in the room.
+  // `keep` a file that is open here and resting at that point: opening it again is silence in the
+  // room. One that has to move is opened again: WebKit may lose a seek made over another.
   load(track, atMs = 0, cueMs = atMs || transportCue(track), {keep = false} = {}) {
     if (this.audible()) return false
-    const open = keep && this.trackId === track.id && this.src === track.src && this.ready() && !this.el.error && !this.el.ended
+    const open = keep && this.trackId === track.id && this.src === track.src && this.ready() && !this.el.error &&
+      !this.el.seeking && [this.el.currentTime * 1000, this.positionMs()].every(ms => Math.abs(ms - atMs) < 50)
     this.useMedia(false)
     this.playPending = false
     this.wantsPlayback = false
@@ -390,9 +392,7 @@ class Deck {
       this.el.load()
     }
     // WebKit can carry a seek made without metadata into the next resource.
-    // In an open file the DJ's last seek may still be on its way, and it would land after this one.
-    // Only then: a seek costs the room as much silence as opening the file again.
-    if (failedBackup || (open && this.el.seeking)) this.el.currentTime = Math.max(0, atMs / 1000)
+    if (failedBackup) this.el.currentTime = Math.max(0, atMs / 1000)
     this._pendingSeekMs = atMs
     this._readyToken = token
     retainScratch(this, track.id)
