@@ -8,6 +8,7 @@ defmodule Beatgrid.Tagging.Ffmpeg do
   """
   @behaviour Beatgrid.Tagging.Writer
 
+  alias Beatgrid.Audio.StagedFile
   alias Beatgrid.Cli
 
   # A stream copy is fast even for large files; a minute is generous headroom.
@@ -18,25 +19,17 @@ defmodule Beatgrid.Tagging.Ffmpeg do
 
   @impl Beatgrid.Tagging.Writer
   def write_genre(path, genre) do
-    tmp = Path.join(Path.dirname(path), ".tagging-" <> Path.basename(path))
+    StagedFile.replace(path, fn tmp ->
+      args =
+        ["-y", "-xerror", "-i", path, "-map", "0", "-c", "copy"] ++
+          ["-metadata", "genre=#{genre}", tmp]
 
-    args =
-      ["-y", "-xerror", "-i", path, "-map", "0", "-c", "copy"] ++
-        ["-metadata", "genre=#{genre}", tmp]
-
-    with {:ok, {_out, 0}} <- Cli.command(executable(), args, timeout(), stderr_to_stdout: true),
-         :ok <- check_whole(tmp, path),
-         :ok <- File.rename(tmp, path) do
-      :ok
-    else
-      {:ok, {out, code}} ->
-        File.rm(tmp)
-        {:error, {:ffmpeg_exit, code, String.slice(out, 0, 500)}}
-
-      {:error, reason} ->
-        File.rm(tmp)
-        {:error, reason}
-    end
+      case Cli.command(executable(), args, timeout(), stderr_to_stdout: true) do
+        {:ok, {_out, 0}} -> check_whole(tmp, path)
+        {:ok, {out, code}} -> {:error, {:ffmpeg_exit, code, String.slice(out, 0, 500)}}
+        {:error, _} = error -> error
+      end
+    end)
   rescue
     error -> {:error, {:ffmpeg_exception, Exception.message(error)}}
   end

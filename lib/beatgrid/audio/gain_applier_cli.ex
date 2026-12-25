@@ -11,7 +11,7 @@ defmodule Beatgrid.Audio.GainApplierCli do
 
   require Logger
 
-  alias Beatgrid.Audio.Ffprobe
+  alias Beatgrid.Audio.{Ffprobe, StagedFile}
   alias Beatgrid.Cli
   alias Beatgrid.Library.FileCopy
 
@@ -55,56 +55,33 @@ defmodule Beatgrid.Audio.GainApplierCli do
   end
 
   defp run_mp3gain(mp3gain, path, steps) do
-    tmp = Path.join(Path.dirname(path), ".gain-" <> Path.basename(path))
-    args = ["-q", "-p", "-g", to_string(steps), tmp]
+    StagedFile.replace(path, fn tmp ->
+      args = ["-q", "-p", "-g", to_string(steps), tmp]
 
-    with :ok <- FileCopy.copy(path, tmp),
-         {:ok, {_out, 0}} <-
-           Cli.command(mp3gain, args, timeout(), stderr_to_stdout: true),
-         :ok <- non_empty_file(tmp),
-         :ok <- File.rename(tmp, path) do
-      :ok
-    else
-      {:ok, {out, code}} ->
-        File.rm(tmp)
-        {:error, {:mp3gain_exit, code, String.slice(out, 0, 500)}}
-
-      {:error, reason} ->
-        File.rm(tmp)
-        {:error, reason}
-    end
+      with :ok <- FileCopy.copy(path, tmp), do: run_tool(mp3gain, args, :mp3gain_exit)
+    end)
   end
 
   defp apply_ffmpeg(path, gain_db, ext) do
-    tmp = Path.join(Path.dirname(path), ".gain-" <> Path.basename(path))
-
     with :ok <- ensure_ffmpeg(),
-         true <- File.regular?(path) || {:error, :enoent},
-         {:ok, args} <- ffmpeg_args(path, tmp, gain_db, ext),
-         {:ok, {_out, 0}} <- run_ffmpeg(args),
-         :ok <- non_empty_file(tmp),
-         :ok <- File.rename(tmp, path) do
-      :ok
-    else
-      {:error, _reason} = error ->
-        File.rm(tmp)
-        error
-
-      {:ok, {out, code}} ->
-        File.rm(tmp)
-        {:error, {:ffmpeg_exit, code, String.slice(out, 0, 500)}}
-
-      false ->
-        File.rm(tmp)
-        {:error, :enoent}
+         true <- File.regular?(path) || {:error, :enoent} do
+      StagedFile.replace(path, &write_ffmpeg(path, &1, gain_db, ext))
     end
   rescue
-    error ->
-      {:error, {:ffmpeg_exception, Exception.message(error)}}
+    error -> {:error, {:ffmpeg_exception, Exception.message(error)}}
   end
 
-  defp run_ffmpeg(args) do
-    Cli.command("ffmpeg", args, timeout(), stderr_to_stdout: true)
+  defp write_ffmpeg(path, tmp, gain_db, ext) do
+    with {:ok, args} <- ffmpeg_args(path, tmp, gain_db, ext),
+         do: run_tool("ffmpeg", args, :ffmpeg_exit)
+  end
+
+  defp run_tool(executable, args, exit_tag) do
+    case Cli.command(executable, args, timeout(), stderr_to_stdout: true) do
+      {:ok, {_out, 0}} -> :ok
+      {:ok, {out, code}} -> {:error, {exit_tag, code, String.slice(out, 0, 500)}}
+      {:error, _} = error -> error
+    end
   end
 
   defp ensure_ffmpeg do
@@ -158,11 +135,4 @@ defmodule Beatgrid.Audio.GainApplierCli do
        do: args ++ ["-b:a", "#{bitrate_kbps}k"]
 
   defp maybe_bitrate(args, _bitrate_kbps, _ext), do: args
-
-  defp non_empty_file(path) do
-    case File.stat(path) do
-      {:ok, %{size: size}} when size > 0 -> :ok
-      _ -> {:error, :empty_output}
-    end
-  end
 end

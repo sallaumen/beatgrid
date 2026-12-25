@@ -7,6 +7,7 @@ defmodule Beatgrid.Audio.MixCutterCli do
   """
   @behaviour Beatgrid.Audio.MixCutter
 
+  alias Beatgrid.Audio.StagedFile
   alias Beatgrid.Cli
 
   @timeout_ms 60_000
@@ -15,8 +16,14 @@ defmodule Beatgrid.Audio.MixCutterCli do
   def cut(src, dest, opts) do
     start_ms = Keyword.fetch!(opts, :start_ms)
     duration_ms = Keyword.fetch!(opts, :end_ms) - start_ms
-    tmp = dest <> ".cutting"
 
+    case StagedFile.replace(dest, &write_cut(src, &1, opts, start_ms, duration_ms)) do
+      {:error, :empty_output} -> {:error, :empty_cut}
+      result -> result
+    end
+  end
+
+  defp write_cut(src, tmp, opts, start_ms, duration_ms) do
     args = [
       ["-v", "error", "-nostdin", "-y"],
       ["-ss", ms_to_s(start_ms), "-t", ms_to_s(duration_ms)],
@@ -27,9 +34,9 @@ defmodule Beatgrid.Audio.MixCutterCli do
     ]
 
     case Cli.command("ffmpeg", List.flatten(args), @timeout_ms, stderr_to_stdout: true) do
-      {:ok, {_out, 0}} -> seal(tmp, dest)
-      {:ok, {out, code}} -> cleanup(tmp, {:cut_exit, code, String.slice(out, 0, 300)})
-      {:error, reason} -> cleanup(tmp, reason)
+      {:ok, {_out, 0}} -> :ok
+      {:ok, {out, code}} -> {:error, {:cut_exit, code, String.slice(out, 0, 300)}}
+      {:error, _} = error -> error
     end
   end
 
@@ -54,16 +61,4 @@ defmodule Beatgrid.Audio.MixCutterCli do
   def preview_pcm(_, _, _), do: {:error, :invalid_window}
 
   defp ms_to_s(ms), do: Float.to_string(ms / 1000)
-
-  defp seal(tmp, dest) do
-    case File.stat(tmp) do
-      {:ok, %{size: size}} when size > 0 -> File.rename(tmp, dest)
-      _empty_or_missing -> cleanup(tmp, :empty_cut)
-    end
-  end
-
-  defp cleanup(tmp, reason) do
-    File.rm(tmp)
-    {:error, reason}
-  end
 end
