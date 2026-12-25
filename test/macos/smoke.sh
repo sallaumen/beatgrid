@@ -29,6 +29,16 @@ query "UPDATE genre_folders SET description = 'keep me' WHERE key = 'mpb'"
 "$pkg/desktop" start
 "$pkg/desktop" stop
 "$pkg/desktop" install
+test -s "$root/previous.dump"
+test "$(query "SELECT description FROM genre_folders WHERE key = 'mpb'")" = 'keep me'
+"$pkg/desktop" stop
+mv "$root/previous.dump" "$root/first-upgrade.dump"
+
+# The launcher records the installed version after the first successful
+# install. Simulate losing only the separate, zero-byte seed marker.
+echo mac-1 > "$root/installed"
+rm "$root/seeded"
+"$pkg/desktop" install
 grep -q saved "$root/.env"
 grep -q keep "$HOME/Music/Beatgrid/_Inbox/probe"
 test -s "$root/previous.dump"
