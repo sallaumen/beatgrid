@@ -22,6 +22,7 @@ defmodule Beatgrid.SimulatedConsole do
             playing?: false,
             last: nil,
             hint: nil,
+            auto?: true,
             loop?: true,
             broken: MapSet.new(),
             ejected: nil
@@ -82,9 +83,12 @@ defmodule Beatgrid.SimulatedConsole do
   def pause(console), do: report(%{console | playing?: false}, "console_idle", %{})
 
   @doc "The record on air reaches its end: a cut into the armed one, or silence."
-  def run_out(%{hint: nil} = console) do
+  def run_out(%{hint: hint, auto?: auto?} = console) when is_nil(hint) or not auto? do
     ended = on_air(console)
-    report(%{console | playing?: false, last: nil}, "track_ended", %{"track_id" => ended})
+
+    report(%{console | playing?: false, last: nil, hint: nil}, "track_ended", %{
+      "track_id" => ended
+    })
   end
 
   def run_out(console), do: fire(console, "ended")
@@ -133,7 +137,7 @@ defmodule Beatgrid.SimulatedConsole do
       "manual_hint" => (playing || paused) && by_hand(console.hint),
       "has_hint" => console.hint != nil,
       "armed" => armed(console.hint),
-      "auto" => true,
+      "auto" => console.auto?,
       "loop" => console.loop?,
       "set_id" => console.set,
       "played" => []
@@ -172,6 +176,7 @@ defmodule Beatgrid.SimulatedConsole do
   # ── what the server asks for ─────────────────────────────────────────────────
 
   defp obey(console, "dj_set", %{id: id}), do: %{console | set: id}
+  defp obey(console, "dj_auto", %{on: auto?}), do: %{console | auto?: auto?}
   defp obey(console, "dj_loop", %{on: loop?}), do: %{console | loop?: loop?}
   defp obey(console, "dj_hint_clear", _payload), do: %{console | hint: nil}
 
@@ -250,6 +255,7 @@ defmodule Beatgrid.SimulatedConsole do
       playing?: assigns.playing?,
       on_air: assigns.place.on_air,
       queue: Enum.map(assigns.entries, &key(&1.track)),
+      auto?: assigns.auto?,
       loop?: assigns.place.loop,
       undo: assigns.queue_undo && assigns.queue_undo.token,
       hint:

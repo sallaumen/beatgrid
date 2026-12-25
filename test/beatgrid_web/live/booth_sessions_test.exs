@@ -89,7 +89,8 @@ defmodule BeatgridWeb.BoothSessionsTest do
 
   defp actions(session, console) do
     any = pick(session.tracks)
-    row = pick([any | SimulatedConsole.server(console.view).queue])
+    rows = SimulatedConsole.server(console.view).queue
+    row = pick([any | rows])
     idle = SimulatedConsole.idle(console)
 
     queue = [
@@ -110,7 +111,34 @@ defmodule BeatgridWeb.BoothSessionsTest do
       {"reconnect", &reconnect(&1, session.conn)}
     ]
 
-    queue ++ if console.playing?, do: on_air_actions(console, idle), else: silent_actions()
+    toggle = {"toggle AUTO", &SimulatedConsole.report(&1, "toggle_auto", %{})}
+    toggles = List.duplicate(toggle, if(console.auto?, do: 1, else: 4))
+
+    queue ++
+      toggles ++
+      offline_edits(console, rows, session.conn) ++
+      if(console.playing?, do: on_air_actions(console, idle), else: silent_actions())
+  end
+
+  # A single record cannot loop into itself. Any hint held across the cut must go.
+  defp offline_edits(%{playing?: true} = console, [_, _, _ | _] = rows, conn) do
+    if set = Sets.get(console.set) do
+      [{"remove the rest while offline and reconnect", &remove_rest(&1, set, rows, conn)}]
+    else
+      []
+    end
+  end
+
+  defp offline_edits(_console, _rows, _conn), do: []
+
+  defp remove_rest(console, set, rows, conn) do
+    GenServer.stop(console.view.pid)
+
+    for id <- rows, id != SimulatedConsole.on_air(console) do
+      :ok = Sets.remove(set, Tracks.get(id))
+    end
+
+    SimulatedConsole.reconnect(console, open(conn, console.set))
   end
 
   defp on_air_actions(console, idle) do
@@ -124,7 +152,10 @@ defmodule BeatgridWeb.BoothSessionsTest do
         ],
         else: []
 
-    List.duplicate({"AUTO passes", &SimulatedConsole.fire(&1, "window")}, 4) ++
+    List.duplicate(
+      {"AUTO passes", &SimulatedConsole.fire(&1, "window")},
+      if(console.auto?, do: 4, else: 0)
+    ) ++
       armed ++
       [
         {"pause", &SimulatedConsole.pause/1},
@@ -187,6 +218,7 @@ defmodule BeatgridWeb.BoothSessionsTest do
     follower = console.playing? && follower(console, server, on_air)
 
     [
+      {"AUTO", console.auto?, server.auto?},
       {"armed", armed, server.hint},
       {"decks", console.decks, server.decks},
       {"playing", console.playing?, server.playing?},
