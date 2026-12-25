@@ -98,7 +98,7 @@
 }
 .booth-trip-wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .booth-trip-wave span { position: absolute; inset-block: 0; }
-[data-trip-ahead] { right: 0; background: color-mix(in srgb, var(--bg-base) 66%, transparent); }
+[data-trip-ahead] { right: 0; background: color-mix(in srgb, var(--bg-base) 45%, transparent); }
 [data-trip-head], [data-trip-fire] { width: 3px; margin-left: -1px; }
 [data-trip-head] { background: var(--text-primary); }
 [data-trip-fire] { background: var(--amber); }
@@ -206,5 +206,47 @@
 
   .booth-trip {
     padding: 1rem;
+  }
+}
+
+/* Far-field labels must survive light reflected by a washed screen. */
+.booth-trip :is(#trip-artist, #trip-next-artist, #trip-pos, #trip-next-transition,
+  #trip-transport-label, .booth-trip-next > p, .booth-trip-clock > p) {
+  color: var(--text-primary);
+}
+.booth-trip :is(#trip-next-artist, #trip-pos, #trip-countdown) {
+  font-size: clamp(1.375rem, 1.85vw, 3.5rem);
+}
+.booth-trip :is(#trip-artist, #trip-next) { font-size: clamp(1.5rem, 2.25vw, 4rem); }
+.booth-trip #trip-title[data-long] { font-size: clamp(1.75rem, 2.4vw, 4.5rem); }
+
+@media (min-width: 56rem) and (min-height: 52rem) {
+  .booth-trip :is(#trip-transport-label, .booth-trip-next > p, #trip-next-transition,
+    .booth-trip-clock > p:first-child, .booth-trip-actions button) {
+    font-size: clamp(1.25rem, 1.6vw, 3rem);
+  }
+  .booth-trip-actions kbd { font-size: inherit; }
+}
+
+@media (orientation: portrait) and (min-height: 56rem) {
+  .booth-trip-content {
+    grid-template:
+      "now" minmax(0, auto)
+      "next" minmax(0, auto)
+      "clock" auto
+      "pos" auto
+      "wave" minmax(4rem, 16vh) / minmax(0, 1fr);
+    align-content: center;
+    gap: 2vh;
+  }
+  .booth-trip-now, .booth-trip-upcoming { display: flex; min-height: 0; }
+  .booth-trip-upcoming, .booth-trip-clock { text-align: left; }
+  .booth-trip-upcoming { border-top: 1px solid var(--border-strong); padding-top: 2vh; }
+  #trip-countdown { justify-content: flex-start; }
+  #trip-countdown strong { font-size: clamp(4rem, 15vw, 12rem); }
+  .booth-trip #trip-title, .booth-trip #trip-title[data-long] { font-size: clamp(2rem, 6vw, 6rem); }
+  .booth-trip #trip-next { font-size: clamp(1.75rem, 4.8vw, 5rem); }
+  .booth-trip :is(#trip-artist, #trip-next-artist, #trip-pos, #trip-countdown) {
+    font-size: clamp(1.5rem, 3.5vw, 4rem);
   }
 }
