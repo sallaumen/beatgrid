@@ -1572,6 +1572,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # After a reconnect: the browser may hold a record this process never armed, and
   # only it knows which one the DJ put there by hand.
   defp rearm(socket, nil, _manual, true), do: disarm(socket)
+  defp rearm(socket, nil, _manual, _has_hint?), do: arm(socket, nil)
 
   defp rearm(socket, next, manual, _has_hint?) do
     choice = by_hand(socket, manual)
