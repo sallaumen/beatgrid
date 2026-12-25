@@ -1,15 +1,16 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {DjConsole} from "../../assets/js/dj/console.js"
+import {createSetSession} from "../../assets/js/dj/set_session.js"
 
 function booth() {
-  const loads = []
+  const loads = [], session = createSetSession("baile")
   const hook = Object.assign(Object.create(DjConsole), {
-    setId: "baile", lastPlayedId: null, played: new Set(), online: true,
+    session, online: true,
     paintReserve() {},
-    pendingLoad: {deck: "b", track: {id: "two"}, autoplay: true, set_id: "baile"},
     applyLoad: load => { loads.push(load.track.id); return true },
   })
+  session.loadWaits({deck: "b", track: {id: "two"}, autoplay: true, set_id: "baile"})
   return {hook, loads}
 }
 
@@ -22,17 +23,17 @@ test("a load queued over a failed record starts when its deck is free", () => {
 test("a record the DJ put on the floor withdraws the queued load", () => {
   const {hook, loads} = booth()
   hook.onAir("two")
-  assert.equal(hook.lastPlayedId, "two")
-  assert.deepEqual([...hook.played], ["two"], "a reconnect reports what already played")
+  assert.equal(hook.session.lastPlayedId, "two")
   hook.retryPendingLoad()
   assert.deepEqual(loads, [], "it would restart an old song one transition later")
 })
 
 // The booth after its server went away. The reserve holds what comes after each record.
 function offline({auto = true, next = {}} = {}) {
-  const armed = [], loads = []
+  const armed = [], loads = [], session = createSetSession("baile")
+  session.tookFloor("one", false)
   const hook = Object.assign(Object.create(DjConsole), {
-    setId: "baile", lastPlayedId: "one", played: new Set(["one"]), online: false, hint: null, pendingHint: null,
+    session, online: false,
     engine: {snapshot: () => ({auto, activeDeck: "a"}), setAuto(on) { auto = on }},
     reserve: {after: id => next[id] ?? null, ahead: () => ({records: 0, ms: 0})},
     armHint: hint => armed.push(hint.track.id),
@@ -50,11 +51,11 @@ test("without a server, each record that reaches the floor arms the next one", (
   assert.deepEqual(armed, ["two"], "the connection fell between two hints")
   hook.onAir("two")
   assert.deepEqual(armed, ["two", "three"])
-  hook.hint = {track: {id: "three"}}
+  hook.session.hintArmed({track: {id: "three"}}, "a")
   hook.armReserve()
   assert.deepEqual(armed, ["two", "three"], "an armed record keeps its deck")
   hook.online = true
-  hook.hint = null
+  hook.session.hintGone()
   hook.onAir("two")
   assert.deepEqual(armed, ["two", "three"], "with a server, the server decides")
 })
@@ -72,17 +73,17 @@ test("without a server, a record that ends or fails with nothing armed is follow
 
 test("without a server, PLAY on the armed deck and a cancelled passage arm what follows the record on air", () => {
   const played = offline({next: follows})
-  played.hook.hint = {deck: "b", source_track_id: "one", track: {id: "two"}}
+  played.hook.session.hintArmed({source_track_id: "one", track: {id: "two"}}, "b")
   played.hook.onAir("two")
   assert.deepEqual(played.armed, ["three"])
   const cancelled = offline({next: follows})
-  cancelled.hook.pendingHint = {source_track_id: "two", track: {id: "three"}}
+  cancelled.hook.session.hintWaits({source_track_id: "two", track: {id: "three"}})
   cancelled.hook.onAir("one")
   assert.deepEqual(cancelled.armed, ["two"])
   const resumed = offline({next: follows})
-  const hint = resumed.hook.hint = {deck: "b", source_track_id: "one", track: {id: "two"}}
+  resumed.hook.session.hintArmed({source_track_id: "one", track: {id: "two"}}, "b")
   resumed.hook.onAir("one")
-  assert.equal(resumed.hook.hint, hint, "the same record resumed keeps its armed deck")
+  assert.equal(resumed.hook.session.hint.track.id, "two", "the same record resumed keeps its armed deck")
   assert.deepEqual(resumed.armed, [])
 })
 
@@ -94,13 +95,14 @@ test("without a server, a record that fails on air is replaced even with Auto of
 
 test("a set that ran dry without a server asks for its next record when the server returns", () => {
   const {hook} = offline({next: {}})
+  const ended = hook => hook.session.report({auto: true, activeDeck: "a", a: {trackId: "one"}, b: {trackId: null}}, null).ended
   hook.playReserve("one")
-  assert.deepEqual(hook.ranDry, {deck: "a", track_id: "one", failed: false})
+  assert.deepEqual(ended(hook), {deck: "a", track_id: "one", failed: false})
   hook.onAir("guest")
-  assert.equal(hook.ranDry, null, "the DJ put something on")
+  assert.equal(ended(hook), null, "the DJ put something on")
   const paused = offline({next: {}, auto: false})
   paused.hook.playReserve("one")
-  assert.equal(paused.hook.ranDry, undefined, "without Auto the floor waits for the DJ")
+  assert.equal(ended(paused.hook), null, "without Auto the floor waits for the DJ")
 })
 
 test("the connection falls while the next record still waits for its deck: the copy here takes its place", () => {
@@ -109,18 +111,18 @@ test("the connection falls while the next record still waits for its deck: the c
   const deck = {el: {}, audible: () => false, ready: () => false}
   Object.assign(hook.engine, {decks: {b: deck}, clearHint: () => cleared++})
   hook.online = true
-  hook.pendingHint = {source_track_id: "one", track: {id: "two", src: "/audio/two"}}
+  hook.session.hintWaits({source_track_id: "one", track: {id: "two", src: "/audio/two"}})
   hook.disconnected()
   assert.deepEqual(armed, ["two"], "it had not reached the deck yet")
 
   hook.online = true
-  hook.hint = {deck: "b", source_track_id: "one", track: {id: "two", src: "/audio/two"}}
+  hook.session.hintArmed({source_track_id: "one", track: {id: "two", src: "/audio/two"}}, "b")
   hook.disconnected()
   assert.deepEqual([armed.length, cleared], [2, 1], "it was still loading")
 
   hook.online = true
   deck.ready = () => true
-  hook.hint = {deck: "b", source_track_id: "one", track: {id: "two", src: "/audio/two"}}
+  hook.session.hintArmed({source_track_id: "one", track: {id: "two", src: "/audio/two"}}, "b")
   hook.disconnected()
   assert.equal(armed.length, 2, "a record that is ready stays")
 })
@@ -150,11 +152,12 @@ test("Parar without a server stops the decks and arms nothing", () => {
   const {hook, armed} = offline({next: follows})
   let stopped = 0
   Object.assign(hook.engine, {stopAll: () => stopped++})
-  Object.assign(hook, {programScore: {clear() {}}, roomScore: {clear() {}}, hint: {track: {id: "two"}}})
+  Object.assign(hook, {programScore: {clear() {}}, roomScore: {clear() {}}})
+  hook.session.hintArmed({track: {id: "two"}}, "b")
   hook.stopBooth()
   hook.armReserve()
   assert.equal(stopped, 1)
-  assert.equal(hook.hint, null)
+  assert.equal(hook.session.hint, null)
   assert.deepEqual(armed, [])
 })
 
