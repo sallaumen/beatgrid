@@ -557,7 +557,7 @@ class Deck {
 
   pause({parkReceiver = false} = {}) {
     // The media stopped before its decoded copy: it has no pause left to report.
-    if (this.entry && this.el.paused) setTimeout(() => this.recordStopped?.(), 0)
+    if (this.entry && this.el.paused) setTimeout(() => this.recordStopped?.())
     if (this.entry) {
       // WebKit can leave a paused backup at HAVE_CURRENT_DATA after even
       // a tiny sync seek. Park the heard position for PLAY or a new hint.

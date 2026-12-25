@@ -78,6 +78,9 @@ for (let seed = FIRST; seed < FIRST + COUNT; seed++) test(`${seed}`, async t => 
   const callbacks = Object.fromEntries(names.map(n => [n, e => { T("E", n, clean(e)); react[n]?.(e) }]))
   startS = ctx?.currentTime ?? 100 // where sim_audio.mjs starts it
   rig = await engineRig(t, callbacks); engine = rig.engine; ctx = rig.ctx
+  // A browser reads a missing delay as 0. The simulated clock does not, and loses another timer for it.
+  const later = globalThis.setTimeout
+  globalThis.setTimeout = (fn, ms = 0, ...rest) => later(fn, ms, ...rest)
   if (decoded) decode(t, ctx)
   const heard = ear(engine, rig)
   let frame = null
