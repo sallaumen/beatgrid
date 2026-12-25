@@ -8,7 +8,7 @@ defmodule BeatgridWeb.LibraryLive do
 
   alias Beatgrid.Analysis
   alias Beatgrid.Library
-  alias Beatgrid.Library.{GenreFolders, Health, NameSync, Tracks}
+  alias Beatgrid.Library.{GenreFolders, Health, NameSync, TempoReference, Tracks}
   alias Beatgrid.Loudness
   alias Beatgrid.Markers
   alias Beatgrid.Operations
@@ -85,6 +85,8 @@ defmodule BeatgridWeb.LibraryLive do
        health_counts: nil,
        health_scope: %{},
        reference: nil,
+       seams: %{},
+       open_seam: nil,
        suggestions: %{},
        job_toast: nil,
        set_toast: nil,
@@ -117,6 +119,7 @@ defmodule BeatgridWeb.LibraryLive do
       assign(socket,
         filters: filters,
         reference: reference,
+        open_seam: nil,
         sort: sort,
         filter_section: section,
         library_path: path,
@@ -422,6 +425,29 @@ defmodule BeatgridWeb.LibraryLive do
       %{id: id} ->
         filters = socket.assigns.filters |> Map.drop([:search]) |> Map.put(:ref, id)
         {:noreply, socket |> patch_reference(filters, {:bpm, :asc}, id)}
+    end
+  end
+
+  def handle_event("open_seam", %{"id" => id}, socket) do
+    case socket.assigns.reference do
+      %{id: ref} when ref != id ->
+        if visible_id(id, socket.assigns.tracks),
+          do: {:noreply, assign(socket, open_seam: id)},
+          else: {:noreply, socket}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("close_seam", _, socket), do: {:noreply, assign(socket, open_seam: nil)}
+
+  def handle_event("seam_probe", _, socket) do
+    if Playback.sounding?() do
+      {:reply, %{allowed: false},
+       put_flash(socket, :error, "A cabine está tocando. Pare a cabine para ouvir aqui.")}
+    else
+      {:reply, %{allowed: true}, socket}
     end
   end
 
@@ -886,7 +912,16 @@ defmodule BeatgridWeb.LibraryLive do
 
   defp defect_marked?(track), do: Enum.any?(track.tags || [], &Health.defect_tag?/1)
 
-  defp refresh_counts(socket), do: assign(socket, health_counts: Health.counts())
+  # Only the collection shows the problem filters. Invalidate on edits in
+  # Mixagem so the first switch back still gets fresh totals.
+  defp refresh_counts(%{assigns: %{filter_section: "mix"}} = socket),
+    do: assign(socket, health_counts: nil)
+
+  defp refresh_counts(socket) do
+    # Keep space for the counters in the initial document without diagnosing
+    # the entire catalogue twice before the first key can reach the server.
+    assign(socket, health_counts: if(connected?(socket), do: Health.counts()))
+  end
 
   # Health judges the present library in memory: resolve the filter and the sort
   # once per load and let every paged read of this window reuse them.
@@ -912,7 +947,15 @@ defmodule BeatgridWeb.LibraryLive do
           Map.update(acc, rename.track_id, %{blank | rename: rename}, &%{&1 | rename: rename})
       end)
 
-    assign(socket, health: health, suggestions: suggestions)
+    reference = socket.assigns.reference
+    seams = if reference, do: Sets.seams(reference.track, tracks), else: %{}
+
+    assign(socket,
+      health: health,
+      suggestions: suggestions,
+      seams: seams,
+      open_seam: visible_id(socket.assigns.open_seam, tracks)
+    )
   end
 
   defp rate_row(socket, track, index, value) do
@@ -1094,8 +1137,8 @@ defmodule BeatgridWeb.LibraryLive do
   defp reference_scope(nil, _filters), do: %{}
 
   defp reference_scope(%{bpm: bpm, camelot: camelot}, filters) do
-    reach = bpm * reference_span(filters) / 100
-    tempo = %{bpm_min: to_string(bpm - reach), bpm_max: to_string(bpm + reach)}
+    # Leave the manual range in the URL for Acervo and for releasing the reference.
+    tempo = %{bpm_min: nil, bpm_max: nil, bpm_reference: {bpm, reference_span(filters)}}
 
     if camelot && !filters[:any_key],
       do: Map.merge(tempo, %{camelot: camelot, camelot_compatible: true}),
@@ -1109,7 +1152,7 @@ defmodule BeatgridWeb.LibraryLive do
 
   defp load_reference(id) do
     with [track] <- Tracks.library(%{ids: [id]}),
-         %{bpm: bpm} = heard when is_number(bpm) <- Library.effective(track) do
+         %{bpm: bpm} = heard when is_number(bpm) and bpm > 0 <- Library.effective(track) do
       %{id: id, track: track, bpm: bpm, camelot: heard.camelot}
     else
       _ -> nil
@@ -1397,7 +1440,13 @@ defmodule BeatgridWeb.LibraryLive do
         <.move_toast :if={@move_toast} toast={@move_toast} />
         <.job_toast :if={@job_toast} toast={@job_toast} />
         <.set_toast :if={@set_toast} toast={@set_toast} />
-        <.reference_bar :if={@reference} reference={@reference} filters={@filters} count={@total} />
+        <.reference_bar
+          :if={@reference}
+          reference={@reference}
+          filters={@filters}
+          count={@total}
+          reading={@seams[@reference.id]}
+        />
         <datalist id="library-tag-options">
           <option :for={tag <- @all_tags} value={tag} />
         </datalist>
@@ -1468,6 +1517,8 @@ defmodule BeatgridWeb.LibraryLive do
               folders={@folders}
               playing_id={@playing_track_id}
               reference={@reference}
+              seams={@seams}
+              open_seam={@open_seam}
               reach={reference_span(@filters)}
               library_path={@library_path}
               return_focus={@return_focus}
@@ -1622,6 +1673,12 @@ defmodule BeatgridWeb.LibraryLive do
                     // A button left focused in another row would take the next Space for itself.
                     if (!rows[index].contains(target)) target.blur();
                     this.setCursor(rows[index].dataset.row, true);
+                    this.readSeam(this.cursor);
+                  } else if (key === "p" && this.el.dataset.referenceId && index >= 0) {
+                    if (!event.repeat) this.readSeam(this.cursor, true);
+                  } else if (key === "escape" && this.el.dataset.referenceId) {
+                    this.cancelSeam();
+                    this.pushEvent("close_seam", {});
                   } else if (key === "s") {
                     const sets = () => document.querySelector("#batch-set select");
                     if (sets()) sets().focus();
@@ -1656,6 +1713,10 @@ defmodule BeatgridWeb.LibraryLive do
                 this.onClick = (event) => {
                   const row = event.target.closest("[data-row]");
                   if (row) this.setCursor(row.dataset.row, false);
+                  clearTimeout(this.seamTimer);
+                  if (row && this.el.dataset.referenceId && !event.target.closest("a, button, input, .lib-seam")) {
+                    this.readSeam(row.dataset.row);
+                  }
                   const box = event.target.closest("[data-select]");
                   if (!box) return;
                   if (event.shiftKey && this.anchor && this.anchor !== box.dataset.select) {
@@ -1667,6 +1728,28 @@ defmodule BeatgridWeb.LibraryLive do
                 };
                 window.addEventListener("keydown", this.onKey);
                 this.el.addEventListener("click", this.onClick, true);
+              },
+              cancelSeam() {
+                clearTimeout(this.seamTimer);
+                this.el.querySelector(".lib-seam")?.dispatchEvent(new Event("seam:cancel"));
+              },
+              readSeam(id, play = false) {
+                const ref = this.el.dataset.referenceId;
+                if (!ref) return;
+                const panel = () => document.getElementById("library-seam-" + id);
+                const listen = () => panel()?.querySelector('[data-audition="pair"]')?.click();
+                if (play && panel()) return listen();
+                this.cancelSeam();
+                if (!this.liveSocket.isConnected()) return;
+                if (id === ref) return this.pushEvent("close_seam", {});
+                this.seamTimer = setTimeout(() => {
+                  if (id !== this.cursor || this.el.dataset.referenceId !== ref) return;
+                  this.pushEvent("open_seam", {id}, () => {
+                    if (!panel() || id !== this.cursor || this.el.dataset.referenceId !== ref) return;
+                    panel().scrollIntoView({block: "nearest"});
+                    if (play) listen();
+                  });
+                }, play ? 0 : 120);
               },
               onScreen(rows) {
                 const {bottom} = this.pane.getBoundingClientRect();
@@ -1707,6 +1790,7 @@ defmodule BeatgridWeb.LibraryLive do
                 requestAnimationFrame(() => glideRows(before, rowPlaces(this.rows(), this.pane), this.pane));
               },
               destroyed() {
+                this.cancelSeam();
                 this.waves.destroy();
                 window.removeEventListener("keydown", this.onKey);
                 this.el.removeEventListener("click", this.onClick, true);
@@ -1780,7 +1864,10 @@ defmodule BeatgridWeb.LibraryLive do
           class="hidden shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/6 bg-rail px-5 py-1.5 text-caption text-ink-muted lg:flex"
         >
           <span class="sr-only">Atalhos da lista:</span>
-          <span :for={{keys, action} <- key_legend()} class="inline-flex items-center gap-1.5">
+          <span
+            :for={{keys, action} <- key_legend(@reference)}
+            class="inline-flex items-center gap-1.5"
+          >
             <kbd class="rounded-xs border border-white/10 bg-input px-1 font-mono text-caption text-ink-secondary">
               {keys}
             </kbd>
@@ -1950,7 +2037,13 @@ defmodule BeatgridWeb.LibraryLive do
         </button>
       </div>
 
-      <div id="library-problems" role="group" aria-label="Pendências" class="lib-filter-row">
+      <div
+        id="library-problems"
+        aria-busy={to_string(@counts == %{})}
+        role="group"
+        aria-label="Pendências"
+        class="lib-filter-row"
+      >
         <span class="lib-filter-name">Pendências</span>
         <div
           :for={
@@ -1978,7 +2071,7 @@ defmodule BeatgridWeb.LibraryLive do
               />
               {health_label(problem)}
             </span>
-            <span class="font-mono tabular-nums text-ink-muted">{Map.get(@counts, problem, 0)}</span>
+            <span class="font-mono tabular-nums text-ink-muted">{Map.get(@counts, problem, "…")}</span>
           </button>
         </div>
       </div>
@@ -2156,6 +2249,8 @@ defmodule BeatgridWeb.LibraryLive do
   attr :folders, :list, required: true
   attr :playing_id, :string, default: nil
   attr :reference, :map, default: nil
+  attr :seams, :map, required: true
+  attr :open_seam, :string, default: nil
   attr :reach, :integer, default: 6, doc: "percent of tempo each side of the reference"
 
   defp track_table(assigns) do
@@ -2183,6 +2278,9 @@ defmodule BeatgridWeb.LibraryLive do
         <span class="lib-release">Álbum</span>
         <div :if={@reference} class="lib-fader lib-fader-scale" aria-hidden="true">
           <span>−{@reach}%</span><span>0</span><span>+{@reach}%</span>
+        </div>
+        <div :if={@reference} class="lib-gap lib-gap-head" title="Batidas sem voz">
+          <span>Vão</span><span>Ela sai</span><span>A outra entra</span>
         </div>
         <span :if={@mixing?} class="lib-length text-right">Dur.</span>
         <div :if={!@mixing?} class="lib-sound lib-ruler">
@@ -2373,7 +2471,16 @@ defmodule BeatgridWeb.LibraryLive do
         >
           {track.tag_album}
         </span>
-        <.tempo_fader :if={@reference} bpm={bpm(track)} reference={@reference} reach={@reach} />
+        <% pitch =
+          @reference && TempoReference.nearest(Library.effective(track).bpm, @reference.bpm, @reach) %>
+        <.tempo_fader :if={pitch} pitch={pitch} />
+        <BeatgridWeb.Seam.gap
+          :if={@reference}
+          reference={@reference}
+          track={track}
+          reading={@seams[track.id]}
+          open={@open_seam == track.id}
+        />
         <span
           :if={@mixing?}
           class="lib-length text-right font-mono text-body-sm tabular-nums text-ink-secondary"
@@ -2381,7 +2488,12 @@ defmodule BeatgridWeb.LibraryLive do
           {length_label(track)}
         </span>
         <.row_wave :if={!@mixing?} track={track} />
-        <span class="text-right font-mono text-body text-primary">{bpm(track)}</span>
+        <span class="lib-tempo text-right font-mono text-body text-primary">
+          <span :if={pitch && elem(pitch, 0) != :original} class="text-ink-secondary">
+            {if elem(pitch, 0) == :half, do: "½", else: "2×"}
+          </span>
+          {bpm(track)}
+        </span>
         <div :if={@reference} class="flex min-w-0 items-center gap-2">
           <.camelot_seal value={camelot(track)} />
           <span class="truncate text-caption text-ink-muted">
@@ -2464,6 +2576,12 @@ defmodule BeatgridWeb.LibraryLive do
           folders={@folders}
           return_path={return_path}
         />
+        <BeatgridWeb.Seam.comparison
+          :if={@reference && @open_seam == track.id}
+          outgoing={@reference.track}
+          incoming={track}
+          reading={@seams[track.id]}
+        />
         <p
           :if={@show_paths?}
           class="col-start-3 col-end-[-1] min-w-0 break-words font-mono text-body-sm leading-relaxed text-ink-secondary [overflow-wrap:anywhere]"
@@ -2479,6 +2597,8 @@ defmodule BeatgridWeb.LibraryLive do
   attr :filters, :map, required: true
   attr :count, :integer, required: true
 
+  attr :reading, :any, required: true
+
   defp reference_bar(assigns) do
     ~H"""
     <div
@@ -2493,6 +2613,7 @@ defmodule BeatgridWeb.LibraryLive do
         <span class="whitespace-nowrap font-mono text-body-sm tabular-nums">
           {round(@reference.bpm)} BPM{@reference.camelot && " · #{@reference.camelot}"}
         </span>
+        <span :if={@reading && is_nil(@reading.out_beats)} class="block text-body-sm text-ink-muted">Sem medida da última voz da referência.</span>
       </p>
       <span role="status" class="font-mono text-body-sm tabular-nums text-ink-secondary">
         {max(@count - 1, 0)} {if @count == 2, do: "faixa", else: "faixas"}
@@ -2537,25 +2658,24 @@ defmodule BeatgridWeb.LibraryLive do
     """
   end
 
-  attr :bpm, :any, required: true
-  attr :reference, :map, required: true
-  attr :reach, :integer, required: true
+  attr :pitch, :any, required: true
 
-  # The reference is the fader at rest; every other record is where the pitch would have to go.
-  defp tempo_fader(assigns) do
-    delta = if is_number(assigns.bpm), do: assigns.bpm - assigns.reference.bpm, else: 0
-    reach = assigns.reference.bpm * assigns.reach / 100
-
+  defp tempo_fader(%{pitch: {pulse, delta, position}} = assigns) do
     assigns =
       assign(assigns,
+        pulse: pulse,
         label: signed_tempo(round(delta)),
-        at: (delta / reach) |> max(-1.0) |> min(1.0) |> Float.round(3)
+        at: position |> max(-1.0) |> min(1.0) |> Float.round(3)
       )
 
     ~H"""
     <div class="lib-fader" style={"--at:#{@at}"}>
       <span class="lib-fader-label">
-        {@label}<span class="sr-only"> BPM em relação à referência</span>
+        {@label}<span class="block text-caption text-ink-muted">BPM</span><span class="sr-only">{case @pulse do
+          :half -> " em relação à metade do andamento da referência"
+          :double -> " em relação ao dobro do andamento da referência"
+          :original -> " em relação à referência"
+        end}</span>
       </span>
       <span class="lib-fader-lane" aria-hidden="true"></span>
     </div>
@@ -2614,7 +2734,7 @@ defmodule BeatgridWeb.LibraryLive do
     |> String.replace_suffix(" dB", "")
   end
 
-  defp key_legend do
+  defp key_legend(reference) do
     [
       {"J K", "linha"},
       {"0–9", "nota"},
@@ -2625,7 +2745,7 @@ defmodule BeatgridWeb.LibraryLive do
       {"R", "o que casa"},
       {"S", "pôr no set"},
       {"Espaço", "prévia"}
-    ]
+    ] ++ if(reference, do: [{"P", "ouvir a emenda"}], else: [])
   end
 
   defp filter_action_class,

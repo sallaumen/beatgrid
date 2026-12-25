@@ -1,4 +1,6 @@
+import {mountPoster, posterPages} from "./night_poster.js"
 import {followOnAir} from "./dj/on_air.js"
+import {mountHandoffs} from "./night_handoffs.js"
 import {mountHall} from "./night_hall.js"
 
 // The whole night of one set as a single landscape: every record's real waveform on one
@@ -14,6 +16,19 @@ const mss = s => `${Math.floor(s / 60)}:${pad2(Math.floor(s % 60))}`
 
 export const trackList = (night, clock) => [night.name, ...night.tracks.flatMap(t => [
   ...(t.block ? ['', t.block] : []), [clock(t.at), t.title, t.artist && `· ${t.artist}`].filter(Boolean).join(' ')])].join('\n')
+
+// Move only unstarted work. The two readers keep their current requests.
+export function prioritizeWaves(waiting, index) {
+  const rank = t => Math.min(3, Math.abs(t.i - index))
+  waiting.sort((a, b) => rank(a) - rank(b) || (rank(a) < 3 ? a.i - b.i : 0))
+}
+
+export function tipTop(rect, height, viewport) {
+  const above = rect.top - height - 12
+  const below = rect.bottom + 12
+  if (above >= 8) return above
+  return clamp(below, 8, Math.max(8, viewport - height - 8))
+}
 
 function mountPortrait(el) {
 const $ = id => el.querySelector('#night-' + id)
@@ -55,7 +70,19 @@ const clock = (s, sec) => { const v = (start + s) % 86400; return `${pad2(Math.f
 const span = s => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${pad2(m % 60)} min` }
 
 // ---------- the fold: one time scale, lines that end on a respiro whenever the set has one ----------
+// A fixed poster has no scroll. When the sets outnumber its readable lines,
+// keep each set together and share a line between neighbouring sets.
+function wholeSets(count) {
+  const rows = Array.from({length: count}, () => [])
+  let block = -1
+  for (const t of night.tracks) {
+    if (t.block) block++
+    rows[Math.floor(block * count / sets)].push(t)
+  }
+  return rows
+}
 function fold(n) {
+  if (n <= sets) return wholeSets(n)
   const T = night.tracks, N = T.length, ideal = night.total / n
   const cost = Array.from({ length: n + 1 }, () => Array(N + 1).fill(Infinity)), from = cost.map(r => r.slice())
   cost[0][0] = 0
@@ -77,14 +104,24 @@ function layout(W, H, { left, right, labels, pad = 0, aspect = .85, tall = 560, 
   const width = r => r.at(-1).at + r.at(-1).dur - r[0].at
   // Fold until a mean recording has the wanted proportion, preferring folds whose lines come out even.
   let n = 1, best = Infinity, rows = []
-  for (let k = Math.max(1, sets); k <= Math.min(N, Math.max(16, sets)); k++) {
+  const limit = labels ? N : Math.max(1, Math.floor(H / 40))
+  if (labels && W < 560) {
+    // Narrow screens keep one full title and clock per line.
+    rows = night.tracks.map(t => [t])
+    n = N
+  } else for (let k = Math.min(limit, Math.max(1, sets)); k <= Math.min(limit, Math.max(16, sets), N); k++) {
     const f = fold(k), even = night.total / k / Math.max(...f.map(width))
     const off = Math.abs(Math.log((W - left - right) / (N / k) / Math.min(tall, H / k) / aspect)) + 4 * (1 - even)
     if (off < best) { best = off; n = k; rows = f }
   }
+  // Only the interactive stage grows. Its backing canvases stay viewport-sized.
+  if (labels) H = Math.max(H, n * (labels + pad + (W > 1800 ? 100 : 54)))
   const lineH = Math.min(tall, H / n), top = (H - lineH * n) / 2
   const body = lineH - labels - pad, sea = Math.round(body * .18), sky = Math.max(labels && lineH >= SHORT ? 28 : 13, Math.round(body * .2)), relief = body - sea - sky
-  const gaps = r => r.filter(t => t.gap).length
+  const spaceAfter = (t, r) => t.gap || (t.turn && t !== r.at(-1))
+  const gaps = r => r.filter(t => spaceAfter(t, r)).length
+  const most = Math.max(1, ...rows.map(gaps))
+  breath = Math.min(breath, (W - left - right) / (2 * most))
   const k = Math.min(...rows.map(r => (W - left - right - gaps(r) * breath) / r.reduce((s, t) => s + t.dur, 0)))
   const out = { W, H, k, sea, relief, sky, labels, pad, lineH, left, breath, lines: [], recs: [] }
   rows.forEach((r, l) => {
@@ -92,7 +129,7 @@ function layout(W, H, { left, right, labels, pad = 0, aspect = .85, tall = 560, 
     let x = left
     const line = { y, hz, recs: [] }
     for (const t of r) {
-      const rec = { t, x, w: t.dur * k, line, gapW: t.gap ? breath : 0 }
+      const rec = { t, x, w: t.dur * k, line, gapW: spaceAfter(t, r) ? breath : 0 }
       x += rec.w + rec.gapW
       line.recs.push(rec); out.recs.push(rec)
     }
@@ -124,7 +161,7 @@ function drawLand(c, L, { px = 1, step = 1, bar = 1, discText = true } = {}) {
       // Far range: strata every 0.05 of energy, or 0.10 when the line is short.
       const unit = L.relief / summit, alt = unit * (unit * .05 >= 5 ? .05 : unit * .1 >= 4 ? .1 : .2)
       c.fillStyle = t.color; c.globalAlpha = .38
-      for (let a = alt; a < t.energy * unit; a += alt) for (let v = 0, open = -1; v <= w; v++) {
+      for (let a = alt; alt > 0 && a < t.energy * unit; a += alt) for (let v = 0, open = -1; v <= w; v++) {
         const up = v < w - 1 && h(v) > a
         if (up && open < 0) open = v
         if (!up && open >= 0) { c.fillRect(x + open, snap(hz - a), v - open, hair); open = -1 }
@@ -161,7 +198,7 @@ function drawLand(c, L, { px = 1, step = 1, bar = 1, discText = true } = {}) {
   for (const line of L.lines) for (let d = 3, g = 1; d < L.sea + 2; d += g + 2.4, g += .28) c.fillRect(L.left, line.hz + d, line.end - L.left, g)
   // The respiro: the horizon opens and one green stroke marks the silence.
   c.fillStyle = GREEN
-  for (const r of L.recs) if (r.gapW) c.fillRect(snap(r.x + r.w + r.gapW / 2 - .75), r.line.hz - L.relief * .3, L.lineH > 280 ? 2 : 1.5, L.relief * .3 + L.sea)
+  for (const r of L.recs) if (r.t.gap) c.fillRect(snap(r.x + r.w + r.gapW / 2 - .75), r.line.hz - L.relief * .3, L.lineH > 280 ? 2 : 1.5, L.relief * .3 + L.sea)
   drawSky(c, L, discText, snap)
 }
 function drawSky(c, L, discText, snap) {
@@ -210,18 +247,31 @@ function star(c, x, y, r) {
 // ---------- the screen ----------
 const land = $('land'), live = $('live'), stage = $('stage'), recs = $('recs')
 let L, px, c2, cL, buttons = []
-function fit(canvas) { canvas.width = L.W * px; canvas.height = L.H * px; const c = canvas.getContext('2d'); c.setTransform(px, 0, 0, px, 0, 0); return c }
+function fit(canvas, height) {
+  canvas.width = L.W * px
+  canvas.height = height * px
+  return canvas.getContext('2d')
+}
+function paintStage() {
+  const y = stage.scrollTop, bottom = y + stage.clientHeight
+  const lines = L.lines.filter(line => line.y < bottom && line.y + L.lineH > y)
+  for (const c of [c2, cL]) c.setTransform(px, 0, 0, px, 0, -y * px)
+  c2.clearRect(0, y, L.W, stage.clientHeight)
+  drawLand(c2, {...L, lines, recs: lines.flatMap(line => line.recs)}, {px, discText: L.lineH >= SHORT})
+  drawLive(true)
+}
 function render() {
-  const { width: W, height: H } = stage.getBoundingClientRect()
+  const W = stage.clientWidth, H = stage.clientHeight
   if (!W || !H) return
   const wide = W > 2200, big = H / W < .6 && H > 1000
   const labels = big ? 44 : 36
-  L = layout(W, H, { left: (wide ? 112 : 76) + (sets ? 74 : 0), right: wide ? 88 : 24, labels, pad: big ? 14 : 6, breath: wide ? 32 : 14 })
+  L = layout(W, H, { left: (wide ? 112 : 76) + (sets ? 74 : 0), right: wide ? 88 : 52, labels, pad: big ? 14 : 6, breath: wide ? 32 : 14 })
   // shortcut: 9 MP ceiling keeps the backing store sane on a 2x ultrawide; raise it if the drawing looks soft there.
   px = Math.min(devicePixelRatio || 1, Math.sqrt(9e6 / (W * H)))
   if (px > .98 && px < 1) px = 1
-  c2 = fit(land); cL = fit(live)
-  drawLand(c2, L, { px, discText: L.lineH >= SHORT })
+  recs.style.height = L.H + 'px'
+  stage.style.setProperty('--night-window', H + 'px')
+  c2 = fit(land, H); cL = fit(live, H)
   stage.style.setProperty('--labels', L.labels + L.pad + 'px'); stage.style.setProperty('--pad', L.pad + 'px')
   stage.style.setProperty('--fs', big ? '13px' : '11px'); stage.style.setProperty('--fs2', big ? '11px' : '10px')
   L.recs.forEach((r, i) => Object.assign(buttons[i].style, { left: r.x + 'px', top: r.line.y + 'px', width: Math.max(r.w - 1, 8) + 'px', height: L.lineH - 2 + 'px' }))
@@ -230,7 +280,7 @@ function render() {
   // Where each set of a group begins.
   L.recs.forEach(r => { if (r.t.block) edge(24, r.line.hz + 7, r.t.block, 'turn') })
   const last = L.lines.at(-1); edge(last.end + 10, last.hz, clock(night.total), 'end')
-  drawLive(true)
+  paintStage()
 }
 function edge(x, y, text, cls = '') { const e = document.createElement('span'); e.className = `edge mono ${cls}`; e.textContent = text; e.style.left = x + 'px'; e.style.top = y + 'px'; e.title = text; stage.append(e) }
 
@@ -402,7 +452,8 @@ function showTip(i, s, x, y, keyboard) {
     <div class="act">${t.gone ? '<span class="bad">Este arquivo não toca. Conserte em Recuperação de arquivos.</span>' : keyboard ? '<kbd>enter</kbd> toca daqui · <kbd>shift</kbd> + <kbd>←</kbd> <kbd>→</kbd> anda 10 s' : 'Clique para tocar deste ponto'}</div>`
   const w = tip.offsetWidth, h = tip.offsetHeight
   tip.style.left = clamp(x + 16 + w > innerWidth - 8 ? x - w - 16 : x + 16, 8, innerWidth - w - 8) + 'px'
-  tip.style.top = clamp(y - h - 14, 8, innerHeight - h - 8) + 'px'
+  const top = keyboard ? tipTop(buttons[i].getBoundingClientRect(), h, innerHeight) : clamp(y - h - 14, 8, innerHeight - h - 8)
+  tip.style.top = top + 'px'
   tip.classList.add('show')
 }
 const hideTip = () => tip.classList.remove('show')
@@ -412,10 +463,28 @@ recs.addEventListener('pointerleave', hideTip)
 recs.addEventListener('click', e => { const b = e.target.closest('.rec'); if (b) playFrom(+b.dataset.i, e.detail ? offsetIn(b, e.clientX) : cursor) })
 recs.addEventListener('focusin', e => { if (!e.target.matches(':focus-visible')) return; cursor = 0; tipAtCursor(e.target) })
 recs.addEventListener('focusout', hideTip)
-function tipAtCursor(b) { const i = +b.dataset.i, r = b.getBoundingClientRect(); showTip(i, cursor, r.left + cursor / night.tracks[i].dur * r.width, L.recs[i].line.hz - L.relief + stage.offsetTop, true) }
+function tipAtCursor(b) {
+  const i = +b.dataset.i, r = b.getBoundingClientRect()
+  showTip(i, cursor, r.left + cursor / night.tracks[i].dur * r.width, r.top + L.sky, true)
+}
+on(stage, 'scroll', () => {
+  if (!L) return
+  paintStage()
+  const b = document.activeElement
+  if (b?.matches('.rec:focus-visible') && tip.classList.contains('show')) {
+    const r = b.getBoundingClientRect(), box = stage.getBoundingClientRect()
+    if (r.bottom > box.top && r.top < box.bottom) return tipAtCursor(b)
+  }
+  hideTip()
+})
 function focusRec(i) {
   i = clamp(i, 0, buttons.length - 1)
-  buttons.forEach((b, j) => { b.tabIndex = j === i ? 0 : -1 }); cursor = 0; buttons[i].focus({ focusVisible: true }); tipAtCursor(buttons[i])
+  buttons.forEach((b, j) => { b.tabIndex = j === i ? 0 : -1 })
+  cursor = 0
+  prioritizeWaves(waiting, i)
+  buttons[i].focus({focusVisible: true, preventScroll: true})
+  buttons[i].scrollIntoView({block: 'nearest', inline: 'nearest'})
+  tipAtCursor(buttons[i])
 }
 on(window, 'keydown', e => {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
@@ -496,18 +565,86 @@ function poster(format = 'feed') {
   })
   return can
 }
-const save = format => poster(format).toBlob(blob => {
-  const a = document.createElement('a'), slug = night.name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-  a.href = URL.createObjectURL(blob); a.download = `${slug || 'set'}${format === 'story' ? '-story' : ''}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
-  toast(`Pôster salvo: ${a.download}`)
+// Typeset the record and performer on separate baselines. The landscape
+// remains the whole night, with the current page picked out at full strength.
+function sheet(format, page, status, chosen) {
+  const {H, top, foot} = FORMATS[format]
+  const W = 1080, M = 56
+  const can = document.createElement('canvas'), c = can.getContext('2d')
+  can.width = W
+  can.height = H
+  c.fillStyle = BASE
+  c.fillRect(0, 0, W, H)
+  function line(text, x, y, font, width = W - M - x) {
+    c.fillStyle = INK
+    c.font = font
+    c.fillText(clip(c, text, width), x, y)
+  }
+  line(night.name, M, top + 94, `600 56px ${SANS}`)
+  const tracks = page.tracks
+  const range = `${tracks[0].i + 1}–${tracks.at(-1).i + 1} de ${night.tracks.length} músicas`
+  line(status || range, M, top + 150, `500 34px ${SANS}`)
+  const bonus = chosen ? 54 : 0
+  const step = Math.min(155, (H - foot - top - 480) / tracks.length)
+  const rowTop = H - foot - M - step * tracks.length - bonus
+  const land = layout(W, rowTop - top - 225, {left: M, right: M, labels: 0, pad: 6, breath: 10, tall: 420})
+  c.save()
+  c.translate(0, top + 180)
+  drawLand(c, land, {discText: false})
+  c.fillStyle = BASE
+  c.globalAlpha = .7
+  for (const r of land.recs) {
+    if (r.t.i < tracks[0].i || r.t.i > tracks.at(-1).i)
+      c.fillRect(r.x, r.line.y, r.w, land.lineH)
+  }
+  c.restore()
+  let y = rowTop
+  tracks.forEach((track, i) => {
+    const marked = track === chosen
+    c.fillStyle = INK
+    c.globalAlpha = marked ? .1 : .2
+    c.fillRect(M, y, W - 2 * M, marked ? step + bonus : 1)
+    c.globalAlpha = 1
+    const baseline = y + (marked ? 65 : 45)
+    if (marked) {
+      c.fillStyle = GOLD
+      c.fillRect(M - 18, baseline - 33, 10, 32)
+    }
+    line(page.timed[i] ? clock(track.at) : '—', M, baseline, `600 ${marked ? 46 : 36}px ${MONO}`)
+    const x = M + (marked ? 168 : 150)
+    line(track.title, x, baseline, `600 ${marked ? 48 : 40}px ${SANS}`)
+    line(track.artist || '', x, baseline + (marked ? 52 : 41), `400 ${marked ? 40 : 34}px ${SANS}`)
+    y += step + (marked ? bonus : 0)
+  })
+  return can
+}
+function save(canvas, format, page, done) {
+  canvas.toBlob(blob => {
+    if (!blob) {
+      done?.(false)
+      return toast('Não foi possível gerar a imagem.', CORAL)
+    }
+    const a = document.createElement('a'), slug = night.name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+    a.href = URL.createObjectURL(blob)
+    a.download = `${slug || 'set'}${format === 'story' ? '-story' : ''}${page ? '-' + pad2(page) : ''}.png`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+    done?.(true)
+    toast(`Download de ${a.download} iniciado.`)
+  })
+}
+const book = mountPoster($('book'), {
+  pages: posterPages(night.tracks), draw: sheet, save, start: () => start,
+  compact: format => save(poster(format), format),
 })
-$('save').onclick = () => save('feed')
-$('story').onclick = () => save('story')
+$('save').onclick = () => book('feed')
+$('story').onclick = () => book('story')
 // The answer to "que música era aquela?", ready to paste in a message.
 $('copy').onclick = () => navigator.clipboard.writeText(trackList(night, clock)).then(
   () => toast('Lista copiada.'), () => toast('O navegador não deixou copiar a lista.', CORAL))
 $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen()
 if (!el.requestFullscreen) $('full').hidden = true
+if (sets > 1) mountHandoffs(el, night, () => start, focusRec, life.signal)
 const hall = mountHall($('hall'), night, {signal: life.signal,
   opening: () => `${clock(0)} · ${night.tracks.length} ${night.tracks.length === 1 ? 'música' : 'músicas'}`})
 $('hall-open').onclick = () => { paintHall(); hall.show(true) }

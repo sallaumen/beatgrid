@@ -236,6 +236,7 @@ defmodule BeatgridWeb.RecSetLive do
     |> assign(
       set: nil,
       entries: [],
+      ambiguous_entry_ids: MapSet.new(),
       playback_opener: nil,
       readiness: %{},
       pending: %{blocking: 0, preparation: 0},
@@ -264,6 +265,7 @@ defmodule BeatgridWeb.RecSetLive do
     |> assign(
       set: set,
       entries: entries,
+      ambiguous_entry_ids: ambiguous_entry_ids(entries, ids),
       removal: if(removal && removal.order == entry_ids(entries), do: removal),
       playback_opener: Enum.find(entries, &(&1.track.status == :present)),
       readiness: readiness,
@@ -281,6 +283,16 @@ defmodule BeatgridWeb.RecSetLive do
     |> keep_useful_filter()
     |> reconcile_position_editor(entries)
     |> assign_candidates()
+  end
+
+  # An alternate recording matters even before the DJ opens the catalogue.
+  defp ambiguous_entry_ids(entries, ids) do
+    tracks = Enum.map(entries, & &1.track)
+
+    matches =
+      tracks |> Enum.map(&TrackIdentity.display_key/1) |> Tracks.present_recording_matches()
+
+    MapSet.intersection(ids, TrackIdentity.ambiguous_ids(tracks ++ matches))
   end
 
   # This screen marks what bites on the floor; decisions waiting in Revisão stay there.
@@ -438,9 +450,23 @@ defmodule BeatgridWeb.RecSetLive do
   # harmony + style only. The first slot defaults to opening energy.
   defp assign_candidates(socket) do
     set = socket.assigns.set
-    candidates = if set, do: Sets.next_candidates(set, console_opts(socket.assigns)), else: []
+
+    candidates =
+      if set && MapSet.member?(socket.assigns.open_panels, "candidates"),
+        do: Sets.panel_candidates(set, console_opts(socket.assigns)),
+        else: []
 
     assign(socket, candidates: candidates)
+  end
+
+  # Score only on the visibility edge, using the latest order and filters.
+  defp show_panels(socket, panels) do
+    changed =
+      MapSet.member?(socket.assigns.open_panels, "candidates") !=
+        MapSet.member?(panels, "candidates")
+
+    socket = assign(socket, open_panels: panels)
+    if changed, do: assign_candidates(socket), else: socket
   end
 
   defp console_opts(%{
@@ -1155,7 +1181,7 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_event("open_wide_catalog", %{"panels" => panels}, socket) when is_list(panels) do
     requested = MapSet.new(Enum.filter(~w(search candidates), &(&1 in panels)))
-    {:noreply, update(socket, :open_panels, &MapSet.union(&1, requested))}
+    {:noreply, show_panels(socket, MapSet.union(socket.assigns.open_panels, requested))}
   end
 
   # Apply what the DJ saw, even if the wide catalog opened while the click was in flight.
@@ -1164,7 +1190,7 @@ defmodule BeatgridWeb.RecSetLive do
     panels = socket.assigns.open_panels
     panels = if open == "true", do: MapSet.put(panels, key), else: MapSet.delete(panels, key)
 
-    {:noreply, assign(socket, open_panels: panels, focus_search?: false)}
+    {:noreply, socket |> assign(focus_search?: false) |> show_panels(panels)}
   end
 
   def handle_event("toggle_panel", _params, socket), do: {:noreply, socket}
@@ -1738,7 +1764,8 @@ defmodule BeatgridWeb.RecSetLive do
 
     assigns =
       assign(assigns,
-        ambiguous_ids: TrackIdentity.ambiguous_ids(displayed_tracks),
+        ambiguous_ids:
+          MapSet.union(assigns.ambiguous_entry_ids, TrackIdentity.ambiguous_ids(displayed_tracks)),
         entry_count: length(assigns.entries),
         shown: shown_ids(assigns),
         problem_counts: problem_counts(assigns.readiness),

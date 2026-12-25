@@ -4,7 +4,7 @@ defmodule Beatgrid.Library.TrackQuery do
   import Ecto.Query
 
   alias Beatgrid.Dedup.DuplicateMember
-  alias Beatgrid.Library.{Health, Marker, Normalize, Track, TrackLyricsQuery}
+  alias Beatgrid.Library.{Health, Marker, Normalize, TempoReference, Track, TrackLyricsQuery}
   alias Beatgrid.Repo
   alias Beatgrid.Soundcharts.Camelot
   alias Beatgrid.YouTube.Link
@@ -201,6 +201,35 @@ defmodule Beatgrid.Library.TrackQuery do
     |> Repo.all()
   end
 
+  @doc "Narrow candidates for displayed recording identities; the caller checks the exact pairs."
+  @spec present_recording_matches([{String.t(), String.t()}]) :: [map()]
+  def present_recording_matches([]), do: []
+
+  def present_recording_matches(keys) do
+    {titles, artists} = Enum.unzip(keys)
+    artists = Enum.uniq(artists)
+    titles = Enum.uniq(titles)
+
+    # norm_title is tag-only. Fold the displayed label for untagged files
+    # and older rows that have not had their normalized fields populated.
+    label = TrackLyricsQuery.folded(dynamic([t], coalesce(t.tag_title, t.filename)))
+
+    matches =
+      dynamic(
+        [t],
+        t.norm_title in ^titles or
+          ((is_nil(t.norm_title) or is_nil(t.tag_title)) and
+             fragment("btrim(regexp_replace(?, '[^a-z0-9]+', ' ', 'g'))", ^label) in ^titles)
+      )
+
+    from(t in Track,
+      where: t.status == :present and (is_nil(t.norm_artist) or t.norm_artist in ^artists),
+      where: ^matches,
+      select: map(t, [:id, :tag_title, :tag_artist, :filename])
+    )
+    |> Repo.all()
+  end
+
   @spec present_title_matches([String.t()]) :: [map()]
   def present_title_matches(titles) do
     from(t in Track,
@@ -381,10 +410,11 @@ defmodule Beatgrid.Library.TrackQuery do
   appends on scroll).
 
   Filters: `artist` (exact tag value), `genre_folder`, `rating_min`, `rating_max`, `confidence`, `tag`,
-  `bpm_min`/`bpm_max` and `energy_min`/`energy_max` (both ranges over the effective
-  value — Soundcharts, falling back to detected for bpm; energy is Soundcharts-only
-  and the UI sends 0–100), `camelot` (+ `camelot_compatible` to widen to the
-  harmonic neighbors), `unclassified` (no genre folder), `search` (the phrase as
+  `bpm_min`/`bpm_max` (literal bounds on the manual, catalogue or detected BPM),
+  `bpm_reference` ({reference BPM, pitch percentage} at half, ordinary and double time),
+  `energy_min`/`energy_max` (Soundcharts energy on the UI's 0–100 scale),
+  `camelot` (+ `camelot_compatible` to widen to the harmonic neighbors),
+  `unclassified` (no genre folder), `search` (the phrase as
   typed, or its words in any order, each starting a word of the artist, the title
   or the original YouTube title). Used by the Biblioteca screen.
 
@@ -629,6 +659,7 @@ defmodule Beatgrid.Library.TrackQuery do
     |> filter(:tag, filters)
     |> filter(:bpm_min, filters)
     |> filter(:bpm_max, filters)
+    |> filter(:bpm_reference, filters)
     |> filter(:energy_min, filters)
     |> filter(:energy_max, filters)
     |> camelot_filter(filters)
@@ -694,6 +725,23 @@ defmodule Beatgrid.Library.TrackQuery do
       n -> where(q, ^dynamic(^effective_bpm() <= ^n))
     end
   end
+
+  defp apply_filter(q, :bpm_reference, {bpm, percent})
+       when is_number(bpm) and bpm > 0 and is_integer(percent) and percent > 0 do
+    accepted =
+      for %{center: center, reach: reach} <- TempoReference.bands(bpm, percent),
+          reduce: dynamic(false) do
+        previous ->
+          dynamic(
+            ^previous or
+              (^effective_bpm() >= ^(center - reach) and ^effective_bpm() <= ^(center + reach))
+          )
+      end
+
+    where(q, ^accepted)
+  end
+
+  defp apply_filter(q, :bpm_reference, _invalid), do: q
 
   defp apply_filter(q, :energy_min, v) do
     case to_num(v) do
@@ -1026,8 +1074,20 @@ defmodule Beatgrid.Library.TrackQuery do
     |> less_vocals(opts[:less_vocals])
     |> restrict_pool(opts[:restrict_ids], opts[:escape_styles] || [])
     |> preload([t, song: s], soundcharts_song: s)
+    |> candidate_fields(opts[:projection])
     |> Repo.all()
   end
+
+  # Scoring, recording identity and the set panel only. Planning and
+  # playback still need complete tracks, including timing arrays and cues.
+  defp candidate_fields(query, :set_panel) do
+    fields = ~w(id rel_path filename content_sha256 genre_folder rating
+                tag_title tag_artist soundcharts_song_id sc_art_trusted sc_match_confidence
+                bpm_manual bpm_detected camelot_manual camelot_detected)a
+    select(query, [t], struct(t, ^fields))
+  end
+
+  defp candidate_fields(query, _), do: query
 
   # The set scorer's BPM range, on the same effective-BPM SQL the library filters
   # use (manual → Soundcharts → detected). nil bounds are open; a track with no

@@ -8,7 +8,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {engineRig} from "./support/sim_rig.mjs"
 import {SimNode} from "./support/sim_audio.mjs"
-import {scratchPulse} from "../../assets/js/dj/scratch.js"
+import {decode} from "./support/decoded_records.mjs"
 import {loadPeaks} from "../../assets/js/dj/waveform.js"
 
 const LENGTH_S = 30, GAP_MS = 3_000, TICK_MS = 10
@@ -25,24 +25,6 @@ let entries = 0
 function countStart({type, mode}) {
   const key = `${type}/${mode}`
   starts.set(key, (starts.get(key) ?? 0) + 1)
-}
-
-// Synthetic measurement signals. Keep the sample rate of the rig so a scratch
-// can find a local pulse and the decoded clock matches the media clock.
-const rate = 8000
-const recordings = Object.fromEntries(Array.from({length: 9}, (_, i) => {
-  const n = i + 1, bpm = 90 + 5 * n, period = 60 * rate / bpm
-  const pcm = Float32Array.from({length: 30 * rate}, (_, j) =>
-    .06 * Math.sin(2 * Math.PI * 100 * j / rate) + (j % period < 60 ? .7 : 0))
-  assert.ok(scratchPulse(pcm, rate, 18, bpm), `missing pulse at ${bpm} BPM`)
-  const channels = [pcm, pcm.slice()]
-  return [`r${n}`, {duration: 30, length: pcm.length, sampleRate: rate, numberOfChannels: 2, getChannelData: ch => channels[ch]}]
-}))
-
-function decode(t, ctx) {
-  t.mock.method(globalThis, "fetch", async src => ({ok: true, arrayBuffer: async () => src}))
-  ctx.decodeAudioData = async src => recordings[src]
-  t.after(() => { delete ctx.decodeAudioData })
 }
 
 function scratchWorklet(t) {

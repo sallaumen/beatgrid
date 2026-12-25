@@ -45,7 +45,11 @@ os arquivos — a música nunca vive neste repositório.
 
 ### Atualizar quando você decidir
 
-Termine o set e aguarde a **Fila de tarefas** esvaziar. Clique em **Beatgrid → Verificar atualizações…**. Confira as versões e escolha **Atualizar agora** ou **Cancelar**. Depois da instalação inicial, abrir o app não consulta o GitHub. Só a confirmação baixa a nova versão e reinicia o servidor. O app guarda uma cópia do banco antes de migrar. Mantenha também um backup das músicas.
+Termine o set e aguarde a **Fila de tarefas** esvaziar. Clique em **Beatgrid → Verificar atualizações…**. Confira as versões e escolha **Atualizar agora** ou **Cancelar**. Depois da instalação inicial, abrir o app não consulta o GitHub. Só a confirmação baixa a nova versão e reinicia o servidor. O app guarda uma cópia do banco antes de migrar. Para se proteger se o disco falhar, guarde a biblioteca inteira em outro disco.
+
+**Cópia antes da festa.** Em **Manutenção → Backup da curadoria**, clique em **Fazer backup agora** e confira se a nova cópia apareceu. O arquivo em `_Backups/DB` guarda os dados da curadoria. As gravações ficam nas pastas de música. Com a fila vazia e o app fechado, copie a pasta inteira da biblioteca para outro disco, incluindo `_Backups`. Preserve os nomes e as subpastas.
+
+**Se perder o disco.** Recupere a pasta completa em um destino vazio. Antes de voltar a importar ou reorganizar, restaure a curadoria correspondente em um banco vazio e confira faixas avulsas, ordem dos sets e marcadores. Peça ajuda se não tiver certeza de qual banco vai receber os dados. O comando de restauração substitui dados.
 
 - **Sem internet** você pode reabrir a instalação existente e tocar arquivos locais. Se o primeiro download falhar, reconecte e use **Tentar abrir novamente**.
 - **Para sair**, escolha **Encerrar Beatgrid**. Fechar o navegador deixa o serviço ligado. Se a aba não abrir, use **Abrir Beatgrid** ou [abra a biblioteca local](http://localhost:4317/).
@@ -235,6 +239,19 @@ mix lint     # format + credo --strict + sobelow + dialyzer
 Para conferir a análise sem abrir o app, use o Python com as dependências de [áudio](priv/scripts/requirements-audio.txt) e rode `python3 priv/scripts/analysis_accuracy_test.py -v`. O teste cria sinais sintéticos em memória e em uma pasta temporária. Não lê a biblioteca nem usa o banco. Com `ffmpeg` e `ffprobe` no PATH, também compara o BPM do mesmo WAV na faixa, no trecho do set e nos marcadores.
 
 A grade conta um acerto até 35 ms da batida esperada. A precisão mostra quantas das batidas detectadas estavam certas. A cobertura mostra quantas das esperadas foram encontradas. Cada trecho precisa de pelo menos 95% nas duas medidas. O teste também verifica o tom, as pausas e o erro do ponto de entrada. A decisão de usar uma entrada em gravações reais ainda depende de escuta.
+
+#### Comparar com uma gravação de ouvido
+
+1. Abra [tools/escuta.html](tools/escuta.html) no navegador, a partir do projeto baixado. Escolha uma faixa local. A página funciona sem servidor e começa pausada.
+2. Ouça primeiro. Ajuste a posição com a onda e as setas de 10 ms. Use `E` para o primeiro som sustentado e `B` para cada batida que reconhecer. Para medir a grade, pause e confira as marcas de perto. Marcar enquanto toca inclui o atraso da sua mão. Se souber o BPM ou o tom, preencha os campos.
+3. Clique em **Salvar marcações**. O arquivo `marcacoes.json` identifica a gravação pelos bytes. Guarde-o em privado junto à versão original da faixa.
+4. Com as dependências de análise acima, rode o comando na pasta do projeto. Substitua os dois nomes pelos caminhos dos seus arquivos.
+
+```sh
+python3 priv/scripts/compare_marks.py "faixa.wav" "marcacoes.json"
+```
+
+As duas grades mostram quantas marcas ficaram a até 35 ms de uma batida e o erro de cada marca, em ordem. Um valor positivo indica que a detecção veio depois. A amostra só mede os pontos que você marcou. O comando aceita `--json` e recusa outra versão do áudio, mesmo se ela tiver o mesmo nome.
 
 O CI executa `mix hex.audit` separadamente. Se houver avisos sobre dependências ou a auditoria falhar, o GitHub exibe um alerta e segue com o lint e os testes. O comando local mantém o código de saída original.
 

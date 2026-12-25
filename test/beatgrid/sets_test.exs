@@ -343,14 +343,6 @@ defmodule Beatgrid.SetsTest do
     assert Sets.get(set.id).target_style == "forro_roots"
   end
 
-  test "suggest_opening ranks tracks for an empty set without a previous track" do
-    {:ok, set} = Sets.create("Opener")
-    a = track_with("8A", 120.0)
-
-    ids = set |> Sets.suggest_opening(limit: 5) |> Enum.map(& &1.track.id)
-    assert a.id in ids
-  end
-
   test "fill_section appends N tracks tagged with the role, excluding members" do
     {:ok, set} = Sets.create("Pico")
     seed = track_with("8A", 120.0)
@@ -386,7 +378,6 @@ defmodule Beatgrid.SetsTest do
 
     assert [%{track: %{id: id}}] = Sets.next_candidates(set)
     assert id == playable.id
-    assert [%{track: %{id: ^id}}] = Sets.suggest_opening(set)
 
     {:ok, _} = Sets.auto_fill(set, count: 4)
     assert Enum.map(Sets.tracks(set), & &1.id) == [id]

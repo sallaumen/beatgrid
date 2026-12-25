@@ -38,10 +38,6 @@ defmodule Beatgrid.Soundcharts do
         }
   defdelegate budget, to: Accounts
 
-  @doc "Number of cached songs."
-  @spec song_count() :: non_neg_integer()
-  def song_count, do: SongQuery.count()
-
   @doc """
   Re-derives enrichment columns, match confidence and quality flags for every
   already-resolved track from cached data (`raw` + the linked song). Spends no
