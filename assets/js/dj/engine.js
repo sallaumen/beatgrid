@@ -1280,6 +1280,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     state.firedForTrack = null
   }
 
+  // The record the room heard is over, and the one on air runs behind a fader the DJ left shut.
+  function openOnAir() {
+    const deck = decks[state.activeDeck]
+    if (deck?.audible() && shut(deck)) setCrossfader(sideOf(deck.id))
+  }
+
   function startOnFloor(deck) {
     takeFloor(deck.id)
     if (state.hint?.deck === deck.id) state.hint = null
@@ -1330,7 +1336,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       }
       if (deck.cueState) return
       // The muted backup may have paused first, while the recording still sounded.
-      if (deck.id !== state.activeDeck) return releaseDeck(deck)
+      if (deck.id !== state.activeDeck) {
+        if (state.autoOn) openOnAir()
+        return releaseDeck(deck)
+      }
       if (state.breatherGap) return state.breatherGap.beginGap()
       handleEnded(deck)
     }
@@ -1398,6 +1407,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         startOnFloor(other)
         if (!opening) setCrossfader(sideOf(other.id))
       }
+      if (state.activeDeck !== deck.id && deck.wantsPlayback) openOnAir()
       const wasPlaying = state.activeDeck === deck.id && Boolean(deck.wantsPlayback || sessionDeck() === deck.id)
       deck.pause()
       emit("deckError", {deck: deck.id, trackId, wasPlaying})
