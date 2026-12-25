@@ -240,7 +240,9 @@ try {
   await checkFxNavigation(page)
   await checkKnobDrag(page)
 
-  // With no server both controls give immediate confirmation.
+  // The drag test navigated away with the pointer down. Disconnect a fresh booth.
+  await page.goto(new URL("/discotecagem", base).href)
+  await page.locator("[data-phx-main].phx-connected").waitFor()
   await page.evaluate(() => new Promise(done => window.liveSocket.disconnect(done)))
   await page.waitForFunction(() => document.querySelector("#dj-log").textContent.includes("sem servidor"))
   await auto.click()
