@@ -7,6 +7,8 @@ env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 MIX_ENV=test mix run --no-star
 PGPASSWORD=postgres /usr/lib/postgresql/16/bin/pg_dump -h 127.0.0.1 -p 5434 -U postgres -w -Fc -f "$dump" beatgrid_test
 before=$(sha256sum "$dump")
 chmod 400 "$dump"
+# Run once directly so an implementation error on these synthetic rows is diagnosable.
+env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 elixir priv/scripts/choice.exs "$dump"
 bin/medir-sugestoes "$dump" > "$dir/full" 2>&1
 bin/medir-sugestoes "$dump" "$(cat "$dir/pick")" > "$dir/selected" 2>&1
 [[ "$before" == "$(sha256sum "$dump")" ]]

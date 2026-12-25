@@ -1,4 +1,16 @@
 # Read only COPY data. No SQL interpreter, network, temporary export or running Repo.
+# Match the runtime-specific build path in mix.exs. Prefer the installed
+# application's modules. A disposable test checkout only has a test build.
+runtime = "elixir-#{System.version()}-otp-#{System.otp_release()}"
+build = Path.expand("../../_build/" <> runtime, __DIR__)
+
+lib =
+  Enum.find([Path.join(build, "dev/lib"), Path.join(build, "test/lib")], fn path ->
+    File.regular?(Path.join(path, "beatgrid/ebin/Elixir.Beatgrid.Mixing.beam"))
+  end)
+
+lib |> Path.join("*/ebin") |> Path.wildcard() |> Code.prepend_paths()
+
 unless Code.ensure_loaded?(Beatgrid.NextChoice) do
   Code.require_file("../../test/support/next_choice.ex", __DIR__)
 end
@@ -44,6 +56,7 @@ defmodule ChoiceArchive do
     true = String.ends_with?(rest, ") FROM stdin;")
     false = Map.has_key?(tables, name)
     cols = rest |> String.trim_trailing(") FROM stdin;") |> String.split(", ")
+    cols = Enum.map(cols, &String.trim(&1, "\""))
     wanted = Map.fetch!(@columns, name)
     indexes = Enum.map(wanted, fn field -> {field, Enum.find_index(cols, &(&1 == field))} end)
     {{name, indexes, length(cols)}, Map.put(tables, name, [])}
@@ -183,5 +196,4 @@ end
 
 [path | addresses] = System.argv()
 values = path |> ChoiceArchive.read() |> ChoiceArchive.measure(addresses)
-IO.puts("Sets  Escolhas  Entre_as_3_%  MRR_12")
 IO.puts(Enum.join(values, " "))
