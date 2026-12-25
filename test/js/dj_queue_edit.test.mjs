@@ -292,3 +292,30 @@ test("a request answers only its own card, and a newer order refuses undo", asyn
   assert.deepEqual(said, [])
   editor.destroy()
 })
+
+for (const existing of [true, false]) {
+  test(`request Undo sends the order it saw before ${existing ? "moving" : "removing"} a seat`, async () => {
+    const booth = new EventTarget(), sent = []
+    const before = existing ? ["air", "later", "song"] : ["air", "later"]
+    const committed = ["air", "song", "later"]
+    let order = before
+    booth.querySelector = selector => ({
+      "#dj-console": {dataset: {setId: "dance"}},
+      "#dj-queue-list": {querySelectorAll: () => order.map(trackId => ({dataset: {trackId}}))},
+    })[selector] ?? null
+    const editor = mountQueueEdit(booth, async (event, payload) => {
+      sent.push([event, payload])
+      order = event === "queue_add" ? committed : before
+      return {id: "song", position: 2}
+    })
+    const request = undo => new Promise(answer => {
+      const detail = {track: "song", at: "next", quiet: true, undo, answer}
+      booth.dispatchEvent(new CustomEvent("beatgrid:queue", {detail}))
+    })
+    const result = await request()
+    assert.deepEqual(await request(result.undo), {restored: true})
+    assert.equal(sent[1][0], existing ? "queue_move" : "queue_remove")
+    assert.deepEqual(sent[1][1].order, committed, "the server must detect a newer edit after dispatch")
+    editor.destroy()
+  })
+}

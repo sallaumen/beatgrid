@@ -103,9 +103,11 @@ export function mountQueueEdit(booth, push, say = () => {}) {
     const track_id = undo.id
     if (member(track_id)?.matches("[aria-current=step]")) return answer({error: "Essa é a faixa no ar."})
     if (current.join() === undo.before.join()) return answer({restored: true})
+    // Another tab can edit after this check, before the server gets the lock.
+    const params = {set_id, track_id, order: current}
     const edit = undo.position
-      ? push("queue_move", {set_id, track_id, to: String(undo.position)})
-      : push("queue_remove", {set_id, track_id})
+      ? push("queue_move", {...params, to: String(undo.position)})
+      : push("queue_remove", params)
     Promise.resolve(edit).then(() => {
       answer(order().join() === undo.before.join() ? {restored: true} : {error: changed})
     }, () => answer({error: changed}))

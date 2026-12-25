@@ -2904,6 +2904,46 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       refute_push_event(view, "dj_load", %{})
     end
 
+    test "Undo of an added request leaves another tab's newer queue untouched", %{conn: conn} do
+      {set, [a, b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
+      request = insert(:track, status: :present, tag_title: "Pedido")
+      view = open_console(conn, set)
+      render_click(view, "play_set", %{})
+      params = %{"set_id" => set.id, "track_id" => request.id, "at" => "next", "quiet" => true}
+      render_hook(view, "queue_add", params)
+      assert queue_titles(set) == ["Um", "Pedido", "Dois"]
+
+      # The click has left the browser but a different editor commits first.
+      undo = %{"set_id" => set.id, "track_id" => request.id, "order" => [a.id, request.id, b.id]}
+      {:ok, 3} = Sets.move_to_position(set, request.id, 3)
+      render_hook(view, "queue_remove", undo)
+      assert queue_titles(set) == ["Um", "Dois", "Pedido"]
+      assert has_element?(view, "#dj-queue-track-#{request.id}[data-position='3']")
+    end
+
+    test "Undo of a moved request cannot reorder a newer edit to that same song", %{conn: conn} do
+      {set, [a, b, song]} =
+        set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}, {"Pedido", 120.0}])
+
+      view = open_console(conn, set)
+      render_click(view, "play_set", %{})
+      params = %{"set_id" => set.id, "track_id" => song.id, "at" => "next", "quiet" => true}
+      render_hook(view, "queue_add", params)
+      assert queue_titles(set) == ["Um", "Pedido", "Dois"]
+
+      undo = %{
+        "set_id" => set.id,
+        "track_id" => song.id,
+        "order" => [a.id, song.id, b.id],
+        "to" => "3"
+      }
+
+      {:ok, 1} = Sets.move_to_position(set, song.id, 1)
+      render_hook(view, "queue_move", undo)
+      assert queue_titles(set) == ["Pedido", "Um", "Dois"]
+      assert has_element?(view, "#dj-queue-track-#{song.id}[data-position='1']")
+    end
+
     test "the library adds a record to the end or as the Próxima without arming a deck",
          %{conn: conn} do
       {set, [_a, _b, _c]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}, {"Três", 120.0}])
