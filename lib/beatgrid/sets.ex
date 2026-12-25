@@ -1868,22 +1868,6 @@ defmodule Beatgrid.Sets do
     Mixing.rank(rank_opts(set, opts))
   end
 
-  @doc """
-  Opening candidates for an empty set: ranked by style + an opening-strength
-  intensity + rating (no previous track, so no harmony/BPM).
-  """
-  @spec suggest_opening(RecSet.t(), keyword()) :: [Mixing.suggestion()]
-  def suggest_opening(%RecSet{} = set, opts \\ []) do
-    set
-    |> rank_opts(opts)
-    |> Keyword.put(:prev, nil)
-    |> Keyword.put(
-      :target_intensity,
-      opts[:target_intensity] || Mixing.target_intensity("abertura")
-    )
-    |> Mixing.rank()
-  end
-
   @doc "Extends the set with up to `:count` tracks using the console filters, weights and trio planner."
   @spec auto_fill(RecSet.t(), keyword()) ::
           {:ok, RecSet.t()} | {:error, Ecto.Changeset.t() | Error.t()}

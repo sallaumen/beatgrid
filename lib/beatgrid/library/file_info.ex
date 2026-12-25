@@ -15,10 +15,6 @@ defmodule Beatgrid.Library.FileInfo do
   # only when a probe confirms an audio stream — never by extension alone.
   @container_exts ~w(.mp4 .mpeg .mpg .mov .webm .m4v .mkv)
 
-  @doc "Lists audio files under `root`, recursively (absolute paths)."
-  @spec audio_files(String.t()) :: [String.t()]
-  def audio_files(root), do: for({:ok, path} <- walk(root), audio?(path), do: path)
-
   @doc "Lists playable tracks and quarantine entries, excluding backups and the mix cache."
   @spec library_audio_files(String.t()) :: {:ok, [String.t()]} | {:error, Error.t()}
   def library_audio_files(root) do

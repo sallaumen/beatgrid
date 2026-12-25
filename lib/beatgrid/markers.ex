@@ -92,13 +92,6 @@ defmodule Beatgrid.Markers do
   @spec unmapped_ids() :: [binary()]
   def unmapped_ids, do: Tracks.marker_track_ids(:unmapped)
 
-  @doc "How many `present` tracks still lack automatic markers."
-  @spec unmapped_count() :: non_neg_integer()
-  def unmapped_count do
-    %{mapped: mapped, total: total} = progress()
-    total - mapped
-  end
-
   @doc "Mapped-vs-total counts over present tracks (for the Painel's progress bar)."
   @spec progress() :: %{mapped: non_neg_integer(), total: non_neg_integer()}
   defdelegate progress(), to: Tracks, as: :marker_progress
