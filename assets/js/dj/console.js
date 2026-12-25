@@ -30,6 +30,7 @@ import {mountProfileDraw} from "./fx_profile_panel.js"
 import {gridPhase, mountFxBooth} from "./fx_booth.js"
 import {fmt} from "./paint.js"
 import {createReserve} from "./reserve.js"
+import {createSetSession} from "./set_session.js"
 
 const ACCENTS = {a: "#8b7bf0", b: "#2d9cff"}
 const WAVE_WINDOW_S = 16
@@ -50,15 +51,12 @@ const SET_LOOP_KEY = "beatgrid:set-loop"
 
 export const DjConsole = {
   mounted() {
-    this.setId = this.el.dataset.setId || null
+    this.session = createSetSession(this.el.dataset.setId)
     this.tracks = {a: null, b: null}
-    this.played = new Set()
     this.waves = {a: null, b: null}
     this.paintCrossfader = mountCrossfader(
       byId("dj-mixer"), pos => this.engine.setCrossfader(pos)
     )
-    this.hint = null
-    this.pendingHint = null
     this.showHistory = mountShowHistory(byId("dj-show-history"), byId("dj-show-history-count"), fmt)
     let placarStorage = null
     try {
@@ -83,7 +81,7 @@ export const DjConsole = {
         transitionStarted: event => {
           const {fromTrackId, toTrackId, setId, type, deck, mode, origin, atMs, postponed} = event
           this.rehearsal?.stop()
-          this.hint = null
+          this.session.hintGone()
           this.onAir(toTrackId)
           this.pushEvent("transition_started", {
             from_track_id: fromTrackId, to_track_id: toTrackId, type, deck,
@@ -142,8 +140,7 @@ export const DjConsole = {
           this.notice(`⚠ ${this.transitionName(planned)} não coube — a faixa acabou antes: corte seco`)
         },
         trackEnded: ({trackId}) => {
-          this.hint = null
-          this.lastPlayedId = null
+          this.session.ended()
           this.pushEvent("track_ended", {track_id: trackId})
           this.log("fim do set")
           this.playReserve(trackId)
@@ -153,9 +150,9 @@ export const DjConsole = {
           this.log(`⚠ erro no deck ${deck.toUpperCase()} — pulando a faixa`)
           if (this.online) return
           if (wasPlaying) this.playReserve(trackId, true)
-          else if (this.hint?.deck === deck) {
+          else if (this.session.hint?.deck === deck) {
             this.reserve.drop(trackId)
-            this.hint = null
+            this.session.hintGone()
             this.engine.clearHint()
             this.armReserve()
           }
@@ -178,8 +175,8 @@ export const DjConsole = {
         // reprocessar uma carga recusada, e avisar o servidor se a sala
         // ficou em silêncio (o quiet mode não pode ficar preso ligado).
         deckFreed: () => {
-          if (this.pendingHint) this.armHint(this.pendingHint)
-          if (this.pendingLoad) this.retryPendingLoad()
+          this.retryPendingHint()
+          this.retryPendingLoad()
           if (!this.engine.sessionDeck()) {
             this.pushEvent("console_idle", {})
           }
@@ -275,20 +272,20 @@ export const DjConsole = {
     this.roomScore = mountPassageScore(byId("dj-room-score"), passageGlance)
     this.rehearsal = mountRehearsal({
       root: byId("dj-rehearsal"), engine: this.engine, tracks: this.tracks, waves: this.waves,
-      hint: () => this.hint,
-      waitingForNext: () => !!this.pendingHint || (!!this.setId && this.engine.awaitingNextLoad()),
+      hint: () => this.session.hint,
+      waitingForNext: () => !!this.session.pendingHint || (!!this.session.setId && this.engine.awaitingNextLoad()),
       hasPhones: () => this.outputs.phonesReady(),
     })
     window.__djEngine = this.engine
 
     this.handleEvent("dj_load", (payload) => {
-      if (payload.autoplay && payload.set_id !== this.setId) return
+      if (payload.autoplay && payload.set_id !== this.session.setId) return
       if (!this.applyLoad(payload)) {
         // Deck ainda audível (ex.: soltando a rampa de uma transição
         // quando o entrante deu erro): a carga fica na fila e entra
         // assim que o deck liberar — nunca "recusada" com silêncio.
         if (payload.autoplay) {
-          this.pendingLoad = payload
+          this.session.loadWaits(payload)
           this.log(`deck ${payload.deck.toUpperCase()} ainda no ar — carga na fila`)
         } else {
           this.notice(`Deck ${payload.deck.toUpperCase()} ocupado. Pause a faixa ou solte o controle antes de carregar.`)
@@ -296,35 +293,22 @@ export const DjConsole = {
       }
     })
     this.handleEvent("dj_set", ({id}) => {
-      if (id !== this.setId) {
+      if (id !== this.session.setId) {
         this.showHistory.clear()
         this.engine.disarmPassage()
         this.engine.clearPassageReadings()
         this.programScore.clear()
         this.roomScore.clear()
-        this.played.clear()
       }
-      this.setId = id
-      if (this.pendingLoad?.autoplay && this.pendingLoad.set_id !== id) {
-        this.pendingLoad = null
-      }
+      this.session.choose(id)
     })
     this.handleEvent("dj_markers", ({track_id, markers, opening}) => {
       this.engine.updateShowMarkers(track_id, markers)
-      for (const request of [this.pendingLoad, this.pendingHint, this.hint]) {
-        if (request?.track.id === track_id) Object.assign(request.track, {markers, opening})
-      }
-      for (const d of ["a", "b"]) {
-        const track = this.tracks[d]
-        if (track?.id !== track_id) continue
-        // A refreshed decision describes the next load, never seek the live platter.
-        Object.assign(track, {markers, opening})
-        this.faces[d].markers(track)
-      }
+      // A refreshed decision describes the next load, never seek the live platter.
+      for (const d of this.patchTrack(track_id, {markers, opening})) this.faces[d].markers(this.tracks[d])
     })
     this.handleEvent("dj_grid", ({recording_id, bpm, beats}) => {
-      const pending = [this.pendingLoad, this.pendingHint, this.hint].map(request => request?.track)
-      for (const track of [...pending, this.tracks.a, this.tracks.b]) {
+      for (const track of [...this.session.upcoming(), this.tracks.a, this.tracks.b]) {
         if (!track || (track.recording_id || track.id) !== recording_id) continue
         if (!(track.bpm > 0) && bpm > 0) track.bpm = bpm
         if (!track.beats?.length && beats?.length) track.beats = beats
@@ -332,14 +316,8 @@ export const DjConsole = {
       }
     })
     this.handleEvent("dj_lyrics", ({track_id, lyrics, transcribed}) => {
-      for (const request of [this.pendingLoad, this.pendingHint, this.hint]) {
-        if (request?.track.id === track_id) Object.assign(request.track, {lyrics, transcribed})
-      }
-      for (const d of ["a", "b"]) {
-        const track = this.tracks[d]
-        if (track?.id !== track_id) continue
-        Object.assign(track, {lyrics, transcribed})
-        this.faces[d].markers(track)
+      for (const d of this.patchTrack(track_id, {lyrics, transcribed})) {
+        this.faces[d].markers(this.tracks[d])
         this.faces[d].lyricsArrived()
       }
     })
@@ -348,10 +326,9 @@ export const DjConsole = {
         this.log(`deck ${deck.toUpperCase()} está no ar — não dá para ejetar`)
         return
       }
-      if (this.engine.snapshot().activeDeck === deck && !this.engine.sessionDeck()) this.lastPlayedId = null
+      this.session.ejected(deck, this.engine.snapshot(), this.engine.sessionDeck())
       this.tracks[deck] = null
       this.waves[deck] = null
-      if (this.pendingLoad && this.pendingLoad.deck === deck) this.pendingLoad = null
       this.faces[deck].cleared()
       this.pushEvent("deck_ejected", {deck})
       this.log(`deck ${deck.toUpperCase()} ejetado`)
@@ -382,8 +359,7 @@ export const DjConsole = {
     this.booth.addEventListener("click", this.onOfflineClick, true)
     this.handleEvent("dj_hint", (hint) => this.armHint(hint))
     this.handleEvent("dj_hint_clear", () => {
-      this.hint = null
-      this.pendingHint = null
+      this.session.clearHints()
       this.engine.clearHint()
     })
     this.handleEvent("dj_auto", ({on}) => {
@@ -529,7 +505,7 @@ export const DjConsole = {
       if (!button) return
       const id = button.closest("[data-chorus-recording]").dataset.chorusRecording
       const value = button.dataset.chorusCue
-      const hint = this.pendingHint || this.pendingLoad ? null : this.hint
+      const hint = this.session.pendingHint || this.session.pendingLoad ? null : this.session.hint
       const result = cueChorus(this.engine, hint, id, value === "reset" ? null : Number(value))
       if (result.error) return this.notice(result.error)
       this.toast(`Deck ${result.deck.toUpperCase()} posicionado em ${fmt(result.ms)}`)
@@ -573,10 +549,10 @@ export const DjConsole = {
       const handoff = this.handoff.active ? this.engine.snapshot() : null
       if (handoff && !handoff.transitioning) this.handoff.clear()
       this.paintCountdown(handoff)
-      this.trip.paint({tracks: this.tracks, hint: this.hint, waves: this.waves})
+      this.trip.paint({tracks: this.tracks, hint: this.session.hint, waves: this.waves})
       this.paintTransitions()
       this.scratch.paint()
-      if (this.pendingHint) this.armHint(this.pendingHint)
+      this.retryPendingHint()
     }
     this.raf = requestAnimationFrame(tick)
   },
@@ -594,15 +570,16 @@ export const DjConsole = {
     this.engine.stopAll()
     this.programScore.clear()
     this.roomScore.clear()
-    this.lastPlayedId = this.hint = this.pendingHint = this.pendingLoad = this.ranDry = null
+    this.session.stopped()
     this.paintReserve()
   },
 
   // What the server does after each start: the next record goes to the idle deck.
   armReserve() {
-    if (this.online || this.hint || this.pendingHint || !this.lastPlayedId) return
-    const hint = this.reserve.after(this.lastPlayedId)
-    if (hint) this.armHint(hint)
+    const {hint, pendingHint, lastPlayedId} = this.session
+    if (this.online || hint || pendingHint || !lastPlayedId) return
+    const next = this.reserve.after(lastPlayedId)
+    if (next) this.armHint(next)
   },
 
   // A record ended or failed with nothing armed. As with a server, only Auto goes on alone after
@@ -611,14 +588,11 @@ export const DjConsole = {
     const {auto, activeDeck} = this.engine.snapshot()
     if (this.online || !(auto || failed)) return
     const next = this.reserve.after(trackId)
-    if (!next) {
-      this.ranDry = {deck: activeDeck || "a", track_id: trackId}
-      return
-    }
-    this.hint = this.pendingHint = null
+    if (!next) return this.session.ranDry(activeDeck || "a", trackId)
+    this.session.clearHints()
     const load = {deck: activeDeck === "a" ? "b" : "a", track: next.track, autoplay: true,
-      at_ms: next.transition?.to_ms ?? 0, set_id: this.setId}
-    if (!this.applyLoad(load)) this.pendingLoad = load
+      at_ms: next.transition?.to_ms ?? 0, set_id: this.session.setId}
+    if (!this.applyLoad(load)) this.session.loadWaits(load)
   },
 
   // The server wrote the Próxima card and cannot correct it now. Its next render takes it back.
@@ -635,7 +609,8 @@ export const DjConsole = {
   paintReserve() {
     const el = byId("dj-reserve")
     if (!el) return
-    const {records, ms} = this.lastPlayedId ? this.reserve.ahead(this.lastPlayedId) : {records: 0, ms: 0}
+    const {lastPlayedId} = this.session
+    const {records, ms} = lastPlayedId ? this.reserve.ahead(lastPlayedId) : {records: 0, ms: 0}
     const size = records && `${records} ${records === 1 ? "música" : "músicas"}, ${Math.round(ms / 60_000)} min`
     const text = this.online ? (size ? `Reserva: ${size}` : "") : `Sem servidor · ${size || "reserva no fim"}`
     if (el.textContent !== text) el.textContent = text
@@ -648,31 +623,15 @@ export const DjConsole = {
     // Report the surviving transport and the last queue acknowledged by this tab.
     const snap = this.engine.snapshot()
     const deck = this.engine.sessionDeck()
-    const paused = snap.activeDeck
-    const pausedSource = !deck && this.lastPlayedId && snap[paused]?.trackId === this.lastPlayedId
-    const armed = this.hint
-    const manualHint = (deck || pausedSource) && armed?.planned_track_id &&
-      armed.track.id !== armed.planned_track_id && snap[armed.deck]?.trackId === armed.track.id
-      ? {deck: armed.deck, track_id: armed.track.id, planned_track_id: armed.planned_track_id,
-         source_track_id: armed.source_track_id, set_id: armed.set_id}
-      : null
-    const next = armed || this.pendingHint
     this.pushEvent("console_resync", {
+      ...this.session.report(snap, deck),
       room_available: !this.outputs.roomMissing,
       deck,
       decks: {a: snap.a.trackId, b: snap.b.trackId},
-      paused_deck: pausedSource ? paused : null,
-      manual_hint: manualHint,
-      has_hint: !!next,
-      armed: next ? {source_track_id: next.source_track_id, planned_track_id: next.planned_track_id} : null,
-      playing_track_id: snap.breather?.fromTrackId ?? (deck ? snap[deck].trackId : null),
       auto: snap.auto,
       loop: this.storedLoop(),
-      set_id: this.setId || null,
-      played: [...this.played],
-      ended: this.ranDry,
     })
-    this.ranDry = null
+    this.session.reported()
   },
 
   destroyed() {
@@ -843,18 +802,11 @@ export const DjConsole = {
 
   armHint(hint) {
     const deck = this.engine.armHint(hint)
-    if (deck === null) {
-      if (this.pendingHint === hint) this.pendingHint = null
-      return
-    }
-    if (deck === false) {
-      // O deck ocioso ainda solta a cauda da transição anterior — o loop
-      // de pintura tenta de novo até ele liberar.
-      this.pendingHint = hint
-      return
-    }
-    this.pendingHint = null
-    this.hint = {...hint, deck}
+    if (deck === null) return this.session.hintRefused(hint)
+    // O deck ocioso ainda solta a cauda da transição anterior — o loop
+    // de pintura tenta de novo até ele liberar.
+    if (deck === false) return this.session.hintWaits(hint)
+    this.session.hintArmed(hint, deck)
     hint.track.launchMs = Math.round(this.engine.decks[deck].platterTime() * 1000)
     this.tracks[deck] = hint.track
     this.faces[deck].loaded(hint.track)
@@ -865,25 +817,14 @@ export const DjConsole = {
   },
 
   // Executa uma carga vinda do servidor; false = deck ainda audível.
-  applyLoad({deck, track, autoplay, at_ms}) {
+  applyLoad(load) {
+    const {deck, track, autoplay, at_ms} = load
     const loaded = this.engine.loadDeck(deck, track, {autoplay, atMs: at_ms || 0})
     if (loaded === "unchanged") return true
     if (!loaded) return false
-    if (this.pendingLoad?.deck === deck) this.pendingLoad = null
-    if (!autoplay) {
-      if (this.engine.snapshot().activeDeck === deck && !this.engine.sessionDeck() && track.id !== this.lastPlayedId) this.lastPlayedId = null
-      let replaced = null
-      const idle = this.engine.snapshot().activeDeck === "a" ? "b" : "a"
-      const hint = this.pendingHint && deck === idle ? this.pendingHint : this.hint
-      if (hint && deck === idle && (hint === this.pendingHint || hint.deck === deck)) {
-        replaced = hint.track.id
-        const transition = hint.transition && {...hint.transition, to_ms: null}
-        this.hint = {...hint, deck, track, transition}
-        if (this.pendingHint) this.engine.armHint(this.hint)
-        this.pendingHint = null
-      }
-      this.pushEvent("deck_loaded", {deck, track_id: track.id, replaced_hint_id: replaced})
-    }
+    const replaced = this.session.loaded(load, this.engine.snapshot(), this.engine.sessionDeck())
+    if (replaced?.waited) this.engine.armHint(this.session.hint)
+    if (!autoplay) this.pushEvent("deck_loaded", {deck, track_id: track.id, replaced_hint_id: replaced?.id ?? null})
     track.launchMs = at_ms ?? 0
     this.tracks[deck] = track
     this.faces[deck].loaded(track)
@@ -892,28 +833,26 @@ export const DjConsole = {
     return true
   },
 
-  // A record that takes the floor answers whatever load was waiting to fill the silence.
   onAir(trackId) {
-    this.lastPlayedId = trackId
-    this.played.add(trackId)
-    this.pendingLoad = this.ranDry = null
-    if (!this.online) {
-      // Nobody else drops a hint that follows another record: PLAY on the armed deck, or X.
-      if (this.hint?.source_track_id !== trackId) this.hint = null
-      if (this.pendingHint?.source_track_id !== trackId) this.pendingHint = null
-    }
+    this.session.tookFloor(trackId, this.online)
     this.armReserve()
     this.paintReserve()
   },
 
+  retryPendingHint() {
+    if (this.session.pendingHint) this.armHint(this.session.pendingHint)
+  },
+
   retryPendingLoad() {
-    const pending = this.pendingLoad
-    if (!pending) return
-    if (pending.autoplay && pending.set_id !== this.setId) {
-      this.pendingLoad = null
-      return
+    if (this.session.pendingLoad) this.applyLoad(this.session.pendingLoad)
+  },
+
+  // Updates every copy of a record this page holds. Returns the decks that have it.
+  patchTrack(id, fields) {
+    for (const track of [...this.session.upcoming(), this.tracks.a, this.tracks.b]) {
+      if (track?.id === id) Object.assign(track, fields)
     }
-    this.applyLoad(pending)
+    return ["a", "b"].filter(d => this.tracks[d]?.id === id)
   },
 
   // Decodifica e guarda o envelope de picos; se o deck trocar de faixa
@@ -1016,13 +955,13 @@ export const DjConsole = {
     for (const btn of this.fireBtns || []) {
       if (btn.disabled !== disabled) btn.disabled = disabled
     }
-    markPlanned(this.fireBtns || [], this.hint?.transition?.type)
+    markPlanned(this.fireBtns || [], this.session.hint?.transition?.type)
   },
 
   // O mesmo texto vale pro card do mixer e pro overlay da viagem.
   paintCountdown(snapshot) {
     const {text, color, label, time} = boothCountdown({
-      hint: this.hint, engine: this.engine, roomMissing: this.outputs.roomMissing, snapshot,
+      hint: this.session.hint, engine: this.engine, roomMissing: this.outputs.roomMissing, snapshot,
     })
     const clock = byId("dj-passage-clock")
     if (clock.hidden !== !time) clock.hidden = !time
