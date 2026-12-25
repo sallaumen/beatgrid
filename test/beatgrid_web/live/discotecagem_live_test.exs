@@ -1456,6 +1456,36 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert Playback.now_playing() == %{track_id: first.id, set_id: set.id}
   end
 
+  test "a failed landing gives the floor back without offering the broken record again", %{
+    conn: conn
+  } do
+    {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
+    {a_id, b_id, c_id} = {a.id, b.id, c.id}
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{track: %{id: ^b_id}})
+
+    render_hook(view, "transition_started", %{
+      "from_track_id" => a.id,
+      "to_track_id" => b.id,
+      "type" => "echo",
+      "deck" => "b"
+    })
+
+    assert_push_event(view, "dj_hint", %{track: %{id: ^c_id}, source_track_id: ^b_id})
+
+    render_hook(view, "transition_cancelled", %{
+      "track_id" => a.id,
+      "deck" => "a",
+      "failed_track_id" => b.id
+    })
+
+    assert Playback.now_playing() == %{track_id: a.id, set_id: set.id}
+    assert_push_event(view, "dj_hint", %{track: %{id: ^c_id}, source_track_id: ^a_id})
+    refute_push_event(view, "dj_hint", %{track: %{id: ^b_id}})
+    refute_push_event(view, "dj_load", _)
+  end
+
   test "transition_cancelled rewinds the pointer and re-arms the original hint", %{conn: conn} do
     {set, [a, b, _c]} =
       set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
