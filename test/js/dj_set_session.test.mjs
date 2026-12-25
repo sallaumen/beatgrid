@@ -44,6 +44,15 @@ test("without a server, a hint survives only behind the record it follows", () =
   assert.deepEqual([session.hint, session.pendingHint], [null, null])
 })
 
+test("PLAY on the armed deck: next is the record named after it, though it waits for a deck", () => {
+  const session = playing()
+  session.hintArmed(hint("one", "two"), "b")
+  assert.equal(session.next.track.id, "two")
+  session.tookFloor("two", true)
+  session.hintWaits(hint("two", "three"))
+  assert.equal(session.next.track.id, "three", "the record on air is not its own next one")
+})
+
 test("a hint waits for its deck until it is armed or dropped", () => {
   const session = playing(), next = hint("one", "two")
   session.hintWaits(next)
