@@ -61,22 +61,57 @@ defmodule BeatgridWeb.ArrivalLiveTest do
     refute has_element?(view, ".arrival-status", "Medindo")
   end
 
-  test "a duplicate result, a late analysis or an old dismissal cannot replace a newer arrival",
+  test "a second arrival waits its turn instead of taking the card under the DJ's hand",
        %{view: view} do
     first = recording("Primeira")
     next = recording("Segunda")
     send(view.pid, arrival(20, first))
     send(view.pid, arrival(21, next))
     send(view.pid, arrival(20, first))
-    send(view.pid, {:analysis_finished, first.id, 22, :file_missing})
+    send(view.pid, arrival(21, next))
+    assert has_element?(view, ".arrival-title", "Primeira")
+    assert has_element?(view, ".arrival-more", "Mais 1")
+
+    # The measurement of a waiting request ends before its card opens.
+    send(view.pid, {:analysis_finished, next.id, 22, :failed})
+    assert has_element?(view, ".arrival-status", "Medindo")
+
+    view |> element(".arrival-dismiss") |> render_click()
+    assert has_element?(view, ".arrival-title", "Segunda")
+    assert has_element?(view, ".arrival-status", "Sem BPM")
+    refute has_element?(view, ".arrival-more")
+
+    send(view.pid, arrival(20, first))
+    send(view.pid, {:analysis_finished, first.id, 23, :file_missing})
     render_hook(element(view, "#arrival"), "dismiss", %{"job" => 20})
     assert has_element?(view, ".arrival-title", "Segunda")
-    assert has_element?(view, ".arrival-more", "Mais 1")
     refute has_element?(view, ".arrival-status", "Arquivo ausente")
 
     view |> element(".arrival-dismiss") |> render_click()
     send(view.pid, arrival(21, next))
     refute has_element?(view, ".arrival-card")
+  end
+
+  test "a waiting song that left the library gives its turn to the next one", %{view: view} do
+    gone = recording("Saiu")
+    send(view.pid, arrival(30, recording("Primeira")))
+    send(view.pid, arrival(31, gone))
+    send(view.pid, arrival(32, recording("Terceira")))
+    assert has_element?(view, ".arrival-more", "Mais 2")
+    Beatgrid.Repo.delete!(gone)
+    view |> element(".arrival-dismiss") |> render_click()
+    assert has_element?(view, ".arrival-title", "Terceira")
+    refute has_element?(view, ".arrival-more")
+  end
+
+  test "a damaged file is not called missing", %{view: view} do
+    track = recording("Chiado")
+    send(view.pid, arrival(60, track))
+    {:ok, _} = Tracks.update(track, %{integrity_status: :corrupt})
+    send(view.pid, {:integrity_checked, track.id})
+    assert has_element?(view, "#arrival[data-missing=true] .arrival-status", "Corrompido")
+    refute has_element?(view, ".arrival-status", "Arquivo ausente")
+    refute has_element?(view, "button[data-action=next]")
   end
 
   test "the queue and terminal failure name the request, separately from a playable arrival", %{
