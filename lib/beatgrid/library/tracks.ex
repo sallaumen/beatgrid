@@ -494,8 +494,10 @@ defmodule Beatgrid.Library.Tracks do
   @spec replace_recording(Track.t(), map()) :: {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
   def replace_recording(track, facts) do
     with {:ok, track} <- replace_auto_markers(track, []),
-         do: update(track, Map.merge(Track.unread(), facts))
+         do: update(track, Track.unread() |> Map.merge(facts) |> written())
   end
+
+  defp written(facts), do: Map.put(facts, :written_sha256, facts.content_sha256)
 
   @doc "Refreshes detected structure while retaining manual structure and confirmed lyric positions."
   @spec replace_auto_markers(Track.t(), [map()] | ([map()] -> [map()])) ::

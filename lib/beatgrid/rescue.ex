@@ -37,6 +37,9 @@ defmodule Beatgrid.Rescue do
 
   @topic "rescue"
 
+  # Read from the audio, and what decides whether another copy keeps the DJ's marks in time.
+  @readings [:duration_ms, :beat_times_ms, :bpm_detected, :camelot_detected, :analyzed_at]
+
   @doc "Subscribe to census updates (`{:integrity_checked, track_id}`, `{:backups_restored, result}`)."
   @spec subscribe() :: :ok | {:error, term()}
   def subscribe, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, @topic)
@@ -351,6 +354,7 @@ defmodule Beatgrid.Rescue do
                track_id: current.id,
                kind: :adopt,
                recording_sha256: facts.content_sha256,
+               replaced: Map.take(current, @readings),
                from: candidate.rel,
                to: current.rel_path,
                batch_id: Uniq.UUID.uuid7()
@@ -494,7 +498,7 @@ defmodule Beatgrid.Rescue do
              to: target,
              status: :applied,
              recording_sha256: original
-           }
+           } = receipt
            when target == current.rel_path <- Operations.latest_adoption(current.id),
            :ok <- quiet_for_swap(),
            :ok <- Transfer.check_parents(track.rel_path),
@@ -503,8 +507,9 @@ defmodule Beatgrid.Rescue do
            {:ok, %{type: :regular} = version} <-
              File.lstat(abs_path(track.rel_path), time: :posix),
            :ok <- check_adopted_file(current, original),
-           {:ok, copy} <- return_twin(dest_rel, current),
-           {:ok, ghost} <- Tracks.replace_recording(current, Map.merge(missing, timing(copy))),
+           {:ok, _copy} <- return_twin(dest_rel, current),
+           {:ok, ghost} <-
+             Tracks.replace_recording(current, Map.merge(missing, readings(receipt))),
            :ok <- transfer(track.rel_path, dest_rel, version) do
         broadcast({:integrity_checked, ghost.id})
         {:ok, ghost}
@@ -515,10 +520,11 @@ defmodule Beatgrid.Rescue do
     end)
   end
 
-  # The lost file cannot be measured again. A library copy was accepted because it keeps
-  # the same time, so its measurements still say which copies fit after the undo.
-  defp timing(%Track{status: :present} = copy), do: Map.take(copy, [:duration_ms, :beat_times_ms])
-  defp timing(_none_or_quarantined), do: %{}
+  # The file these came from is gone, so nothing can measure them again.
+  defp readings(%Operation{replaced: %{} = saved}),
+    do: Map.new(@readings, &{&1, saved[Atom.to_string(&1)]})
+
+  defp readings(_recorded_before), do: %{}
 
   @doc """
   Quarantined tracks with the original path a restore would return them to, the

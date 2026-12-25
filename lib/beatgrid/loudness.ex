@@ -489,6 +489,7 @@ defmodule Beatgrid.Loudness do
     }
 
     recording = FileInfo.sha256(paths.ready)
+    attrs = Map.put(attrs, :written_sha256, recording)
 
     with_current_source(track, paths.original, fn current, source ->
       changes = Map.merge(original_snapshot_attrs(current, track), attrs)
@@ -576,6 +577,7 @@ defmodule Beatgrid.Loudness do
           true_peak_dbtp: peak,
           loudness_attempted_at: DateTime.utc_now(:second),
           loudness_measurement_origin: :restore_backup,
+          written_sha256: FileInfo.sha256(stage),
           gain_applied_db: nil,
           gain_applied_at: nil
         }
@@ -666,10 +668,11 @@ defmodule Beatgrid.Loudness do
   # Best effort: a disk without hard links only loses this.
   defp keep_for_players(track) do
     current = abs_path(track)
+    size = file_size(current)
 
     if QuietMode.active?() do
       File.mkdir_p(undone_dir())
-      File.ln(current, undone_path(track, file_size(current)))
+      if size, do: File.ln(current, undone_path(track, size))
     else
       File.rm_rf(undone_dir())
     end
