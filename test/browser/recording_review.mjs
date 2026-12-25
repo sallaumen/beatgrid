@@ -88,6 +88,22 @@ async function review(page, name) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight &&
     document.documentElement.scrollWidth <= innerWidth));
 
+  // A draft on the preceding segment must survive the following row's merge.
+  const previous = rows.nth(3);
+  const next = rows.nth(4);
+  await previous.locator('summary').press('Enter');
+  const draft = previous.locator('input[name=title]');
+  const saved = await draft.inputValue();
+  await draft.fill('Revisão em andamento');
+  await next.locator('summary').press('Enter');
+  await next.locator('button[phx-click=merge_segment]').press('Enter');
+  assert.ok(await focused(draft));
+  assert.equal(await draft.inputValue(), 'Revisão em andamento');
+  assert.ok(await previous.locator('[data-merge-warning]').isVisible());
+  await draft.fill(saved);
+  await previous.locator('summary').press('Enter');
+  await next.locator('summary').press('Enter');
+
   await target.locator('[data-seg-play]').click();
   await page.waitForFunction(() => {
     const player = document.getElementById('mix-audio');

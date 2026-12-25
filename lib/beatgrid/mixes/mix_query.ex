@@ -185,6 +185,18 @@ defmodule Beatgrid.Mixes.MixQuery do
   def segments_by_start(mix_id),
     do: Repo.all(from s in Segment, where: s.mix_id == ^mix_id, order_by: [asc: s.start_ms])
 
+  @doc "Hold the reviewed windows through the check and the edit."
+  @spec lock_segments_by_start(binary()) :: [Segment.t()]
+  def lock_segments_by_start(mix_id) do
+    # Match the lock order in lock_segments_version/1 even after a split.
+    Segment
+    |> where([s], s.mix_id == ^mix_id)
+    |> order_by([s], s.id)
+    |> lock("FOR UPDATE")
+    |> Repo.all()
+    |> Enum.sort_by(& &1.start_ms)
+  end
+
   @doc "Segments AudD was already paid for (matched or not)."
   @spec audd_attempted_segments(binary()) :: [Segment.t()]
   def audd_attempted_segments(mix_id) do

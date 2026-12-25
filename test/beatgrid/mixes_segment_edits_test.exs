@@ -161,6 +161,32 @@ defmodule Beatgrid.MixesSegmentEditsTest do
       %{mix: mix, a: a, b: b, c: c}
     end
 
+    test "an edit inside the reviewed pair invalidates its merge even in the same second", ctx do
+      version = Mixes.merge_version(ctx.a, ctx.b)
+      # Bypass automatic timestamps to force both versions into the same second.
+      assert {1, _} =
+               Repo.update_all(from(s in Segment, where: s.id == ^ctx.a.id),
+                 set: [title: "Revisada"]
+               )
+
+      assert {:error, %Error{code: :merge_changed}} =
+               Mixes.merge_segments(ctx.mix, ctx.b.id, version)
+
+      assert Repo.get!(Segment, ctx.a.id).title == "Revisada"
+      assert Repo.get!(Segment, ctx.b.id).start_ms == 100_000
+    end
+
+    test "a split cannot silently substitute another neighbor", ctx do
+      version = Mixes.merge_version(ctx.a, ctx.b)
+      assert {:ok, _} = Mixes.split_segment(ctx.mix, ctx.a.id, 50_000)
+
+      assert {:error, %Error{code: :merge_changed}} =
+               Mixes.merge_segments(ctx.mix, ctx.b.id, version)
+
+      assert length(positions(ctx.mix)) == 4
+      assert Repo.get!(Segment, ctx.b.id).start_ms == 100_000
+    end
+
     test "the previous track absorbs the range and later positions close the gap", ctx do
       assert {:ok, %{segment: merged}} = Mixes.merge_segments(ctx.mix, ctx.b.id)
 
@@ -192,6 +218,21 @@ defmodule Beatgrid.MixesSegmentEditsTest do
       assert {merged.artist, merged.title} == {"Luiz Wanderley", "Forró de Guarabira"}
       assert merged.matched_track_id == track.id
       assert merged.end_ms == 400_000
+    end
+
+    test "undo preserves a later title even with the exact timestamp of the merge", ctx do
+      {:ok, %{undo: undo, segment: merged}} = Mixes.merge_segments(ctx.mix, ctx.b.id)
+
+      assert {1, _} =
+               Repo.update_all(from(s in Segment, where: s.id == ^merged.id),
+                 set: [title: "Revisada"]
+               )
+
+      assert Repo.get!(Segment, merged.id).updated_at == merged.updated_at
+
+      assert {:error, %Error{code: :segment_changed}} = Mixes.undo_segment_edit(ctx.mix, undo)
+      assert Repo.get!(Segment, merged.id).title == "Revisada"
+      refute Repo.get(Segment, ctx.b.id)
     end
 
     test "undo restores both tracks exactly", ctx do

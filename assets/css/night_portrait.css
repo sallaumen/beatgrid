@@ -12,7 +12,8 @@
   .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .night-back { display: inline-flex; align-items: center; gap: 4px; color: var(--color-ink-muted); font-size: 11px; }
   .night-back:hover { color: var(--color-ink); }
-  .loud:disabled { opacity: .4; cursor: default; }
+  .loud:disabled, .quiet:disabled { opacity: .4; cursor: default; }
+  .quiet.icon { min-width: 0; padding-inline: 9px; }
   &:fullscreen .night-back { display: none; }
 header{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) auto;gap:24px;align-items:center;padding:14px 24px 10px}
 h1{font-size:22px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

@@ -430,6 +430,46 @@ defmodule BeatgridWeb.MixReviewTest do
   describe "merge" do
     setup :recording
 
+    test "a hidden predecessor must be shown before merging from either action", ctx do
+      {:ok, fresh_segment} =
+        Beatgrid.Mixes.update_segment(ctx.fresh, %{title: "Mossoró", artist: "Elino Julião"})
+
+      {:ok, view, _} = live(ctx.conn, ~p"/sets-online/#{ctx.mix.id}?situacao=fora")
+      fresh = "#segment-metadata-#{ctx.fresh.id}"
+      hint = "[data-seg]:has(#{fresh}) [data-same-song]"
+      refute has_element?(view, "#segment-metadata-#{ctx.owned.id}")
+
+      for selector <- [fresh, hint] do
+        refute has_element?(view, "#{selector} button[phx-click=merge_segment]")
+        assert has_element?(view, "#{selector} button[phx-click=show_previous]", "02:18")
+        assert has_element?(view, "#{selector} button[phx-click=show_previous]", "Mossoró")
+      end
+
+      version = Beatgrid.Mixes.merge_version(ctx.owned, fresh_segment)
+      render_click(view, "merge_segment", %{"id" => ctx.fresh.id, "version" => version})
+      assert Repo.get(Segment, ctx.fresh.id)
+      view |> element("#{hint} button") |> render_click()
+      assert_patch(view, ~p"/sets-online/#{ctx.mix.id}")
+      previous_id = ctx.owned.id
+      assert_push_event(view, "mix-show-previous", %{id: ^previous_id})
+      assert has_element?(view, "#segment-metadata-#{ctx.owned.id}")
+      assert has_element?(view, "#{hint} button[phx-click=merge_segment]")
+      assert length(Repo.all(Segment)) == 4
+    end
+
+    test "a change made by another window keeps both rows and refreshes the list", ctx do
+      {:ok, view, _} = live(ctx.conn, ~p"/sets-online/#{ctx.mix.id}")
+      {:ok, _} = Beatgrid.Mixes.update_segment(ctx.owned, %{title: "Nova edição"})
+
+      view
+      |> element("#segment-metadata-#{ctx.fresh.id} button[phx-click=merge_segment]")
+      |> render_click()
+
+      assert has_element?(view, "#segment-metadata-#{ctx.owned.id}", "Nova edição")
+      assert render(view) =~ "Confira as duas faixas"
+      assert Repo.get(Segment, ctx.fresh.id)
+    end
+
     test "the same song twice in a row offers the merge; undo puts both back", ctx do
       {:ok, _} =
         Beatgrid.Mixes.update_segment(ctx.fresh, %{title: "mossoro", artist: "ELINO JULIÃO"})
@@ -459,7 +499,11 @@ defmodule BeatgridWeb.MixReviewTest do
 
     test "any other edit ends the undo window", ctx do
       {:ok, view, _html} = live(ctx.conn, ~p"/sets-online/#{ctx.mix.id}")
-      render_click(view, "merge_segment", %{"id" => ctx.fresh.id})
+
+      view
+      |> element("#segment-metadata-#{ctx.fresh.id} button[phx-click=merge_segment]")
+      |> render_click()
+
       assert has_element?(view, "#mix-segment-undo")
 
       view |> form("#seg-name-#{ctx.untitled.id}", name: "Xote") |> render_submit()
