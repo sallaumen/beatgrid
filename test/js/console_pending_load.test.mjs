@@ -147,6 +147,23 @@ test("the connection falls while the next record still waits for its deck: the c
   assert.equal(armed.length, 2, "a record that is ready stays")
 })
 
+test("the connection falls with nothing kept here: a record that waits for a deck stops asking for it", () => {
+  const {hook} = offline({next: {}})
+  let cleared = 0
+  Object.assign(hook.engine, {decks: {}, clearHint: () => cleared++})
+  hook.online = true
+  hook.session.hintWaits({source_track_id: "one", track: {id: "two", src: "/audio/two"}})
+  hook.disconnected()
+  assert.equal(hook.session.pendingHint, null, "nobody can send that file now")
+  assert.equal(cleared, 1)
+
+  hook.online = true
+  hook.session.hintArmed({source_track_id: "one", track: {id: "two", src: "/audio/two"}}, "b")
+  hook.disconnected()
+  assert.ok(hook.session.hint, "one that reached its deck stays")
+  assert.equal(cleared, 1)
+})
+
 test("without a server, a record with no passage starts where its music does", () => {
   const next = {one: {track: {id: "two", opening: {start_ms: 12_000}}, transition: null}}
   const {hook, loads} = offline({next})
