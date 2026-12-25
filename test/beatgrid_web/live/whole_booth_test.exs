@@ -133,12 +133,8 @@ defmodule BeatgridWeb.WholeBoothTest do
   end
 
   defp gestures(booth) do
-    # Known and left alone: PLAY over a sounding record, on a file that is still opening and never
-    # will, leaves the page naming the lost record until the next one starts. The room hears nothing.
-    lost? = Session.recording_id(booth.heard[idle(booth)]) in booth.lost
-
     hand =
-      for {name, value} <- hands(), {name, value, lost?} != {"play", "idle", true} do
+      for {name, value} <- hands() do
         {"#{name} #{value}", &hand(&1, name, value)}
       end
 

@@ -458,6 +458,49 @@ test("a loop turned on after the set ended does not hold the deck of the finishe
   assert.ok(engine.loadDeck("a", track("three")), "its deck takes another record")
 })
 
+test("a failed PLAY still opening over the floor returns it before reporting the lost file", async t => {
+  const events = []
+  const {engine, a, b, run, track} = await onAir(t, 9, {
+    deckStarted: ({trackId}) => events.push(["started", trackId]),
+    deckError: ({trackId, wasPlaying}) => events.push(["error", trackId, wasPlaying]),
+  })
+  b.load = () => Object.assign(b, {readyState: 0, duration: NaN, currentTime: 0, error: null})
+  assert.ok(engine.loadDeck("b", track("lost")))
+  engine.playPause("b")
+  assert.equal(engine.snapshot().activeDeck, "b")
+  events.length = 0
+  b.error = {code: 4}
+  b.dispatchEvent(new Event("error"))
+  run(500)
+  assert.equal(engine.snapshot().activeDeck, "a")
+  assert.deepEqual(events, [["started", "one"], ["error", "lost", false]])
+  assert.ok(a.currentTime > 9.4)
+  assert.equal(engine.armHint({source_track_id: "one", track: track("next")}), "b")
+})
+
+test("a failed PLAY after canplay but before the first frame also returns the floor", async t => {
+  const events = []
+  const {engine, a, b, run} = await onAir(t, 9, {
+    deckStarted: ({trackId}) => events.push(["started", trackId]),
+    deckError: ({trackId, wasPlaying}) => events.push(["error", trackId, wasPlaying]),
+  })
+  let reject
+  b.readyState = 0
+  b.play = () => new Promise((_, fail) => { reject = fail })
+  engine.playPause("b")
+  b.readyState = 3
+  b.dispatchEvent(new Event("canplay"))
+  events.length = 0
+  b.error = {code: 3}
+  b.dispatchEvent(new Event("error"))
+  reject(new Error("decoder refused the first frame"))
+  await Promise.resolve()
+  run(500)
+  assert.equal(engine.snapshot().activeDeck, "a")
+  assert.deepEqual(events, [["started", "one"], ["error", "two", false]])
+  assert.ok(a.currentTime > 9.4)
+})
+
 for (const sounding of [false, true]) {
   test(`PLAY on a record whose file already failed says so and takes no floor, ${sounding ? "over another record" : "in silence"}`, async t => {
     const said = [], hear = name => e => said.push([name, e.trackId])

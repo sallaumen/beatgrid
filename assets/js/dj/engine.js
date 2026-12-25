@@ -1351,6 +1351,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const trackId = deck.trackId
       state.cancelEntry?.()
       passage.fail()
+      // A manual PLAY claimed the floor before canplay. Return it before deckError can
+      // make the server load a replacement over the record that is still playing.
+      const other = decks[otherId(deck.id)]
+      const opening = deck.playPending || deck.startingPlatter === deck.playToken
+      if (opening && state.activeDeck === deck.id && other.audible() && !other.cueState) {
+        startOnFloor(other)
+      }
       const wasPlaying = state.activeDeck === deck.id && Boolean(deck.wantsPlayback || sessionDeck() === deck.id)
       deck.pause()
       emit("deckError", {deck: deck.id, trackId, wasPlaying})
@@ -1808,7 +1815,14 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function resumePlatter(deck, fromRecording, {atMs = null, softenStart = false} = {}) {
     const head = atMs == null ? deck.platterTime() : deck.clampPosition(atMs / 1000)
     if (fromRecording && playCachedCue(deck, head, softenStart)) deck.followRecording()
-    else deck.play(atMs)
+    else {
+      // canplay precedes the first frame. A later load, pause or PLAY revokes this start.
+      deck.play(atMs, () => {
+        if (deck.startingPlatter === token) deck.startingPlatter = null
+      })
+      const token = deck.playToken
+      if (deck.playPending) deck.startingPlatter = token
+    }
   }
 
   // A native MP3 seek can report the requested position while playing a different frame.
