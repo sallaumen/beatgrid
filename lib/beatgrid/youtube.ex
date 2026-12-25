@@ -67,9 +67,10 @@ defmodule Beatgrid.YouTube do
   end
 
   @doc "Up to eight retained results since the last connection, oldest first."
-  @spec recent_arrivals(DateTime.t()) :: [Events.download_result()]
-  def recent_arrivals(since) do
-    for job <- ArrivalQuery.recent(since), do: message(job.id, job.priority, job.result)
+  @spec recent_arrivals(DateTime.t(), non_neg_integer()) :: [Events.download_result()]
+  def recent_arrivals(since, receipt_job \\ 0) do
+    for job <- ArrivalQuery.recent(since, receipt_job),
+        do: message(job.id, job.priority, job.result)
   end
 
   @spec track_arrived(Oban.Job.t(), Ecto.UUID.t(), boolean()) :: :ok

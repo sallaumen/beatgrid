@@ -92,12 +92,16 @@ defmodule Beatgrid.BoothQueue do
   def add(%Session{} = s, track, place, pointer, predecessors, :booth),
     do: GroupSessions.add(s, track, place, pointer, predecessors, :booth)
 
+  def add(%RecSet{} = set, track, {:next, order}, pointer, predecessors, :booth) do
+    with {:ok, %{seat: seat}} <- Sets.play_next(set, track, pointer, predecessors, order),
+         do: {:ok, track, seat}
+  end
+
   def add(%RecSet{} = set, track, place, pointer, predecessors, :booth) do
     result =
       case place do
         :end -> Sets.append(set, track)
         :next -> Sets.play_next(set, track, pointer, predecessors)
-        {:next, order} -> Sets.play_next(set, track, pointer, predecessors, order)
         position -> Sets.queue_at(set, track, position)
       end
 

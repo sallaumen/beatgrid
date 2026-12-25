@@ -285,13 +285,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
     with {:ok, place} <- queue_place(params),
          %{} = track <- get_track(id),
          false <- quiet and on_air_recording?(socket, track.id),
-         {:ok, added} <- queue_add(socket.assigns, track, place) do
+         {:ok, added, seat} <- queue_add(socket.assigns, track, place) do
       socket = announce_queue(socket, added, if(quiet or place == :next, do: :next, else: :added))
 
       if quiet do
         key = playback_id(added)
         entry = in_set_entry(socket, key)
-        {:reply, %{id: key, position: entry && entry.position}, socket}
+        {:reply, %{id: key, position: entry && entry.position, seat: seat}, socket}
       else
         {:noreply, socket}
       end
@@ -328,7 +328,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     with %{track: track} <- in_set_entry(socket, id),
          {:ok, position} <- queue_place(%{"to" => to}),
          {:ok, _ordinal} <-
-           BoothQueue.move(set, id, position, Map.get(params, "order", :unchecked), :booth) do
+           BoothQueue.move(set, id, position, queue_order(params), :booth) do
       {:noreply, announce_queue(socket, track, :moved)}
     else
       _stale -> {:noreply, refresh_queue(socket, BoothQueue.entries(set))}
@@ -345,7 +345,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         {:noreply, put_flash(socket, :error, "A faixa no ar não sai da fila.")}
 
       %{track: track} ->
-        case BoothQueue.remove(set, track, Map.get(params, "order", :unchecked), :booth) do
+        case BoothQueue.remove(set, track, queue_order(params), :booth) do
           {:ok, undo} ->
             socket = assign(socket, queue_undo: Map.put(undo, :token, Ecto.UUID.generate()))
             {:noreply, announce_queue(socket, track, :removed)}
@@ -1294,15 +1294,23 @@ defmodule BeatgridWeb.DiscotecagemLive do
     end
   end
 
+  defp queue_order(%{"seat" => seat, "track_id" => id, "order" => order}),
+    do: {:seat, id, seat, order}
+
+  defp queue_order(params), do: Map.get(params, "order", :unchecked)
+
   defp queue_add(assigns, track, place) do
-    BoothQueue.add(
-      assigns.set,
-      track,
-      place,
-      assigns.place.on_air,
-      Place.predecessors(assigns.place, track.id),
-      :booth
-    )
+    case BoothQueue.add(
+           assigns.set,
+           track,
+           place,
+           assigns.place.on_air,
+           Place.predecessors(assigns.place, track.id),
+           :booth
+         ) do
+      {:ok, added} -> {:ok, added, nil}
+      result -> result
+    end
   end
 
   # Reloads now (the set_changed broadcast arrives after this reply) so the

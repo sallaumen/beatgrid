@@ -48,13 +48,16 @@ defmodule Beatgrid.YouTube.ArrivalQuery do
   end
 
   @doc "Recover the published attempt even before Oban acknowledges it, never a superseded failure."
-  @spec recent(DateTime.t()) :: [map()]
-  def recent(since) do
+  @spec recent(DateTime.t(), non_neg_integer()) :: [map()]
+  def recent(since, receipt_job \\ 0) do
     since_us = DateTime.to_unix(since, :microsecond)
 
     Job.query(worker: DownloadWorker)
     |> where([j], j.state in ["executing", "completed", "cancelled", "discarded"])
-    |> where([j], fragment("(?->'arrival'->>'at_us')::bigint", j.meta) > ^since_us)
+    |> where(
+      [j],
+      j.id == ^receipt_job or fragment("(?->'arrival'->>'at_us')::bigint", j.meta) > ^since_us
+    )
     |> where([j], fragment("?->'arrival'->>'attempt' = ?::text", j.meta, j.attempt))
     |> order_by([j], desc: fragment("(?->'arrival'->>'at_us')::bigint", j.meta), desc: j.id)
     |> limit(8)
