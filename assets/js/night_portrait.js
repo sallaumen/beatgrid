@@ -444,8 +444,15 @@ function toast(text, color = GREEN) { const t = $('toast'); t.style.setProperty(
 
 // ---------- the poster ----------
 function clip(c, text, max) { if (c.measureText(text).width <= max) return text; let a = 0, b = text.length; while (a < b) { const m = (a + b + 1) >> 1; c.measureText(text.slice(0, m).trimEnd() + '…').width <= max ? a = m : b = m - 1 } return text.slice(0, a).trimEnd() + '…' }
-function poster() {
-  const W = 1080, H = 1350, M = 56, can = document.createElement('canvas'), c = can.getContext('2d')
+// 4:5 for the feed, 9:16 for the stories. The tall one keeps what the phone draws over it, the
+// top 14% and the bottom 13%, free of names. Nobody zooms a story, so its type is larger.
+const FORMATS = {
+  feed: {H: 1350, top: 0, foot: 0, list: 740, rows: [46, 25, 19.5], hour: 15},
+  story: {H: 1920, top: 214, foot: 194, list: 900, rows: [58, 34, 26], hour: 19},
+}
+function poster(format = 'feed') {
+  const {H, top: head, foot, list: room, rows, hour} = FORMATS[format]
+  const W = 1080, M = 56, can = document.createElement('canvas'), c = can.getContext('2d')
   can.width = W; can.height = H; c.fillStyle = BASE; c.fillRect(0, 0, W, H); c.textBaseline = 'alphabetic'
   // Name: as large as two lines allow.
   let size = 64, words = night.name.split(' '), lines
@@ -454,7 +461,7 @@ function poster() {
     for (const w of words) { const s = (lines.at(-1) + ' ' + w).trim(); c.measureText(s).width <= W - 2 * M || !lines.at(-1) ? lines[lines.length - 1] = s : lines.push(w) }
     if (lines.length <= (size > 52 ? 1 : 2)) break
   }
-  let y = M + size * .74; c.fillStyle = INK
+  let y = head + M + size * .74; c.fillStyle = INK
   for (const l of lines.slice(0, 2)) { c.fillText(clip(c, l, W - 2 * M), M, y); y += size * 1.12 }
   y += 14 - size * .42
   const T = night.tracks, breaths = T.filter(t => t.gap).length
@@ -466,10 +473,10 @@ function poster() {
   const units = T.reduce((s, t) => s + high(t), 0); let u = 0
   for (const t of T) { columns.at(-1).push(t); u += high(t); if (columns.length < cols && u >= units / cols * columns.length - 1.6 && (t.gap || u >= units / cols * columns.length + 1)) columns.push([]) }
   const tallest = Math.max(...columns.map(l => l.reduce((s, t, i) => s + high(t) - ((t.gap || t.turn) && i === l.length - 1 ? REST : 0), 0)))
-  const row = Math.min([46, 25, 19.5][cols - 1], 740 / tallest), listTop = H - M - tallest * row + row * .3
-  const top = y + 26, L = layout(W, listTop - top - 34, { left: M + 34, right: M - 20, labels: 0, pad: 8, breath: 10, tall: 460, aspect: .5 })
+  const row = Math.min(rows[cols - 1], room / tallest), listTop = H - foot - M - tallest * row + row * .3
+  const top = y + 26, L = layout(W, listTop - top - 34, { left: M + 34, right: M - 20, labels: 0, pad: 8, breath: 10, tall: format === 'story' ? 620 : 460, aspect: .5 })
   c.save(); c.translate(0, top); drawLand(c, L, { discText: false })
-  c.font = `500 15px ${MONO}`; c.textAlign = 'left'
+  c.font = `500 ${hour}px ${MONO}`; c.textAlign = 'left'
   for (const line of L.lines) { c.fillStyle = INK2; c.fillText(clock(line.recs[0].t.at), 24, line.hz - 9) }
   c.restore()
   const gutter = cols === 3 ? 26 : 44, cw = (W - 2 * M - gutter * (cols - 1)) / cols, fs = row * (cols === 1 ? .56 : .66)
@@ -489,11 +496,13 @@ function poster() {
   })
   return can
 }
-$('save').onclick = () => poster().toBlob(blob => {
+const save = format => poster(format).toBlob(blob => {
   const a = document.createElement('a'), slug = night.name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-  a.href = URL.createObjectURL(blob); a.download = `${slug || 'set'}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+  a.href = URL.createObjectURL(blob); a.download = `${slug || 'set'}${format === 'story' ? '-story' : ''}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
   toast(`Pôster salvo: ${a.download}`)
 })
+$('save').onclick = () => save('feed')
+$('story').onclick = () => save('story')
 // The answer to "que música era aquela?", ready to paste in a message.
 $('copy').onclick = () => navigator.clipboard.writeText(trackList(night, clock)).then(
   () => toast('Lista copiada.'), () => toast('O navegador não deixou copiar a lista.', CORAL))
@@ -508,7 +517,7 @@ let waiting = night.tracks.filter(t => !t.gone), read = 0, redraw
 const total = waiting.length
 function progress() {
   const left = total - read
-  $('save').disabled = left > 0
+  $('save').disabled = $('story').disabled = left > 0
   $('reading').textContent = left > 0 ? `Lendo as ondas: ${read} de ${total}` : ''
 }
 async function pull() {
@@ -533,7 +542,7 @@ async function pull() {
 }
 
 for (const event of ['play', 'pause', 'seeked', 'emptied']) if (audio()) on(audio(), event, sync)
-on(document, 'fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? 'Sair da tela cheia' : 'Tela cheia' })
+on(document, 'fullscreenchange', () => { $('full').title = $('full').ariaLabel = document.fullscreenElement ? 'Sair da tela cheia' : 'Tela cheia' })
 build(); setPlaying(false); progress(); nowPlaying(night.playing)
 let wait
 const watch = new ResizeObserver(() => { clearTimeout(wait); wait = setTimeout(render, 80) })

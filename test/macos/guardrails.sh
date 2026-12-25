@@ -63,6 +63,32 @@ for action in prepare start install; do
   fi
 done
 
+# A nominally successful but unreadable archive must leave the previous dump intact.
+echo fixture > "$state/database.key"
+echo seeded > "$state/seeded"
+echo preserved > "$state/previous.dump"
+cat > "$tools/bin/pg_dump" <<'SH'
+#!/bin/bash
+[[ $1 == -Fc && $2 == -f ]] || exit 2
+printf truncated > "$3"
+SH
+cat > "$tools/bin/pg_restore" <<'SH'
+#!/bin/bash
+[[ $# == 3 && $1 == --exit-on-error && $2 == --file=/dev/null && -s $3 ]] || exit 2
+echo checked > "$HOME/validation"
+exit 1
+SH
+printf '#!/bin/sh\nexit 0\n' > "$tools/bin/pg_ctl"
+rm -f "$HOME/called"
+if /bin/bash "$package/desktop" install 2>"$sandbox/error"; then exit 1; fi
+if ! grep -qx preserved "$state/previous.dump"; then
+  echo "an invalid backup replaced the previous archive" >&2
+  exit 1
+fi
+test ! -e "$HOME/called"
+test -s "$HOME/validation"
+rm "$state/seeded"
+
 # Preparing an update must fail before the launcher stops the current version.
 echo fixture > "$state/database.key"
 rm -f "$HOME/called"

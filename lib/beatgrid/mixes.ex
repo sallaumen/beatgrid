@@ -143,7 +143,7 @@ defmodule Beatgrid.Mixes do
 
   @typedoc "What `undo_segment_edit/2` needs: the rows an edit produced and the rows it replaced."
   @type segment_undo :: %{
-          remove: [%{id: binary(), updated_at: DateTime.t()}],
+          remove: [%{id: binary(), version: String.t()}],
           restore: [Segment.t()]
         }
 
@@ -232,18 +232,32 @@ defmodule Beatgrid.Mixes do
   def reject_recognition(%Segment{}),
     do: {:error, Error.new(:not_fingerprint, "This name did not come from AudD")}
 
+  @doc "Identifies both rows as shown before a merge, including edits within one timestamp tick."
+  @spec merge_version(Segment.t(), Segment.t()) :: String.t()
+  def merge_version(%Segment{} = previous, %Segment{} = segment),
+    do: edit_version([previous, segment])
+
+  # Renumbering is derived from the audio windows. It can change a position
+  # during the same transaction without changing the material being reviewed.
+  defp edit_version(segments) do
+    fields = Segment.__schema__(:fields) -- [:position]
+    rows = Enum.map(segments, &Map.take(&1, fields))
+    :sha256 |> :crypto.hash(:erlang.term_to_binary(rows)) |> Base.encode16()
+  end
+
   @doc """
   Joins a segment into the one before it: the previous segment now ends where this
   one ended and this row is removed. The previous name and match win, unless it
   had no title. A segment that opens a DJ's part stays separate.
   """
-  @spec merge_segments(Mix.t(), binary()) ::
+  @spec merge_segments(Mix.t(), binary(), String.t() | :current) ::
           {:ok, %{segment: Segment.t(), undo: segment_undo()}}
           | {:error, Error.t() | Ecto.Changeset.t()}
-  def merge_segments(%Mix{id: mix_id}, segment_id) do
+  def merge_segments(%Mix{id: mix_id}, segment_id, version \\ :current) do
     with_locked_mix(mix_id, fn _mix ->
       with {:ok, {previous, segment}} <-
-             merge_pair(MixQuery.segments_by_start(mix_id), segment_id),
+             merge_pair(MixQuery.lock_segments_by_start(mix_id), segment_id),
+           :ok <- verify_pair(previous, segment, version),
            :ok <- refuse_dj_boundary(segment),
            {:ok, merged} <- update_segment(previous, merged_attrs(previous, segment)),
            {:ok, _deleted} <- Repo.delete(segment) do
@@ -251,6 +265,14 @@ defmodule Beatgrid.Mixes do
         {:ok, %{segment: merged, undo: %{remove: [stamp(merged)], restore: [previous, segment]}}}
       end
     end)
+  end
+
+  defp verify_pair(_previous, _segment, :current), do: :ok
+
+  defp verify_pair(previous, segment, version) do
+    if merge_version(previous, segment) == version,
+      do: :ok,
+      else: {:error, Error.new(:merge_changed, "The reviewed pair changed")}
   end
 
   defp merge_pair(segments, segment_id) do
@@ -352,12 +374,10 @@ defmodule Beatgrid.Mixes do
     end)
   end
 
-  # shortcut: updated_at has one-second resolution, so an edit in the same second
-  # as the merge/split is not seen. Add a revision column if that ever bites.
   defp unchanged_since(mix_id, produced) do
-    current = Map.new(MixQuery.segments_by_start(mix_id), &{&1.id, &1.updated_at})
+    current = Map.new(MixQuery.lock_segments_by_start(mix_id), &{&1.id, &1})
 
-    if Enum.all?(produced, &(current[&1.id] == &1.updated_at)),
+    if Enum.all?(produced, &(stamp(current[&1.id]) == &1)),
       do: :ok,
       else: {:error, Error.new(:segment_changed, "The segments changed after this edit")}
   end
@@ -375,7 +395,8 @@ defmodule Beatgrid.Mixes do
     end)
   end
 
-  defp stamp(%Segment{id: id, updated_at: updated_at}), do: %{id: id, updated_at: updated_at}
+  defp stamp(nil), do: nil
+  defp stamp(segment), do: %{id: segment.id, version: edit_version([segment])}
 
   defp renumber_segments(mix_id) do
     mix_id

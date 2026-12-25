@@ -1,5 +1,5 @@
 """Conservative, bounded opening evidence in source time, independent of mix cues."""
-import subprocess
+from audio_decode import decode_pcm
 import numpy as np
 
 WINDOW_S = 48
@@ -24,10 +24,7 @@ def recorded_opening(path, rate, beats_ms):
 
 def read_stereo(path, rate, seconds):
     # Keep channels apart. Centre cancellation must never look like silence.
-    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-map", "0:a:0",
-           "-t", str(seconds), "-ac", "2", "-ar", str(rate), "-f", "f32le", "-"]
-    data = subprocess.run(cmd, capture_output=True, check=True).stdout
-    return np.frombuffer(data, dtype="<f4").reshape(-1, 2)
+    return decode_pcm(path, channels=2, output=["-t", str(seconds), "-ac", "2", "-ar", str(rate)])
 
 
 def stereo_profile(pcm, rate):
