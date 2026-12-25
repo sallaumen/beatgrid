@@ -1003,7 +1003,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # room goes on. `last` is a record that played to its end: other screens still show it.
   defp go_silent(socket, last \\ nil) do
     if last,
-      do: Playback.set_now_playing(%{track_id: Session.recording_id(last), set_id: nil}),
+      do: Playback.update_now_playing_set(Session.recording_id(last), nil),
       else: Playback.release_now_playing()
 
     Playback.deactivate_quiet_mode()
