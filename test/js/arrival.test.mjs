@@ -27,7 +27,7 @@ for (const remount of [false, true]) test("remount=" + remount + " offline Undo 
     querySelector(selector) { return this.children.find(node => node.tagName === selector) },
   }
   const nodes = {
-    "dj-booth": desk, "dj-console": {dataset: {setId: "dance"}},
+    "dj-audio-a": {paused: false, ended: false}, "dj-booth": desk, "dj-console": {dataset: {setId: "dance"}},
     "arrival-confirmation": panel,
     "dj-queue-track-song": {
       matches: () => false,
@@ -78,7 +78,7 @@ for (const remount of [false, true]) test("remount=" + remount + " offline Undo 
     delete el.dataset.track
     hook = Object.assign(Object.create(Arrival), {el, liveSocket, pushEvent(name, args) {
       pushes.push(name)
-      if (name === "recover" && args.job === 1) Object.assign(el.dataset, {job: "1", track: "song"})
+      if (name === "recover" && args.jobs[0] === 1) Object.assign(el.dataset, {job: "1", track: "song"})
     }})
     hook.updated()
     hook.recover()
