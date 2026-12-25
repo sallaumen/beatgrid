@@ -352,8 +352,12 @@ class Deck {
   }
 
   // Loading is REFUSED while audible — the incoming track belongs on the idle deck.
-  load(track, atMs = 0, cueMs = atMs || transportCue(track)) {
+  // `keep` a file that is open here and resting at that point: opening it again is silence in the
+  // room. One that has to move is opened again: WebKit may lose a seek made over another.
+  load(track, atMs = 0, cueMs = atMs || transportCue(track), {keep = false} = {}) {
     if (this.audible()) return false
+    const open = keep && this.trackId === track.id && this.src === track.src && this.ready() && !this.el.error &&
+      !this.el.seeking && [this.el.currentTime * 1000, this.positionMs()].every(ms => Math.abs(ms - atMs) < 50)
     this.useMedia(false)
     this.playPending = false
     this.wantsPlayback = false
@@ -382,8 +386,11 @@ class Deck {
     this._seekGuard = false
     this._seekQueued = false
     const failedBackup = this.el.error
-    this.el.src = track.src
-    this.el.load()
+    if (open) this.el.playbackRate = 1
+    else {
+      this.el.src = track.src
+      this.el.load()
+    }
     // WebKit can carry a seek made without metadata into the next resource.
     if (failedBackup) this.el.currentTime = Math.max(0, atMs / 1000)
     this._pendingSeekMs = atMs
@@ -710,6 +717,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // equal-power — a fired blend stays smooth regardless of the toggle.
   const xfadeGains = (pos) => (xfade.curve === "sharp" ? cutCurve(pos) : equalPower(pos))
   const shut = deck => xfadeGains(returnPosition())[deck.id] < 0.1
+  // The DJ took it out with its own level. The fader cannot bring it back.
+  const muted = deck => deck.controls.level < 0.1
 
   // Audio owns the destination. A gesture sets both fields immediately, while
   // a scheduled landing can be several frames ahead of the display. Every
@@ -849,6 +858,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   const state = {
     activeDeck: null, // "a" | "b" | null — who owns the set boundary
     hint: null, // {deck, track, transition} armed on the idle deck
+    hintWaiting: null, // the one that asked for that deck while it was busy
     transitionToken: 0,
     firedForTrack: null, // dedupes transition vs ended for one boundary
     rescue: null, // outgoing load that can still be brought back
@@ -1281,6 +1291,18 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     state.firedForTrack = null
   }
 
+  // The record on air is gone before its time, and this one still runs.
+  function returnFloor(deck) {
+    startOnFloor(deck)
+    if (shut(deck)) setCrossfader(sideOf(deck.id))
+  }
+
+  // The record the room heard is over, and the one on air runs behind a fader the DJ left shut.
+  function openOnAir(over) {
+    const deck = decks[state.activeDeck]
+    if (over.wantsPlayback && !muted(over) && !state.cancelEntry && deck?.audible() && shut(deck)) setCrossfader(sideOf(deck.id))
+  }
+
   function startOnFloor(deck) {
     takeFloor(deck.id)
     if (state.hint?.deck === deck.id) state.hint = null
@@ -1306,7 +1328,14 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     deck.recordStopped = () => {
       if (!deck.entry && deck.el.paused) show.cancel(deck)
       if (!sessionDeck()) programMeter?.stop()
+      // At its end a file pauses first, and the next record takes this deck before "ended".
+      if (state.autoOn && deck.ended() && !deck.loop.on) openOnAir(deck)
       if (!deckBusy(deck.id)) emit("deckFreed", {deck: deck.id})
+      // The next record waited for this deck and no longer wants it: the queue is asked instead.
+      if (state.waitingForNext && !state.hint) {
+        state.waitingForNext = false
+        stopAtEnd(decks[state.activeDeck], decks[state.activeDeck].trackId)
+      }
     }
     listen("pause", deck.recordStopped)
     // A rejected play() may leave paused=true throughout. No pause event will free the queues.
@@ -1316,7 +1345,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (state.activeDeck === deck.id && other.audible() && !other.cueState) {
         // In an overlap the fade that got here still means to stop the other record.
         const fading = ownsOutgoing(other, state.transitionToken) && !state.rescue.done
-        if (!fading || !undoTransition(state.faderVersion !== faderVersion && !shut(other), {keepVoice: true}).ok) startOnFloor(other)
+        if (!fading || !undoTransition(state.faderVersion !== faderVersion && !shut(other), {keepVoice: true}).ok) returnFloor(other)
       }
       emit("playRefused", {deck: deck.id})
       deck.recordStopped()
@@ -1334,6 +1363,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (deck.id !== state.activeDeck) {
         // A drop back to it cannot land any more: the record on air goes on.
         if (state.pendingEntry === deck.id) state.cancelEntry?.()
+        if (state.autoOn) openOnAir(deck)
         return releaseDeck(deck)
       }
       if (state.breatherGap) return state.breatherGap.beginGap()
@@ -1381,7 +1411,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const outgoing = decks[otherId(deck.id)]
       if (roomAvailable && state.activeDeck === deck.id && (deck.wantsPlayback || deckHeld(deck.id)) && !deck.playPending &&
           !state.cancelEntry && !state.breatherGap && !deckHeld(outgoing.id) &&
-          ownsOutgoing(outgoing, state.transitionToken) && !state.rescue.done && outgoing.audible()) {
+          ownsOutgoing(outgoing, state.transitionToken) && !state.rescue.done && outgoing.audible() && !yields(outgoing)) {
         passage.fail()
         // The hand's fader stays only where the record coming back can be heard.
         undoTransition(state.faderVersion !== faderVersion && !shut(outgoing), {failedTrackId: deck.trackId, keepVoice: true})
@@ -1398,12 +1428,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const opening = deck.playPending || deck.startingPlatter === deck.playToken
       // In a hand mix the old record may still run behind the fader. It is what the room has left,
       // and a replacement cannot load over it.
-      const behind = roomAvailable && deck.wantsPlayback && shut(other)
-      if ((opening || behind) && state.activeDeck === deck.id && other.audible() && !other.cueState) {
-        startOnFloor(other)
-        if (!opening) setCrossfader(sideOf(other.id))
-      }
+      const behind = roomAvailable && (deck.wantsPlayback || deckHeld(deck.id)) && shut(other)
+      if ((opening || behind) && state.activeDeck === deck.id && other.audible() && !other.cueState && !yields(other)) returnFloor(other)
+      openOnAir(deck)
       const wasPlaying = state.activeDeck === deck.id && Boolean(deck.wantsPlayback || sessionDeck() === deck.id)
+      if (wasPlaying && yields(other)) other.pause()
       deck.pause()
       emit("deckError", {deck: deck.id, trackId, wasPlaying})
     }
@@ -1416,6 +1445,14 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (rest?.overdue) rest.end()
     else if (state.waitingForNext) handleEnded(decks[state.activeDeck])
   }
+
+  // A record left running where nobody hears it holds the deck the next one needs. It gives the
+  // deck up only when that one is waiting: with nothing to follow, the DJ may still open it.
+  function nextWaitsFor(deck) {
+    const {trackId} = decks[otherId(deck.id)]
+    return state.hintWaiting?.source_track_id === trackId && deck.audible() && !deckHeld(deck.id)
+  }
+  const yields = deck => muted(deck) && nextWaitsFor(deck)
 
   // Nothing follows the record. It gives up the floor: Auto or a loop turned on in the silence
   // must not find it still wanting to play.
@@ -1446,6 +1483,14 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     const hint = state.hint
     const other = decks[otherId(deck.id)]
+    // The song is over: Auto goes on to the next one, not back to one nobody hears. One that a
+    // passage was still taking out does come back.
+    const leaving = ownsOutgoing(other, state.transitionToken) && !state.rescue.done
+    if (state.autoOn && (muted(other) || (shut(other) && !leaving)) && nextWaitsFor(other)) {
+      state.waitingForNext = true // its deck is asked for again as soon as it is free
+      other.pause()
+      return
+    }
     if (state.autoOn && hint) {
       const breather = hint.transition?.breather
       const naturalGap = hint.transition?.finish_at_end && hint.transition.ending_gap_ms > 0
@@ -1463,8 +1508,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     } else if ((other.audible() || platterWillResume(other)) && !other.cueState) {
       // The record that was coming in ran out first: the one going out keeps the floor,
       // so its scheduled fade and pause must not run.
-      if (ownsOutgoing(other, state.transitionToken) && !state.rescue.done) {
-        const keepFader = state.faderVersion !== faderVersion
+      if (leaving) {
+        const keepFader = state.faderVersion !== faderVersion && !shut(other)
         restoreOutgoing(other, deck, keepFader ? returnPosition() : sideOf(other.id), false)
       }
       takeFloor(other.id)
@@ -3338,7 +3383,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (state.pendingEntry === deckId) state.cancelEntry?.()
       // Only a silent breather frees a deck that still owns a live set boundary.
       if (!autoplay && sessionDeck() === deckId && !activeBreatherGap()) return false
-      if (deckBusy(deckId) || !deck.load(track, atMs, track.opening ? atMs : undefined)) return false
+      if (deckBusy(deckId) || !deck.load(track, atMs, track.opening ? atMs : undefined, {keep: autoplay})) return false
       // Replacing a reserved record withdraws the old timed handoff, even with AUTO on.
       if (!autoplay && saved?.pair.to === deckId) decks[saved.pair.from].waitForTrackEnd = true
       // A fresh load is a fresh instrument — loop off (chips/região avisados),
@@ -3393,7 +3438,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // paused, not audible); loading over it aborted the deferred drop and
       // the incoming deck never started. Dead air, stuck crossfader, frozen
       // scratch visuals. The hint parks as pending and re-arms after the drop.
-      if (deckBusy(idle)) return false
+      state.hintWaiting = deckBusy(idle) ? hint : null
+      if (state.hintWaiting) return false
       const atMs = hintPosition(hint)
       const cueMs = hint.transition?.to_ms ?? transportCue(hint.track)
       // WebKit can leave a paused decoded platter's backup at HAVE_CURRENT_DATA.
@@ -3413,7 +3459,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     },
 
     clearHint() {
-      state.hint = null
+      state.hint = state.hintWaiting = null
       if (state.cancelEntry && !state.breatherGap) {
         const from = decks[state.activeDeck]
         state.cancelEntry()

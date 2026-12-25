@@ -90,6 +90,49 @@ defmodule BeatgridWeb.WholeBoothTest do
     assert assigns(retried).playing?
   end
 
+  test "a record that fails over one hidden by the fader leaves no silence", %{conn: conn} do
+    :rand.seed(:exsss, {1, 0, 0})
+    on_exit(&Playback.deactivate_quiet_mode/0)
+
+    booth =
+      conn
+      |> open_booth(1)
+      |> hand("noCopies", nil)
+      |> server("play_set", %{})
+      |> play(3_000)
+      |> hand("play", "idle")
+      |> hand("fader", 100)
+      |> play(500)
+
+    assert booth.heard["active"] == "b"
+    booth = booth |> hand("handsOff", nil) |> hand("breakOnAir", nil) |> play(5_000)
+
+    assert booth.heard["longest_silence_ms"] < 1_000
+    agree(booth, "the record on air failed")
+  end
+
+  test "a record that ends over one hidden by the fader is followed at once", %{conn: conn} do
+    :rand.seed(:exsss, {1, 0, 0})
+    on_exit(&Playback.deactivate_quiet_mode/0)
+
+    booth =
+      conn
+      |> open_booth(1)
+      |> server("play_set", %{})
+      |> play(3_000)
+      |> hand("play", "idle")
+      |> hand("fader", 100)
+      |> play(500)
+      |> hand("cueAt", 59_500)
+      |> hand("handsOff", nil)
+      |> play(5_000)
+
+    assert booth.heard["active"] == "a"
+    # Three seconds are the breath marked between these two records.
+    assert booth.heard["longest_silence_ms"] < 3_100
+    agree(booth, "the record on air ended")
+  end
+
   test "PLAY on the armed record, then no server: the set still knows what follows", %{conn: conn} do
     :rand.seed(:exsss, {1, 0, 0})
     on_exit(&Playback.deactivate_quiet_mode/0)

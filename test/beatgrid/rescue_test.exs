@@ -167,6 +167,18 @@ defmodule Beatgrid.RescueTest do
       assert_enqueued(worker: AnalyzeWorker, args: %{track_id: track.id})
     end
 
+    test "beats still being read from the old bytes do not come back", ctx do
+      File.write!(ctx.path, "original take, tagged by another program")
+
+      expect(Beatgrid.Audio.AnalyzerMock, :analyze, fn _path ->
+        {:ok, _} = Rescue.reread(Library.Tracks.get(ctx.track.id))
+        {:ok, %{bpm: 90.0, key: 0, mode: 1, beats: [300, 967]}}
+      end)
+
+      assert {:snooze, 1} = perform_job(AnalyzeWorker, %{track_id: ctx.track.id})
+      assert %{beat_times_ms: nil, bpm_detected: nil} = Library.Tracks.get(ctx.track.id)
+    end
+
     test "a later change is refused until it is read too", ctx do
       File.write!(ctx.path, "original take, tagged by another program")
       assert {:ok, read} = Rescue.reread(ctx.track)
@@ -252,6 +264,22 @@ defmodule Beatgrid.RescueTest do
   end
 
   describe "restore_from_backup/1" do
+    test "a file that became another recording during the check is not replaced" do
+      path = write_file("a.mp3", "damaged")
+      track = insert(:track, rel_path: "a.mp3", filename: "a.mp3", content_sha256: "before")
+      gain_backup!(track)
+
+      stub(IntegrityCheckerMock, :check, fn _path ->
+        {:ok, _} =
+          Library.Tracks.update(Library.Tracks.get(track.id), %{content_sha256: "after"})
+
+        {:error, {:corrupt, "Header missing"}}
+      end)
+
+      assert {:error, :recording_changed} = Rescue.restore_from_backup(track)
+      assert File.read!(path) == "damaged"
+    end
+
     test "brings the file back, resets gain, and re-checks integrity" do
       track =
         insert(:track,
@@ -660,6 +688,50 @@ defmodule Beatgrid.RescueTest do
 
       refute File.exists?(ctx.dest)
       assert File.read!(ctx.path) == "fresh copy"
+    end
+
+    test "an analysis or a check that ends after Desfazer leaves the lost song's readings", ctx do
+      judge_files()
+      write_file("Raiz/Baile (2).mp3", "wrong take")
+      {:ok, adopted} = Rescue.adopt(ctx.ghost, :folder, "Raiz/Baile (2).mp3")
+
+      expect(Beatgrid.Audio.AnalyzerMock, :analyze, fn _path ->
+        {:ok, _} = Rescue.undo_adoption(adopted)
+        {:ok, %{bpm: 90.0, key: 0, mode: 1, beats: [300, 967]}}
+      end)
+
+      assert {:snooze, 1} = perform_job(AnalyzeWorker, %{track_id: adopted.id, prepare: true})
+
+      ghost = Library.Tracks.get(adopted.id)
+      assert ghost.beat_times_ms == ctx.ghost.beat_times_ms
+      assert ghost.bpm_detected == ctx.ghost.bpm_detected
+
+      {:ok, adopted} = Rescue.adopt(ghost, :folder, "Raiz/Baile (2).mp3")
+
+      stub(IntegrityCheckerMock, :check, fn _path ->
+        {:ok, _} = Rescue.undo_adoption(adopted)
+        {:ok, 95_000}
+      end)
+
+      assert {:error, :recording_changed} = Rescue.check(Library.Tracks.get(adopted.id))
+
+      assert %{integrity_status: :missing_file, duration_ms: 180_000} =
+               Library.Tracks.get(adopted.id)
+    end
+
+    test "after Desfazer, importing the original again still repairs the song", ctx do
+      judge_files()
+      source = write_file("_Backups/original.mp3", "original")
+      sha = Library.FileInfo.sha256(source)
+      {:ok, ghost} = Library.Tracks.update(ctx.ghost, %{content_sha256: sha})
+      write_file("Raiz/Baile (2).mp3", "wrong take")
+      {:ok, adopted} = Rescue.adopt(ghost, :folder, "Raiz/Baile (2).mp3")
+      {:ok, _} = Rescue.undo_adoption(adopted)
+
+      assert %{imported: 1} =
+               Library.import_files([%{"source_path" => source}], Uniq.UUID.uuid7())
+
+      assert File.read!(ctx.dest) == "original"
     end
 
     test "won't retire a copy another set needs", ctx do

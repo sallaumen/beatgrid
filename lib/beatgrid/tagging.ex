@@ -7,6 +7,7 @@ defmodule Beatgrid.Tagging do
   """
   alias Beatgrid.Library
   alias Beatgrid.Library.{FileInfo, GenreFolders, Track, Tracks}
+  alias Beatgrid.Repo
 
   @adapter Application.compile_env(
              :beatgrid,
@@ -39,6 +40,24 @@ defmodule Beatgrid.Tagging do
   @spec restore_genre(Track.t(), String.t() | nil) :: {:ok, Track.t()} | {:error, term()}
   def restore_genre(track, genre) do
     with :ok <- write_file(abs_path(track), genre), do: record_genre(track, genre)
+  end
+
+  @doc """
+  Holds the track's row while `write` changes its file. Gain, moves and repairs publish
+  the file under the same lock.
+  """
+  @spec holding(Track.t(), (Track.t() -> {:ok, Track.t()} | {:error, term()})) ::
+          {:ok, Track.t()} | {:error, term()}
+  def holding(track, write) do
+    Repo.transact(
+      fn ->
+        case Tracks.lock_at_path(track.id, track.rel_path) do
+          nil -> {:error, :source_changed}
+          current -> write.(current)
+        end
+      end,
+      timeout: :infinity
+    )
   end
 
   defp record_genre(track, genre) do
