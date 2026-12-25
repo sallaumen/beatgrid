@@ -76,6 +76,8 @@ export const DjConsole = {
       deckElB: byId("dj-audio-b"),
       callbacks: {
         deckStarted: ({deck, trackId}) => {
+          // PLAY used up the record armed here. Kept, it would pass for the next one with no server.
+          if (this.session.hint?.deck === deck) this.session.hintGone()
           this.onAir(trackId)
           this.placar?.start()
           this.pushEvent("deck_started", {deck, track_id: trackId})

@@ -90,6 +90,23 @@ defmodule BeatgridWeb.WholeBoothTest do
     assert assigns(retried).playing?
   end
 
+  test "PLAY on the armed record, then no server: the set still knows what follows", %{conn: conn} do
+    :rand.seed(:exsss, {1, 0, 0})
+    on_exit(&Playback.deactivate_quiet_mode/0)
+
+    booth =
+      conn
+      |> open_booth(1)
+      |> server("play_set", %{})
+      |> play(3_000)
+      |> hand("play", "idle")
+      |> cut()
+      |> play(1_000)
+
+    assert booth.heard["next"]
+    assert booth.heard["follows"] == booth.heard["on_air"]
+  end
+
   defp open_booth(conn, seed) do
     tracks = for n <- 1..7, do: track(n)
     sets = for name <- ["S1", "S2"], do: set(name, tracks)
@@ -119,7 +136,6 @@ defmodule BeatgridWeb.WholeBoothTest do
       tracks: Enum.map(tracks, & &1.id),
       lost: [],
       cut?: false,
-      at_cut: nil,
       names: Map.new(tracks, &{&1.id, &1.tag_title}),
       seed: seed,
       log: []
@@ -315,14 +331,10 @@ defmodule BeatgridWeb.WholeBoothTest do
   # During a passage the news is still on its way.
   defp facts(%{heard: %{"passing" => true}}), do: []
 
-  defp facts(%{view: nil, heard: %{"playing" => true} = heard, at_cut: at_cut}) do
-    # Only a new floor owner was chosen offline. A hint inherited at the cut
-    # can already be stale after PLAY on the idle deck (seed 7008).
-    cond do
-      is_nil(heard["next"]) -> [{"unarmed reserve", nil, heard["reserve"]}]
-      heard["on_air"] != at_cut -> [{"offline handoff", heard["on_air"], heard["follows"]}]
-      true -> []
-    end
+  defp facts(%{view: nil, heard: %{"playing" => true} = heard}) do
+    if heard["next"],
+      do: [{"what the next one follows", heard["on_air"], heard["follows"]}],
+      else: [{"unarmed reserve", nil, heard["reserve"]}]
   end
 
   defp facts(%{view: nil}), do: []
@@ -440,7 +452,6 @@ defmodule BeatgridWeb.WholeBoothTest do
 
   defp cut(booth) do
     set = assigns(booth).set
-    at_cut = booth.heard["on_air"]
     booth = tell(booth, ["do", "cut"])
     GenServer.stop(booth.view.pid)
     pushed()
@@ -449,7 +460,6 @@ defmodule BeatgridWeb.WholeBoothTest do
       booth
       | view: nil,
         cut?: true,
-        at_cut: at_cut,
         set_id: if(set, do: set.id, else: booth.set_id)
     }
   end
