@@ -199,6 +199,29 @@ defmodule Beatgrid.Imports.SpotifySetPreviewTest do
   end
 
   @tag :tmp_dir
+  test "a video decoration in parentheses does not hide the file already in the library", %{
+    tmp_dir: root
+  } do
+    File.write!(Path.join(root, "local.mp3"), "audio")
+
+    local =
+      insert(:track,
+        rel_path: "local.mp3",
+        tag_artist: "Banda Sul",
+        norm_artist: "banda sul",
+        tag_title: "Caminho (Clipe Oficial)",
+        norm_title: "caminho clipe oficial"
+      )
+
+    stub(DownloaderMock, :list_entries, fn _ -> {:ok, []} end)
+
+    assert [%{library_id: id}] =
+             SpotifySetPreview.prepare([%{artist: "Banda Sul", title: "Caminho"}])
+
+    assert id == local.id
+  end
+
+  @tag :tmp_dir
   test "version markers survive cleaned YouTube tags and multi-part titles", %{tmp_dir: root} do
     for {path, title, raw} <- [
           {"remaster.mp3", "Luar", "Clara Luz - Luar (Remastered 2024)"},
