@@ -710,6 +710,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // equal-power — a fired blend stays smooth regardless of the toggle.
   const xfadeGains = (pos) => (xfade.curve === "sharp" ? cutCurve(pos) : equalPower(pos))
   const shut = deck => xfadeGains(returnPosition())[deck.id] < 0.1
+  // The DJ took it out with its own level. The fader cannot bring it back.
+  const muted = deck => deck.controls.level < 0.1
 
   // Audio owns the destination. A gesture sets both fields immediately, while
   // a scheduled landing can be several frames ahead of the display. Every
@@ -1282,9 +1284,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
 
   // The record the room heard is over, and the one on air runs behind a fader the DJ left shut.
-  function openOnAir() {
+  function openOnAir(over) {
     const deck = decks[state.activeDeck]
-    if (deck?.audible() && shut(deck)) setCrossfader(sideOf(deck.id))
+    if (over.wantsPlayback && !muted(over) && !state.cancelEntry && deck?.audible() && shut(deck)) setCrossfader(sideOf(deck.id))
   }
 
   function startOnFloor(deck) {
@@ -1312,6 +1314,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     deck.recordStopped = () => {
       if (!deck.entry && deck.el.paused) show.cancel(deck)
       if (!sessionDeck()) programMeter?.stop()
+      // At its end a file pauses first, and the next record takes this deck before "ended".
+      if (state.autoOn && deck.ended() && !deck.loop.on) openOnAir(deck)
       if (!deckBusy(deck.id)) emit("deckFreed", {deck: deck.id})
     }
     listen("pause", deck.recordStopped)
@@ -1340,7 +1344,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (deck.id !== state.activeDeck) {
         // A drop back to it cannot land any more: the record on air goes on.
         if (state.pendingEntry === deck.id) state.cancelEntry?.()
-        if (state.autoOn) openOnAir()
+        if (state.autoOn) openOnAir(deck)
         return releaseDeck(deck)
       }
       if (state.breatherGap) return state.breatherGap.beginGap()
@@ -1410,7 +1414,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         startOnFloor(other)
         if (!opening) setCrossfader(sideOf(other.id))
       }
-      if (state.activeDeck !== deck.id && deck.wantsPlayback) openOnAir()
+      openOnAir(deck)
       const wasPlaying = state.activeDeck === deck.id && Boolean(deck.wantsPlayback || sessionDeck() === deck.id)
       deck.pause()
       emit("deckError", {deck: deck.id, trackId, wasPlaying})
