@@ -419,6 +419,49 @@ test("changing the crossfader curve in a breather's pause leaves the fader to th
   assert.equal(engine.snapshot().xfadePos, 1)
 })
 
+for (const cue of [null, 3200]) {
+  test(`PLAY after the decoded copy ended with a broken backup starts at ${cue ?? 0} ms`, async t => {
+    const ended = [], id = "ended-copy-" + cue
+    const {engine, track, a, run} = await engineRig(t, {trackEnded: event => ended.push(event.trackId)})
+    engine.setAuto(false)
+    t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))
+    await loadPeaks(id, id, {decodeAudioData: async () => stereoRecord(60)})
+    engine.loadDeck("a", track(id))
+    Object.assign(a, {readyState: 0, duration: NaN, error: {code: 4}})
+    engine.cueTo("a", 59000)
+    engine.playPause("a")
+    run(1200)
+    assert.equal(engine.decks.a.ended(), true)
+    assert.equal(a.ended, false)
+    assert.deepEqual(ended, [id])
+    assert.equal(engine.sessionDeck(), null)
+    if (cue != null) engine.cueTo("a", cue)
+    engine.playPause("a")
+    run(300)
+    assert.equal(engine.decks.a.playPending, false)
+    assert.equal(engine.programDeck(), "a")
+    assert.ok(Math.abs(engine.decks.a.positionMs() - (cue ?? 0) - 300) < 5)
+    assert.deepEqual(ended, [id])
+  })
+}
+
+test("a refused decoded restart cannot wait for canplay on a failed backup", async t => {
+  const id = "refused-voice", events = []
+  const {engine, track, a, ctx} = await engineRig(t, {
+    deckStarted: () => events.push("started"),
+    deckError: e => events.push([e.trackId, e.wasPlaying]),
+  })
+  t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))
+  await loadPeaks(id, id, {decodeAudioData: async () => stereoRecord()})
+  engine.loadDeck("a", track(id))
+  Object.assign(a, {readyState: 0, duration: NaN, error: {code: 4}})
+  t.mock.method(ctx, "createBufferSource", () => { throw Error("device refused the next voice") })
+  engine.playPause("a")
+  assert.equal(engine.sessionDeck(), null)
+  assert.equal(engine.decks.a.playPending, false)
+  assert.deepEqual(events, [[id, false]])
+})
+
 // The set ended with Auto off: the server heard it and the room is silent.
 async function setEnded(t) {
   const ends = [], rig = await onAir(t, 40, {trackEnded: e => ends.push(e)}), {engine, run, a, track} = rig
