@@ -3,6 +3,7 @@ defmodule BeatgridWeb.SetGroupLive do
   use BeatgridWeb, :live_view
   import BeatgridWeb.UI
   alias Beatgrid.{GroupSessions, SetGroups, Sets}
+  alias Beatgrid.SetGroups.Plan
   alias BeatgridWeb.{GroupPicker, SetChoices}
 
   @impl true
@@ -101,6 +102,14 @@ defmodule BeatgridWeb.SetGroupLive do
 
   @impl true
   def handle_event("view_queues", _, socket), do: {:noreply, update(socket, :saved, &(!&1))}
+
+  def handle_event("repeats", _, socket) do
+    open? = socket.assigns.panel != :repeats
+    panel = if open?, do: :repeats, else: :tracks
+
+    {:noreply,
+     socket |> assign(panel: panel, notice: nil) |> push_event("group:repeats", %{open: open?})}
+  end
 
   def handle_event(event, _, socket) when event in ["review", "styles"] do
     panel = if event == "review", do: :review, else: :styles
@@ -427,8 +436,9 @@ defmodule BeatgridWeb.SetGroupLive do
               <% end %>
             </section>
             <.style_breakdown :if={@panel == :styles} plan={@plan} />
+            <.repeat_breakdown :if={@panel == :repeats} plan={@plan} />
             <.track_detail
-              :if={@selected && @panel != :styles}
+              :if={@selected && @panel in [:tracks, :review]}
               block={@selected}
               plan={@plan}
               review={@panel == :review}
@@ -448,6 +458,11 @@ defmodule BeatgridWeb.SetGroupLive do
               title?.scrollIntoView({block: "start"})
             }
             this.handleEvent("group:detail", detail)
+            this.handleEvent("group:repeats", ({open}) => {
+              const target = root.querySelector(open ? "#group-detail-title" : "#group-repeats") || root.querySelector("#group-order")
+              target?.focus({preventScroll: true})
+              target?.scrollIntoView({block: compact() && open ? "start" : "nearest"})
+            })
             this.handleEvent("group:linked", () => {
               const form = root.querySelector("#link-set")
               form?.reset()
@@ -469,6 +484,10 @@ defmodule BeatgridWeb.SetGroupLive do
             this.handleEvent("group:renamed", closeRename)
             root.onkeydown = event => {
               if (event.key === "Escape" && event.target.closest("#group-rename")) closeRename()
+              if (event.key === "Escape" && event.target.closest("#repeat-breakdown")) {
+                event.preventDefault()
+                root.querySelector("#repeats-back")?.click()
+              }
             }
             root.onclick = event => {
               if (event.target.closest("[data-open-block]") && !event.metaKey && !event.ctrlKey) {
@@ -561,7 +580,21 @@ defmodule BeatgridWeb.SetGroupLive do
         <span class="text-ink-secondary">de áudio · {@plan.count} faixas · {length(@plan.blocks)} blocos</span>
         <span :if={@plan.target_ms > 0} class="text-ink-secondary">Metas somadas
         <strong class="font-mono">{GroupPicker.duration(@plan.target_ms)}</strong></span>
-        <span :if={@plan.repeats > 0} class="text-amber">{@plan.repeats} repetições mantidas</span>
+        <button
+          :if={@plan.repeats > 0}
+          id="group-repeats"
+          type="button"
+          phx-click="repeats"
+          aria-expanded={to_string(@panel == :repeats)}
+          class="booth-feedback booth-press min-h-7 text-amber hover:underline"
+        >
+          {if @plan.repeats == 1,
+            do: "1 repetição mantida",
+            else: "#{@plan.repeats} repetições mantidas"}
+          <span class="ml-1 underline">{if @panel == :repeats,
+            do: "Voltar ao bloco",
+            else: "Onde repete?"}</span>
+        </button>
         <span :if={@plan.pending > 0} class="text-amber">{@plan.pending} sem duração</span>
         <span :if={@plan.missing > 0} class="text-coral-soft">{@plan.missing} indisponíveis</span>
         <span class="ml-auto text-body-sm text-ink-muted">Sem pausas nem sobreposições · metas não cortam músicas</span>
@@ -622,6 +655,80 @@ defmodule BeatgridWeb.SetGroupLive do
           </span>
         </div>
       </div>
+    </section>
+    """
+  end
+
+  defp repeat_breakdown(assigns) do
+    assigns = assign(assigns, :returns, Plan.repetitions(assigns.plan.blocks))
+
+    ~H"""
+    <section
+      id="repeat-breakdown"
+      class="flex min-w-0 flex-col rounded-lg border border-white/8 bg-surface desk:min-h-0"
+    >
+      <header class="shrink-0 border-b border-white/8 p-3">
+        <div class="flex items-center gap-2">
+          <h2
+            id="group-detail-title"
+            tabindex="-1"
+            class="booth-context flex-1 scroll-mt-20 text-heading font-semibold"
+          >
+            Onde repete?
+          </h2>
+          <button id="repeats-back" type="button" phx-click="repeats" class="night-action">
+            Voltar ao bloco
+          </button>
+        </div>
+        <p class="mt-1 text-body-sm text-ink-muted">
+          Mesma faixa da Biblioteca. O intervalo soma só o áudio entre as duas aparições.
+        </p>
+      </header>
+      <p :if={@returns == []} role="status" class="p-3 text-body text-ink-secondary">
+        Nenhuma faixa repetida na ordem atual.
+      </p>
+      <ol
+        class="min-h-0 flex-1 divide-y divide-white/8 overflow-y-auto px-3"
+        aria-label="Repetições por proximidade"
+      >
+        <li :for={gap <- @returns} class="py-3">
+          <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <p class="min-w-0 [overflow-wrap:anywhere]">
+              <strong class="text-body-lg">{gap.track.title}</strong>
+              <span :if={gap.track.artist} class="text-body text-ink-muted"> · {gap.track.artist}</span>
+            </p>
+            <span :if={gap.between == 0} class="text-body font-semibold text-amber">Em seguida</span>
+            <span :if={gap.between > 0} class="text-body-sm text-ink-secondary">
+              {if gap.between == 1, do: "1 faixa entre elas", else: "#{gap.between} faixas entre elas"} ·
+              <span class="font-mono">{if gap.duration_ms,
+                do: GroupPicker.duration(gap.duration_ms),
+                else: "tempo incompleto"}</span>
+            </span>
+          </div>
+          <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <div :for={point <- [gap.from, gap.to]} class="flex min-w-0 items-center gap-2">
+              <span :if={point == gap.to} aria-hidden="true" class="text-ink-muted">→</span>
+              <.link
+                navigate={
+                  ~p"/set/#{point.set_id}?#{%{grupo: @plan.group.id, bloco: point.block_id, faixa: gap.track.id}}"
+                }
+                aria-label={"Abrir #{gap.track.title} no bloco #{point.number}, #{point.name}, faixa #{point.position}"}
+                class="booth-feedback inline-flex min-h-7 min-w-0 items-center gap-1.5 text-body text-primary-soft hover:underline"
+              >
+                <span class="font-mono">{point.number}</span>
+                <span class="[overflow-wrap:anywhere]">{point.name}</span>
+                <span class="whitespace-nowrap font-mono text-body-sm">· faixa {point.position}</span>
+              </.link>
+            </div>
+          </div>
+          <p
+            :if={gap.from.set_id == gap.to.set_id && gap.from.block_id != gap.to.block_id}
+            class="mt-1 text-body-sm text-ink-muted"
+          >
+            Mesmo set nos dois blocos. Editar o original altera os dois.
+          </p>
+        </li>
+      </ol>
     </section>
     """
   end
