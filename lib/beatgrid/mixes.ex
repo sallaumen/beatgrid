@@ -13,7 +13,7 @@ defmodule Beatgrid.Mixes do
   alias Beatgrid.Error
   alias Beatgrid.Integrations
   alias Beatgrid.Library
-  alias Beatgrid.Library.{Filename, GenreFolders, Normalize, Preparation, Tracks}
+  alias Beatgrid.Library.{FileInfo, Filename, GenreFolders, Normalize, Preparation, Tracks}
   alias Beatgrid.Mixes.{DjPart, DjTimestamps, Mix, MixQuery, Segment}
   alias Beatgrid.Repo
 
@@ -1263,8 +1263,7 @@ defmodule Beatgrid.Mixes do
 
   defp link_segment(_mix, _cut, _track), do: :ok
 
-  # Facts we know exactly (duration = the range; format mp3 by construction);
-  # the periodic scan enriches the rest (bitrate/sample rate/sha) later.
+  # Facts we know exactly (duration = the range; format mp3 by construction).
   defp recorte_attrs(mix, cut, rel, abs) do
     %{
       rel_path: rel,
@@ -1274,6 +1273,7 @@ defmodule Beatgrid.Mixes do
       genre_folder: cut.folder_key,
       duration_ms: cut.end_ms - cut.start_ms,
       file_size_bytes: file_size(abs),
+      content_sha256: FileInfo.sha256(abs),
       format: "mp3",
       last_scanned_at: DateTime.truncate(DateTime.utc_now(), :second),
       tag_artist: presence(cut.artist),

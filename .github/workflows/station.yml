@@ -1,7 +1,18 @@
 name: Station upgrade
 on:
   pull_request:
-    paths: ['bin/atualizar-cabine', 'test/update/**', '.github/workflows/station.yml']
+    # A migration or a setting can break the next update without touching the script.
+    paths:
+      - 'bin/atualizar-cabine'
+      - 'bin/dev'
+      - 'test/update/**'
+      - '.github/workflows/station.yml'
+      - 'priv/repo/migrations/**'
+      - 'config/**'
+      - 'lib/beatgrid/application.ex'
+      - 'mix.exs'
+      - 'mix.lock'
+      - '.tool-versions'
   workflow_dispatch:
 
 permissions:
@@ -37,3 +48,22 @@ jobs:
           env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 MIX_ENV=test mix assets.build
       - name: Migrate from the previous schema and interrupt each step
         run: python3 test/update/station.py
+
+  booth:
+    name: Update the installed booth and open it with bin/dev
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash .github/scripts/test-postgres.sh
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - name: Run the command in a Terminal and look at the booth it opens
+        run: |
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          python3 test/update/booth.py

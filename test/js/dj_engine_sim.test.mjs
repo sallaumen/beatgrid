@@ -897,3 +897,100 @@ for (const refused of [false, true]) {
     assert.equal(engine.programDeck(), "a")
   })
 }
+
+test("a record already open on the deck starts without opening it again, from where the server says", async t => {
+  const {engine, b, run} = await onAir(t)
+  const next = {...{id: "two", src: "two", duration_ms: 60_000, bpm: 120}}
+  let opened = 0
+  const {load} = b
+  b.load = () => { opened++; load.call(b) }
+  engine.setRate("b", 1.04)
+  b.currentTime = 20
+  assert.ok(engine.loadDeck("b", next, {autoplay: true, atMs: 3_000}))
+  await Promise.resolve()
+  run(500)
+  assert.equal(opened, 0)
+  assert.ok(Math.abs(b.currentTime - 3.5) < .05, `${b.currentTime}`)
+  assert.equal(b.playbackRate, 1)
+  assert.equal(engine.programDeck(), "b")
+})
+
+test("an open record the DJ parked elsewhere is sent to its place before it starts", async t => {
+  const {engine, b, track} = await onAir(t)
+  const told = []
+  // WebKit answers the old position until the seek of a stopped record lands.
+  Object.defineProperty(b, "currentTime", {configurable: true, get: () => 0, set: at => told.push(at)})
+  b.play = () => { told.push("play"); b.paused = false; return Promise.resolve() }
+  b.currentTime = 20
+  engine.loadDeck("b", track("two"), {autoplay: true})
+  assert.deepEqual(told.slice(0, 3), [20, 0, "play"])
+})
+
+for (const [why, spoil] of [["broke", b => { b.error = {code: 3} }], ["played to its end", b => { b.ended = true }], ["is still opening", b => { b.readyState = 0 }]]) {
+  test(`a record that ${why} is opened again`, async t => {
+    const {engine, b, track} = await onAir(t)
+    let opened = 0
+    const {load} = b
+    b.load = () => { opened++; b.error = null; load.call(b) }
+    spoil(b)
+    engine.loadDeck("b", track("two"), {autoplay: true})
+    assert.equal(opened, 1)
+
+// The DJ starts the next record behind the closed fader and the one the room hears is over first.
+
+for (const [auto, what, on] of [[true, "ended", "b"], [false, "ended", null], [false, "error", "b"]]) {
+  test(`the record the room heard is over (${what}, Auto ${auto ? "on" : "off"}): the one behind the fader ${on ? "is heard" : "waits for the hand"}`, async t => {
+    const {engine, a, run} = await onAir(t)
+    engine.setAuto(auto)
+    engine.setCrossfader(0)
+    engine.playPause("b")
+    await Promise.resolve()
+    run(500)
+    assert.deepEqual([engine.programDeck(), engine.snapshot().activeDeck], ["a", "b"])
+    if (what === "error") a.error = {code: 3}
+    else Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+    a.dispatchEvent(new Event(what))
+    run(500)
+    assert.equal(engine.programDeck(), on)
+    assert.equal(engine.sessionDeck(), "b")
+  })
+}
+
+test("a record that runs out inside its own passage leaves the fader to the passage", async t => {
+  const moves = []
+  const {engine, a, run} = await onAir(t, 9, {xfadePos: e => moves.push(e)})
+  engine.setAuto(true)
+  assert.ok(engine.fireManual("fade").ok)
+  await Promise.resolve()
+  run(300)
+  const before = moves.length
+  Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("ended"))
+  assert.equal(moves.length, before)
+  run(3000)
+  assert.equal(engine.programDeck(), "b")
+})
+
+for (const [what, hold, event] of [
+  ["the record on air is stopped", e => e.playPause("b"), "ended"],
+  ["CUE holds the record on air", e => e.cueButton("b", true), "ended"],
+  ["the one that breaks was already stopped", e => e.playPause("a"), "error"],
+]) {
+  test(`the fader stays where the DJ left it: ${what}`, async t => {
+    const moves = []
+    const {engine, a, run} = await onAir(t, 9, {xfadePos: e => moves.push(e)})
+    engine.setAuto(true)
+    engine.setCrossfader(0)
+    engine.playPause("b")
+    await Promise.resolve()
+    run(500)
+    hold(engine)
+    run(100)
+    moves.length = 0
+    if (event === "error") a.error = {code: 3}
+    else Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+    a.dispatchEvent(new Event(event))
+    run(200)
+    assert.deepEqual(moves, [])
+  })
+}
