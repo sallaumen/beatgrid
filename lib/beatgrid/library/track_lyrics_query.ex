@@ -91,12 +91,13 @@ defmodule Beatgrid.Library.TrackLyricsQuery do
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end
 
+  @doc "SQL text in lower case without accents, the way `Normalize` folds a phrase."
+  @spec folded(Ecto.Query.dynamic_expr()) :: Ecto.Query.dynamic_expr()
+  def folded(text),
+    do: dynamic(fragment("lower(translate(?, ?, ?))", ^text, @from_chars, @plain))
+
   defp line_match(term) do
-    folded =
-      dynamic(
-        [_, line],
-        fragment("lower(translate(?->>'label', ?, ?))", line, @from_chars, @plain)
-      )
+    folded = folded(dynamic([_, line], fragment("?->>'label'", line)))
 
     # Punctuation and whitespace only need collapsing between words.
     text =

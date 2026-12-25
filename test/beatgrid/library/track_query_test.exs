@@ -224,6 +224,57 @@ defmodule Beatgrid.Library.TrackQueryTest do
       assert TrackQuery.library_ids(%{search: "mar"}) == [track.id]
     end
 
+    test "loose words find the song in any order, each one starting a word" do
+      track =
+        insert(:track,
+          tag_artist: "Dominguinhos",
+          norm_artist: "dominguinhos",
+          tag_title: "Eu Só Quero um Xodó",
+          norm_title: "eu so quero um xodo"
+        )
+
+      insert(:track, norm_artist: "dominguinhos", norm_title: "lamento sertanejo")
+      insert(:track, norm_artist: "outro", norm_title: "xodo")
+
+      for phrase <- ["dominguinhos xodó", "xodó dominguinhos", "Dominguinhos - Xodó", "quero xod"] do
+        assert TrackQuery.library_ids(%{search: phrase}) == [track.id]
+      end
+
+      assert TrackQuery.library_ids(%{search: "guinhos xodó"}) == []
+    end
+
+    test "loose words in the title do not hide that the phrase is sung" do
+      track = insert(:track, norm_artist: "dominguinhos", norm_title: "eu so quero um xodo")
+
+      Repo.insert!(%TrackLyrics{
+        track_id: track.id,
+        sha256: "a",
+        file: %{},
+        lines: [%{"ms" => 40_000, "label" => "Hoje eu quero xodó"}]
+      })
+
+      assert %{tracks: [%{lyric_only: true, lyric_hits: [%{ms: 40_000}]}]} =
+               TrackQuery.library_page(%{search: "quero xodó", lyrics: true})
+    end
+
+    test "a song name left only in the YouTube title is searchable, with or without accents" do
+      track =
+        insert(:track,
+          tag_title: "Mariana Aydar",
+          norm_title: "mariana aydar",
+          raw_tags: %{"youtube_title" => "Mariana Aydar | Te Faço um Cafuné (Ao Vivo)"}
+        )
+
+      insert(:track, norm_title: "outra", raw_tags: %{"youtube_title" => "Outra"})
+
+      for phrase <- ["cafuné", "cafune", "te faço um cafuné", "vivo mariana"] do
+        assert TrackQuery.library_ids(%{search: phrase}) == [track.id]
+      end
+
+      assert [%{id: id}] = TrackQuery.find_present("cafune", 5)
+      assert id == track.id
+    end
+
     test "a 16-byte artist name is searchable as text" do
       artist = "Forro dos Santos"
       track = insert(:track, tag_artist: artist, norm_artist: "forro dos santos")

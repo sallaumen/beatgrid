@@ -1591,12 +1591,14 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const {spot, plan} = armed
     const startS = at(spot.startMs), endS = at(spot.endMs), tailEndS = at(plan.tailEndMs)
     const loopClimb = kind === "subida" && !!spot.loop
-    if (spot.verse || PEAK_FX.includes(kind)) {
-      // A delay rings on after its send shuts: the guard stays until its last repeat.
-      const tailS = ["dub", "eco", "pingpong"].includes(kind) ? tailEndS - endS : 0
-      // The climb's filter is switched in within a millisecond and can peak at once. Its
-      // landing gives the record back: only a loop's wrap keeps the guard past the end.
-      armed.releasePeak = headroom.protect(startS, tailEndS, tailS, {coverEdges: loopClimb, coverStart: kind === "subida"})
+    if (PEAK_FX.includes(kind)) {
+      // A delay or a room rings on after its send shuts: the guard stays until its last repeat.
+      const tailS = THROWS.includes(kind) ? tailEndS - endS : 0
+      // A filter switched in within milliseconds (the climb, the drop) can peak at once. Its
+      // landing gives the record back: only a loop's wrap keeps the guard past the end. The drop
+      // peaks to its last sample, so its guard leaves only as the gate brings the record in.
+      armed.releasePeak = headroom.protect(startS, tailEndS, tailS, {coverEdges: loopClimb,
+        coverStart: ["subida", "queda"].includes(kind), closeS: kind === "queda" ? EDGE_S : undefined})
     }
     const beatS = plan.beatMs / rate() / 1000
     const send = param => openSend(param, startS, plan.attackMs / rate() / 1000, at(plan.fadeFromMs), endS)
@@ -2030,10 +2032,13 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       const kinds = part === "dry" ? DRY_FX : FILTER_FX
       return Object.keys(live).some(kind => kinds.includes(kind))
     },
-    // A load, an eject or a transition takes the deck: every effect stops (tails still ring).
-    reset() {
+    // A load, an eject or a transition takes the deck: every effect stops, and a return armed
+    // with a measured rest shuts at once. ring: a breather, whose record plays on to its end.
+    // A throw already sounding for its rest stays live there: its return closes with that rest,
+    // and a jump or a pause can still take it back.
+    reset({ring = false} = {}) {
       recovery = null
-      for (const kind of Object.keys(live)) cancel(kind, "reset")
+      for (const [kind, armed] of Object.entries(live)) if (!(ring && armed.sounding && armed.rest)) cancel(kind, "reset")
     },
     // A loop repeats the source under the running audio envelope. Keep
     // independent effects, but never double up a dry replacement or let

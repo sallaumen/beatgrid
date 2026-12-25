@@ -1373,8 +1373,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (saved?.pair.from === deck.id) {
       // The held take already expired in the missing room and stays available for review.
       if (saved !== heldPassage) passage.sourceEnded()
-      boundaryOnce(trackId, () => emit("trackEnded", {trackId}))
-      return
+      // The DJ had confirmed this change of record: if the take fell through, Auto makes it.
+      if (saved === heldPassage || !saved.wanted || !state.autoOn || !state.hint) {
+        boundaryOnce(trackId, () => emit("trackEnded", {trackId}))
+        return
+      }
     }
     const hint = state.hint
     const other = decks[otherId(deck.id)]
@@ -1513,6 +1516,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   })
 
   function fireTransition(from, to, transition, mode, origin, setId, paddedEnd = false) {
+    const gesture = show.cancel()
     const token = interruptTransition()
     const type = transition["type"] || "cut"
     const breather = transition["breather"] === true
@@ -1551,9 +1555,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     settleTransitionParams(from)
     settleTransitionParams(to)
     // After the settle: an effect's release back to rest is a scheduled ramp too, and
-    // the settle would pin the outgoing dry or filter where the effect held it.
-    const releasedDry = from.fx.holds("dry")
-    from.fx.reset()
+    // the settle would pin the outgoing dry or filter where the effect held it. The Show's
+    // was scheduled before it, so it goes again.
+    gesture?.release(ctx.currentTime)
+    const releasedDry = from.fx.holds("dry") || gesture?.event.kind === "beat_tuck"
+    from.fx.reset({ring: breather})
     to.fx.reset()
     neutralizeIncoming(to, type)
     // The incoming chain was just washed neutral — tell the UI so the FX
@@ -2214,6 +2220,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           state.pendingEntry = to.id
           receiveEntry(from, to, entryMs, cue => {
             state.breatherGap = null
+            // The rest left the hand no mix to keep: the record comes in whole wherever it is.
+            if (!from.audible()) state.faderVersion = faderVersion
             if (naturalGap) return cut(from, to, cue, event)
             if (ownsOutgoing(from, token)) resetChain(from)
             playCachedCue(to, cue)
@@ -2823,7 +2831,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     passage.arrive()
     const deck = decks[deckId]
     if (deck.trackId == null) return {ok: false, reason: "empty"}
-    if (state.pendingEntry === deckId) return {ok: false, reason: "busy"}
+    // The passage owns the crossfader and stops the outgoing record: giving both back
+    // afterwards would freeze its glide or start the old record again.
+    if (transitioning()) return {ok: false, reason: "busy"}
     if (deck.cueState || jog[deckId].held) return {ok: false, reason: "held"}
     stopAutoScratch(deckId)
     // Still active after the stop = a scratch-drop transition owns the deck

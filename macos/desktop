@@ -67,9 +67,14 @@ running() {
     /bin/ps -p "$pid" -o command= | grep -F -e "$package/erts-" -e "$state/mac-" >/dev/null
 }
 stop_server() {
-  if running; then
-    kill -TERM "$pid"
-    for _ in {1..90}; do running || return 0; sleep 1; done
+  local expected=${1:-}
+  if running && [[ -z $expected || $expected == "$pid" ]]; then
+    local stopping=$pid
+    kill -TERM "$stopping"
+    for _ in {1..90}; do
+      running && [[ $pid == "$stopping" ]] || return 0
+      sleep 1
+    done
     return 1
   fi
 }
@@ -124,10 +129,12 @@ if [[ $1 == install ]]; then
       Beatgrid.Library.init_library()
     end)'
 fi
+started_pid=
 if ! running; then
   check_http_port
   nohup "$package/bin/beatgrid" start </dev/null >server.log 2>&1 &
-  echo $! >server.pid
+  started_pid=$!
+  echo "$started_pid" >server.pid
 fi
 for _ in {1..90}; do
   if running && curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$PORT/" -o /dev/null 2>/dev/null; then
@@ -136,5 +143,7 @@ for _ in {1..90}; do
   kill -0 "$(cat server.pid)" 2>/dev/null || break
   sleep 1
 done
-stop_server
+# A failed probe says nothing about ownership. Another launch may already
+# be serving a set, or may have replaced our PID while we waited.
+if [[ -n $started_pid ]]; then stop_server "$started_pid"; fi
 exit 1

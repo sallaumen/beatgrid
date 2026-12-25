@@ -155,6 +155,29 @@ defmodule Beatgrid.BackupTest do
     assert %{size: 3} = Backup.latest()
   end
 
+  test "backup and recovery target the connection URL used by the desktop release" do
+    original = Application.fetch_env!(:beatgrid, Repo)
+    on_exit(fn -> Application.put_env(:beatgrid, Repo, original) end)
+    url = "ecto://fixture:s%40fe@127.0.0.1:55437/collection"
+    Application.put_env(:beatgrid, Repo, Keyword.put(original, :url, url))
+
+    expect(Beatgrid.Backup.DumperMock, :dump, fn cfg, tmp ->
+      assert cfg[:hostname] == "127.0.0.1"
+      assert cfg[:port] == 55_437
+      assert cfg[:username] == "fixture"
+      assert cfg[:database] == "collection"
+      assert cfg[:password] == "s@fe"
+      File.write(tmp, "complete")
+    end)
+
+    assert {:ok, path} = Backup.dump()
+    command = Backup.restore_command(%{path: path})
+    assert command =~ "-h '127.0.0.1' -p '55437' -U 'fixture' -d 'collection'"
+    assert command =~ "--single-transaction"
+    refute command =~ "s@fe"
+    refute command =~ "s%40fe"
+  end
+
   test "restore_command quotes the dump path and prompts for the database password" do
     config = Application.fetch_env!(:beatgrid, Beatgrid.Repo)
     password = "restore-password-fixture"

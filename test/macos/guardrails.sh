@@ -76,4 +76,39 @@ for binary in ffprobe pg_restore; do
   mv "$sandbox/$binary" "$tools/bin/$binary"
 done
 
+# A failed health check may belong to a server that was already running.
+# Only a disposable process and local programs participate in this test.
+for program in pg_ctl sleep; do
+  printf '#!/bin/sh\nexit 0\n' > "$tools/bin/$program"
+done
+cat > "$tools/bin/curl" <<'SH'
+#!/bin/sh
+echo probe >> "$HOME/probes"
+exit 1
+SH
+chmod +x "$tools/bin/curl" "$tools/bin/sleep"
+ln -s /bin/sleep "$package/erts-fixture"
+"$package/erts-fixture" 120 &
+owner=$!
+trap 'kill "$owner" 2>/dev/null || true; wait "$owner" 2>/dev/null || true; rm -rf "$sandbox"' EXIT
+echo "$owner" > "$state/server.pid"
+if /bin/bash "$package/desktop" start; then
+  echo "a failed probe reported success" >&2
+  exit 1
+fi
+test "$(wc -l < "$HOME/probes")" -eq 90
+if ! kill -0 "$owner" 2>/dev/null; then
+  echo "a second launch stopped an existing server" >&2
+  exit 1
+fi
+
+# Explicit shutdown still belongs to the menu.
+/bin/bash "$package/desktop" stop
+if kill -0 "$owner" 2>/dev/null; then
+  echo "explicit stop left the server running" >&2
+  exit 1
+fi
+wait "$owner" 2>/dev/null || true
+trap 'rm -rf "$sandbox"' EXIT
+
 exit "$failures"

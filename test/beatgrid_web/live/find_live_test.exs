@@ -84,6 +84,32 @@ defmodule BeatgridWeb.FindLiveTest do
     refute "Desfazer" in options(find)
   end
 
+  test "offers the passage the song ties together and takes it there", %{find: find, song: song} do
+    [slow, slower, fast, faster] =
+      for {title, bpm} <- [{"Lenta", 84.0}, {"Mansa", 86.0}, {"Ligeira", 96.0}, {"Corrida", 98.0}],
+          do: insert(:track, tag_title: title, bpm_manual: bpm, camelot_manual: "8A")
+
+    {:ok, _} =
+      song
+      |> Ecto.Changeset.change(camelot_manual: "8A", bpm_manual: 91.0)
+      |> Beatgrid.Repo.update()
+
+    {:ok, set} = Sets.create_filled("Baile", [slow, slower, fast, faster])
+    open(find)
+    render_hook(find, "pick_track", %{"id" => song.id})
+
+    assert render_hook(find, "add", %{"id" => set.id}) =~ "entre Mansa e Ligeira"
+    assert ["Levar para a 3, onde casa melhor", "Ver no set" | _rest] = options(find)
+
+    assert render_hook(find, "place", %{}) =~ "Agora é a 3 de"
+
+    assert Enum.map(Sets.entries(set), & &1.track.tag_title) ==
+             ["Lenta", "Mansa", "Xote da varanda", "Ligeira", "Corrida"]
+
+    refute "Levar para a 3, onde casa melhor" in options(find)
+    assert "Desfazer" in options(find)
+  end
+
   test "Esc walks back one step at a time", %{find: find, song: song} do
     open(find)
     render_hook(find, "pick_track", %{"id" => song.id})

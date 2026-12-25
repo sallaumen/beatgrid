@@ -65,8 +65,9 @@ defmodule Beatgrid.Sets.Planner do
     reference = reference_pool(config)
     preset = Presets.get(config.preset)
     members = if config.fill_mode == :append, do: RecSetQuery.ordered_tracks(set.id), else: []
-    exclude = initial_exclusions(members, config)
-    {pool, songs} = exclude |> fetch_pool(config, preset, reference) |> unheard_songs(members)
+    heard = members ++ RecSetQuery.tracks_in(config.exclude_set_ids || [])
+    exclude = MapSet.new(heard, & &1.id)
+    {pool, songs} = exclude |> fetch_pool(config, preset, reference) |> unheard_songs(heard)
 
     if pool == [] do
       {:error, Error.new(:no_candidates, "No tracks match the planning criteria")}
@@ -152,16 +153,10 @@ defmodule Beatgrid.Sets.Planner do
   defp duration_ms(%Decimal{} = value), do: Decimal.to_float(value)
   defp duration_ms(value), do: value
 
-  defp initial_exclusions(members, config) do
-    MapSet.new(
-      Enum.map(members, & &1.id) ++ RecSetQuery.cross_set_track_ids(config.exclude_set_ids)
-    )
-  end
-
   # On the floor another recording of a song already played is the same song again.
-  # Leaves out what the set already sings and groups the rest by song.
-  defp unheard_songs(pool, members) do
-    heard = MapSet.new(members, &song_key/1)
+  # Leaves out every song in `heard` and groups the rest by song.
+  defp unheard_songs(pool, heard) do
+    heard = MapSet.new(heard, &song_key/1)
     keyed = for track <- pool, key = song_key(track), key not in heard, do: {key, track}
     {Enum.map(keyed, &elem(&1, 1)), Enum.group_by(keyed, &elem(&1, 0), &elem(&1, 1).id)}
   end
@@ -455,10 +450,11 @@ defmodule Beatgrid.Sets.Planner do
     ] ++ pool_opts(config, preset, reference)
   end
 
-  # Library mode: the whole library, gated by the style whitelist/exclusions.
+  # Library mode: the whole library, gated by the style whitelist/exclusions. A
+  # preset is a starting point: a style the DJ marked is no longer excluded by it.
   defp pool_opts(config, preset, nil) do
-    [exclude_styles: Enum.uniq(preset.exclude_styles ++ config.exclude_styles)] ++
-      style_opts(config)
+    unmarked = preset.exclude_styles -- (config.allow_styles ++ config.secondary_styles)
+    [exclude_styles: Enum.uniq(unmarked ++ config.exclude_styles)] ++ style_opts(config)
   end
 
   # Reference mode: the pool IS the reference set, PLUS any marked style pulled

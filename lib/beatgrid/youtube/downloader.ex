@@ -3,11 +3,12 @@ defmodule Beatgrid.YouTube.Downloader do
   Lists video metadata for review and downloads one confirmed video at a time.
   """
   @type item :: %{
-          path: String.t(),
-          title: String.t(),
-          url: String.t(),
-          views: integer() | nil,
-          upload_date: String.t() | nil
+          required(:path) => String.t(),
+          required(:title) => String.t(),
+          required(:url) => String.t(),
+          required(:views) => integer() | nil,
+          required(:upload_date) => String.t() | nil,
+          optional(:artist) => String.t() | nil
         }
   @type entry :: %{
           required(:id) => String.t(),

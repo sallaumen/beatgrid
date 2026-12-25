@@ -57,9 +57,28 @@ defmodule BeatgridWeb.FindLive do
     with uuid when is_binary(uuid) <- cast_id(id),
          %{} = set <- Sets.get(uuid),
          {:ok, added} <- Sets.append_many(set, [track]) do
-      {:noreply, socket |> assign(set: set, added?: added != []) |> step(:added)}
+      better = if added != [], do: Sets.better_place(set, track)
+
+      {:noreply,
+       socket |> assign(set: set, added?: added != [], better: better, place: nil) |> step(:added)}
     else
       _ -> {:noreply, assign(socket, notice: "Não foi possível pôr nesse set. Escolha outro.")}
+    end
+  end
+
+  def handle_event("place", _params, %{assigns: %{better: %{position: position}}} = socket) do
+    %{set: set, track: track} = socket.assigns
+
+    case Sets.move_to_position(set, track.id, position) do
+      {:ok, place} ->
+        {:noreply, socket |> assign(better: nil, place: place) |> step(:added)}
+
+      {:error, _changed} ->
+        {:noreply,
+         socket
+         |> assign(better: nil)
+         |> step(:added)
+         |> assign(notice: "O set mudou enquanto isso. Escolha o lugar nele.")}
     end
   end
 
@@ -85,6 +104,8 @@ defmodule BeatgridWeb.FindLive do
       track: nil,
       set: nil,
       added?: false,
+      better: nil,
+      place: nil,
       notice: nil,
       context: %{booth?: false, set_id: nil, track_id: nil},
       groups: []
@@ -155,6 +176,7 @@ defmodule BeatgridWeb.FindLive do
     %{set: set, track: track, context: context, query: query} = assigns
 
     options = [
+      assigns.better && place_option(assigns.better),
       %{
         label: "Ver no set",
         icon: "hero-queue-list",
@@ -259,6 +281,20 @@ defmodule BeatgridWeb.FindLive do
     }
   end
 
+  # Enter on the way in takes the song from the end to the passage it ties together.
+  defp place_option(%{position: position, previous: previous, next: next}) do
+    %{
+      label: "Levar para a #{position}, onde casa melhor",
+      sub:
+        if(next,
+          do: "entre #{title(previous)} e #{title(next)}",
+          else: "depois de #{title(previous)}"
+        ),
+      icon: "hero-arrows-up-down",
+      event: "place"
+    }
+  end
+
   defp title(track), do: track.tag_title || track.filename
 
   defp cast_id(id) do
@@ -314,7 +350,11 @@ defmodule BeatgridWeb.FindLive do
           </div>
 
           <p :if={@step == :added} role="status" class="find-notice" data-tone={@added? && "done"}>
-            {if @added?, do: "Entrou no fim de", else: "Já estava em"} “{@set.name}”.
+            {cond do
+              @place -> "Agora é a #{@place} de"
+              @added? -> "Entrou no fim de"
+              true -> "Já estava em"
+            end} “{@set.name}”.
           </p>
           <p :if={@notice} role="status" class="find-notice">{@notice}</p>
 

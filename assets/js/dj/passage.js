@@ -113,6 +113,7 @@ export function createPassage(decks, available, start, observer = {}) {
     if (!available(decks[from], decks[to], choice.plan, choice.kind)) return {ok: false}
     choice.review = null
     choice.phase = "confirmed"
+    choice.wanted = true
     observer.confirmed?.(choice)
     check()
     return {ok: true}

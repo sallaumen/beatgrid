@@ -34,7 +34,10 @@ defmodule Beatgrid.Sets.PlannerTest do
     id = set.id
     Sets.subscribe_set(id)
 
-    assert {:ok, %{id: ^id}} = plan(set, %{"mode" => "tracks", "track_count" => "12"})
+    assert {:ok, %{entries: [], order: order}} =
+             plan(set, %{"mode" => "tracks", "track_count" => "12"})
+
+    assert order == Enum.map(Sets.tracks(set), & &1.id)
 
     assert_receive {:set_changed, ^id}, 500
     assert length(Sets.entries(set)) == 12
@@ -544,6 +547,39 @@ defmodule Beatgrid.Sets.PlannerTest do
 
     planned = set |> Sets.tracks() |> MapSet.new(& &1.id)
     assert MapSet.disjoint?(planned, other_ids)
+  end
+
+  test "another recording of a song from an excluded set is the same song", %{set: set} do
+    {:ok, other} = Sets.create("Bloco 1")
+    seated = track(tag_artist: "Gonzaga", tag_title: "Asa Branca")
+    track(tag_artist: "Gonzaga", tag_title: "Asa Branca (Ao Vivo)")
+    {:ok, _} = Sets.append(other, seated)
+
+    {:ok, _} =
+      plan(set, %{"mode" => "tracks", "track_count" => "60", "exclude_set_ids" => [other.id]})
+
+    planned = Sets.tracks(set)
+    assert length(planned) == 30
+    refute Enum.any?(planned, &(&1.tag_title =~ "Asa Branca"))
+  end
+
+  test "a style the DJ marked enters even when the preset excludes it", %{set: set} do
+    for i <- 1..5, folder <- ["forro_roots", "mpb"] do
+      track(tag_artist: "#{folder} #{i}", tag_title: "#{folder} #{i}", genre_folder: folder)
+    end
+
+    for mark <- ["primary", "secondary"] do
+      {:ok, _} =
+        plan(set, %{
+          "mode" => "tracks",
+          "track_count" => "10",
+          "preset" => "roots_to_forro_mpb",
+          "style_tier" => %{"forro_roots" => "primary", "mpb" => mark}
+        })
+
+      assert Enum.frequencies_by(Sets.tracks(set), & &1.genre_folder) ==
+               %{"forro_roots" => 5, "mpb" => 5}
+    end
   end
 
   test "allow_styles pins the pool to the whitelisted folders", %{set: set} do

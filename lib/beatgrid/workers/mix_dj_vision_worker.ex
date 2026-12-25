@@ -13,6 +13,7 @@ defmodule Beatgrid.Workers.MixDjVisionWorker do
 
   alias Beatgrid.{Error, Mixes}
   alias Beatgrid.Mixes.{DjVisionAI, MixQuery}
+  alias Beatgrid.Video.FrameSampler
 
   @sampler Application.compile_env(
              :beatgrid,
@@ -83,22 +84,11 @@ defmodule Beatgrid.Workers.MixDjVisionWorker do
 
   defp cleanup(_dir, _result, _job), do: :ok
 
-  # Reuse a completed download across retries / Lifeline rescues. yt-dlp writes to a
-  # `.part` file and renames to the final name only on success, so a non-`.part`
-  # `video.<ext>` is a safe completion marker — never feed a partial file to ffmpeg.
   defp ensure_video(mix, dir) do
-    case completed_video(dir) do
+    case FrameSampler.completed_video(dir) do
       nil -> @sampler.download_video(mix.source_url, dir)
       path -> {:ok, path}
     end
-  end
-
-  defp completed_video(dir) do
-    dir
-    |> Path.join("video.*")
-    |> Path.wildcard()
-    |> Enum.reject(&(String.ends_with?(&1, ".part") or String.ends_with?(&1, ".ytdl")))
-    |> List.first()
   end
 
   defp ocr_frames(mix, frames, interval, per_grid) do

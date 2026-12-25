@@ -154,6 +154,59 @@ defmodule Beatgrid.SetsBatchTest do
     refute_receive {:set_changed, ^id}, 100
   end
 
+  describe "restore_all/2" do
+    setup do
+      tracks = for n <- 1..6, do: rankable_track(n)
+      set = filled_set(Enum.take(tracks, 3))
+      %{set: set, tracks: tracks}
+    end
+
+    test "puts every seat back as it was before a plan or a remix", %{
+      set: set,
+      tracks: [_, b, c | _]
+    } do
+      {:ok, _} = Sets.connect(set, b, %{"type" => "fade", "breather" => false})
+      {:ok, row} = Sets.connect(set, c, %{"type" => "echo"})
+      learned = Map.put(row.transition, "learned_from_ms", 110_000)
+      {:ok, _} = row |> SetTrack.changeset(%{role: "pico", transition: learned}) |> Repo.update()
+      before = Sets.entries(set)
+
+      for edit <- [
+            &Sets.plan(&1, %{"mode" => "tracks", "track_count" => "4"}),
+            &Sets.plan(&1, %{"mode" => "tracks", "track_count" => "2", "fill_mode" => "append"}),
+            &Sets.remix/1
+          ] do
+        assert {:ok, rewrite} = edit.(set)
+        refute Sets.entries(set) == before
+        assert Sets.restore_all(set, rewrite) == :ok
+        assert Sets.entries(set) == before
+      end
+    end
+
+    test "never overwrites a newer order", %{set: set} do
+      {:ok, rewrite} = Sets.plan(set, %{"mode" => "tracks", "track_count" => "4"})
+      :ok = Sets.remove(set, hd(Sets.tracks(set)))
+      newer = Sets.entries(set)
+
+      assert {:error, %Beatgrid.Error{code: :stale_order}} = Sets.restore_all(set, rewrite)
+      assert Sets.entries(set) == newer
+    end
+
+    test "keeps the plan when one of the old recordings left the library", %{set: set} do
+      [gone | _] = Sets.tracks(set)
+
+      {:ok, rewrite} =
+        Sets.plan(set, %{"mode" => "tracks", "track_count" => "2", "fill_mode" => "append"})
+
+      {:ok, _} = Tracks.delete(gone)
+      planned = Sets.entries(set)
+      rewrite = %{rewrite | order: Enum.map(planned, & &1.track.id)}
+
+      assert {:error, %Ecto.Changeset{}} = Sets.restore_all(set, rewrite)
+      assert Sets.entries(set) == planned
+    end
+  end
+
   test "extending connects only new boundaries and preserves manual and disconnected pairs" do
     [a, b, c, d] = for n <- 1..4, do: rankable_track(n)
     set = filled_set([a, b, c])

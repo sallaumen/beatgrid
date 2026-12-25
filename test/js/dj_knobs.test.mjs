@@ -35,11 +35,30 @@ test("a value the engine reports redraws the dial without driving the sound agai
 
 test("a physical knob covers the whole range once and zero returns to neutral", () => {
   const {desk, driven, inputs} = rig()
+  desk.turn("tone", 0.5)
   desk.turn("tone", 0.25)
+  desk.turn("punch", 0)
   desk.turn("punch", 0.25)
   desk.zero("tone")
-  assert.deepEqual(driven, [["tone", -0.5], ["punch", 0.25], ["tone", 0]])
+  assert.deepEqual(driven, [["tone", 0], ["tone", -0.5], ["punch", 0], ["punch", 0.25], ["tone", 0]])
   assert.equal(inputs.tone.value, "0")
+})
+
+test("a physical knob resting elsewhere takes the sound only on reaching the value on screen", () => {
+  const {desk, driven} = rig()
+  assert.equal(desk.turn("tone", 1), "away")
+  assert.equal(desk.turn("tone", 0.9), "rest", "said once")
+  assert.deepEqual(driven, [])
+  assert.equal(desk.turn("tone", 0.4), "takes")
+  assert.deepEqual(driven, [["tone", -0.2]])
+
+  desk.show("tone", 0) // a new record came in neutral
+  assert.notEqual(desk.turn("tone", 0.408), "takes", "one step of noise moves nothing")
+  assert.equal(driven.length, 1)
+
+  desk.letGo() // the knob now stands for another deck, and moves meanwhile
+  assert.equal(desk.turn("punch", 0.6), "away")
+  assert.equal(driven.length, 1)
 })
 
 test("a drag follows only the pointer that grabbed the knob and stays in range", () => {

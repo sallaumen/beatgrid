@@ -36,6 +36,81 @@ defmodule BeatgridWeb.RecSetNavigationTest do
     assert Enum.map(Sets.tracks(second), & &1.id) == [excluded.id]
   end
 
+  test "the planner form keeps what the DJ asked for from one plan to the next", %{conn: conn} do
+    for {key, name} <- [{"forro_roots", "Forró Roots"}, {"mpb", "MPB"}],
+        do: Beatgrid.Factory.insert(:genre_folder, key: key, display_name: name, dir_name: name)
+
+    {:ok, target} = Sets.create("Bloco 2")
+    {:ok, other} = Sets.create("Bloco 1")
+    played = Beatgrid.Factory.insert(:track, tag_title: "Já tocada", bpm_manual: 100.0)
+    free = Beatgrid.Factory.insert(:track, tag_title: "Livre", bpm_manual: 102.0)
+    {:ok, _} = Sets.append(other, played)
+    {:ok, view, _} = live(conn, ~p"/set/#{target.id}")
+    view |> element("#set-panel-toggle-plan") |> render_click()
+
+    kept = fn ->
+      for field <- [
+            "input[name=duration_minutes][value='60']",
+            "input[name=bpm_min][value='90']",
+            "select[name=gold_every] option[value='5'][selected]",
+            "input[name=match_keys][checked]",
+            "input[value='#{other.id}'][checked]"
+          ],
+          do: assert(has_element?(view, "#plan-set-form #{field}"), field)
+    end
+
+    view
+    |> form("#plan-set-form", %{
+      "duration_minutes" => "60",
+      "bpm_min" => "90",
+      "gold_every" => "5",
+      "match_keys" => "true",
+      "exclude_set_ids" => [other.id]
+    })
+    |> render_submit(%{"fill_mode" => "replace"})
+
+    render_async(view, 10_000)
+    kept.()
+    # Nothing was there to give back.
+    refute has_element?(view, "#set-removed")
+
+    # The second plan is asked for without touching the form again.
+    view |> form("#plan-set-form") |> render_submit(%{"fill_mode" => "replace"})
+    render_async(view, 10_000)
+    assert Enum.map(Sets.tracks(target), & &1.id) == [free.id]
+
+    view
+    |> form("#plan-set-form", %{
+      "preset" => "mpb_set",
+      "reference_set_id" => other.id,
+      "style_tier" => %{"forro_roots" => "secondary"}
+    })
+    |> render_change(%{_target: ["preset"]})
+
+    kept.()
+    style = "#plan-set-form select[name='style_tier[forro_roots]'] option"
+    assert has_element?(view, "#plan-set-form option[value=mpb_set][selected]")
+
+    assert has_element?(
+             view,
+             "#plan-set-form select[name='style_tier[mpb]'] option[value=primary][selected]"
+           )
+
+    assert has_element?(view, "#{style}[value=''][selected]")
+
+    view
+    |> form("#plan-set-form", %{"style_tier" => %{"forro_roots" => "secondary"}})
+    |> render_change(%{_target: ["style_tier", "forro_roots"]})
+
+    assert has_element?(view, "#{style}[value=secondary][selected]")
+    reference = "#plan-set-form select[name=reference_set_id] option"
+    assert has_element?(view, "#{reference}[value='#{other.id}'][selected]")
+
+    # A set is never its own reference.
+    render_patch(view, ~p"/set/#{other.id}")
+    assert has_element?(view, "#{reference}[value=''][selected]")
+  end
+
   test "a delayed plan from a namesake cannot rewrite the newly opened set", %{conn: conn} do
     {:ok, first} = Sets.create("Baile")
     {:ok, second} = Sets.create("Baile")

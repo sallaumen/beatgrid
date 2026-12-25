@@ -11,7 +11,7 @@ defmodule Beatgrid.Imports.SpotifyMatches do
   @separator ~r/\s+[-–—|]\s+/u
   @artists ~r/\s*[,;\/&]\s*|\s+(?:feat\.?|ft\.?|featuring|part\.?|com participação de)\s+/iu
   @guest ~r/\s*[(\[]\s*(?:feat\.?|ft\.?|featuring|part\.?)\s+([^\]\)]+)[\]\)]\s*$/iu
-  @noise ~r/\s*[(\[]\s*(?:official (?:video|audio|music video)|(?:vídeo|video|clipe|áudio|audio) oficial|lyrics?|letra|hd|4k)\s*[\]\]]\s*$/iu
+  @noise ~r/\s*[(\[]\s*(?:official (?:video|audio|music video)|(?:vídeo|video|clipe|áudio|audio) oficial|lyrics?|letra|hd|4k)\s*[\]\)]\s*$/iu
 
   @doc "Keep exact video IDs and accept only unambiguous, version-preserving title matches."
   @spec videos([map()]) :: %{String.t() => Ecto.UUID.t()}
