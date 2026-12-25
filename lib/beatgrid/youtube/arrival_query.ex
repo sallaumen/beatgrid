@@ -47,22 +47,36 @@ defmodule Beatgrid.YouTube.ArrivalQuery do
     |> Repo.all()
   end
 
-  @doc "Recover the published attempt even before Oban acknowledges it, never a superseded failure."
+  @doc """
+  Recover the published attempt even before Oban acknowledges it, never a superseded failure.
+  Requests are answered in order, so every single arrival after the open card still waits.
+  """
   @spec recent(DateTime.t(), non_neg_integer()) :: [map()]
   def recent(since, receipt_job \\ 0) do
     since_us = DateTime.to_unix(since, :microsecond)
+
+    opened =
+      from j in Job,
+        where: j.id == ^receipt_job,
+        select: fragment("(?->'arrival'->>'at_us')::bigint", j.meta)
 
     Job.query(worker: DownloadWorker)
     |> where([j], j.state in ["executing", "completed", "cancelled", "discarded"])
     |> where(
       [j],
-      j.id == ^receipt_job or fragment("(?->'arrival'->>'at_us')::bigint", j.meta) > ^since_us
+      j.id == ^receipt_job or fragment("(?->'arrival'->>'at_us')::bigint", j.meta) > ^since_us or
+        (j.priority == 0 and fragment("?->'arrival'->>'track_id' IS NOT NULL", j.meta) and
+           fragment("(?->'arrival'->>'at_us')::bigint", j.meta) > subquery(opened))
     )
     |> where([j], fragment("?->'arrival'->>'attempt' = ?::text", j.meta, j.attempt))
-    |> order_by([j], desc: fragment("(?->'arrival'->>'at_us')::bigint", j.meta), desc: j.id)
-    |> limit(8)
+    |> order_by([j],
+      desc: j.id == ^receipt_job,
+      desc: fragment("(?->'arrival'->>'at_us')::bigint", j.meta),
+      desc: j.id
+    )
+    |> limit(^if(receipt_job == 0, do: 8, else: 50))
     |> select([j], %{id: j.id, priority: j.priority, result: fragment("?->'arrival'", j.meta)})
     |> Repo.all()
-    |> Enum.reverse()
+    |> Enum.sort_by(&{&1.result["at_us"], &1.id})
   end
 end
