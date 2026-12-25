@@ -175,19 +175,27 @@ defmodule Beatgrid.Sets.PassageEditsTest do
     copy
   end
 
-  defp apply_edit(edit, set, b, c, d, saved, result) do
+  defp apply_edit(edit, set, b, c, d, _, _)
+       when edit in [:replace, :replace_previous, :move, :remove, :adopt] do
     case edit do
       :replace -> {:ok, _} = Sets.replace(set, c, d)
       :replace_previous -> {:ok, _} = Sets.replace(set, b, d)
       :move -> :ok = Sets.move(set, c, :up)
       :remove -> :ok = Sets.remove(set, b)
+      :adopt -> {:ok, 1} = Sets.adopt_memberships(c.id, d.id)
+    end
+
+    set
+  end
+
+  defp apply_edit(edit, set, b, c, _, saved, result) do
+    case edit do
       :type -> change_type(set, b, c, saved, result)
       :sequential -> {:ok, _} = Sets.play_sequential_pair(set, b.id, c.id)
       :suggest -> {:ok, _} = Sets.connect_suggested_pair(set, b.id, c.id)
       :pause -> {:ok, _} = Sets.set_breather(set, c, true)
       :reset -> {:ok, _} = Sets.set_breather(set, c, nil)
       :all -> {:ok, _} = Sets.connect_all(set)
-      :adopt -> {:ok, 1} = Sets.adopt_memberships(c.id, d.id)
     end
 
     set
