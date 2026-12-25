@@ -742,6 +742,58 @@ for (const [by, close] of Object.entries(CLOSED)) {
   })
 }
 
+test("the next record gave up waiting before the one on air ended: the queue is asked at once", async t => {
+  const ended = []
+  const {engine, a, b, ask} = await leftRunning(t, CLOSED.fader, {trackEnded: e => ended.push(e.trackId)})
+  engine.setAuto(true)
+  ask()
+  ends(b)
+  a.dispatchEvent(new Event("pause")) // nobody asks for the deck again
+  assert.deepEqual(ended, ["two"])
+  assert.equal(engine.sessionDeck(), null)
+})
+
+for (const [why, change] of [
+  ["left the queue", ({engine}) => engine.clearHint()],
+  ["follows another record", ({engine, track}) => engine.armHint({track: track("four"), source_track_id: null})],
+]) {
+  test(`the hidden record keeps its deck when the one that waited ${why}`, async t => {
+    const rig = await leftRunning(t, CLOSED.fader)
+    rig.engine.setAuto(true)
+    rig.ask()
+    change(rig)
+    ends(rig.b)
+    assert.equal(rig.a.paused, false)
+  })
+}
+
+test("a first record closed by its level, with nothing after it, outlives the blend that was taking it out", async t => {
+  const {engine, b, run} = await onAir(t)
+  assert.ok(engine.fireManual("crossfade").ok)
+  await Promise.resolve()
+  run(1000)
+  engine.setDeckLevel("a", 0)
+  run(200)
+  fails(b)
+  run(12_000)
+  engine.setDeckLevel("a", 1)
+  run(500)
+  assert.equal(engine.programDeck(), "a", "the DJ opens it again")
+})
+
+test("PLAY on a broken file over a record closed by its level: the replacement starts at once", async t => {
+  const errors = []
+  const {engine, b, run, track} = await onAir(t, 9, {deckError: e => errors.push(e.wasPlaying)})
+  engine.setDeckLevel("a", 0)
+  run(200)
+  b.play = () => new Promise(() => {})
+  engine.playPause("b")
+  engine.armHint({track: track("three"), source_track_id: "two"})
+  fails(b)
+  assert.deepEqual(errors, [true])
+  assert.ok(engine.loadDeck("a", track("three"), {autoplay: true}))
+})
+
 test("the record on air ends over one still in the mix: that one has the floor", async t => {
   const {engine, b, ask} = await leftRunning(t, () => {})
   engine.setAuto(true)

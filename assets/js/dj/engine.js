@@ -1315,6 +1315,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (!deck.entry && deck.el.paused) show.cancel(deck)
       if (!sessionDeck()) programMeter?.stop()
       if (!deckBusy(deck.id)) emit("deckFreed", {deck: deck.id})
+      // The next record waited for this deck and no longer wants it: the queue is asked instead.
+      if (state.waitingForNext && !state.hint) {
+        state.waitingForNext = false
+        stopAtEnd(decks[state.activeDeck], decks[state.activeDeck].trackId)
+      }
     }
     listen("pause", deck.recordStopped)
     // A rejected play() may leave paused=true throughout. No pause event will free the queues.
@@ -1385,7 +1390,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const outgoing = decks[otherId(deck.id)]
       if (roomAvailable && state.activeDeck === deck.id && (deck.wantsPlayback || deckHeld(deck.id)) && !deck.playPending &&
           !state.cancelEntry && !state.breatherGap && !deckHeld(outgoing.id) &&
-          ownsOutgoing(outgoing, state.transitionToken) && !state.rescue.done && outgoing.audible() && !muted(outgoing)) {
+          ownsOutgoing(outgoing, state.transitionToken) && !state.rescue.done && outgoing.audible() && !yields(outgoing)) {
         passage.fail()
         // The hand's fader stays only where the record coming back can be heard.
         undoTransition(state.faderVersion !== faderVersion && !shut(outgoing), deck.trackId)
@@ -1402,10 +1407,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const opening = deck.playPending || deck.startingPlatter === deck.playToken
       // In a hand mix the old record may still run behind the fader. It is what the room has left,
       // and a replacement cannot load over it.
-      const behind = roomAvailable && (deck.wantsPlayback || deckHeld(deck.id)) && shut(other) && !muted(other)
-      if ((opening || behind) && state.activeDeck === deck.id && other.audible() && !other.cueState) returnFloor(other)
+      const behind = roomAvailable && (deck.wantsPlayback || deckHeld(deck.id)) && shut(other)
+      if ((opening || behind) && state.activeDeck === deck.id && other.audible() && !other.cueState && !yields(other)) returnFloor(other)
       const wasPlaying = state.activeDeck === deck.id && Boolean(deck.wantsPlayback || sessionDeck() === deck.id)
-      if (wasPlaying && muted(other)) giveUpDeck(other)
+      if (wasPlaying && yields(other)) other.pause()
       deck.pause()
       emit("deckError", {deck: deck.id, trackId, wasPlaying})
     }
@@ -1419,14 +1424,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     else if (state.waitingForNext) handleEnded(decks[state.activeDeck])
   }
 
-  // A record left running where nobody hears it holds the deck the next one needs.
-  // Only when that one is waiting: with nothing to follow, the DJ may still open the fader to it.
-  function giveUpDeck(deck) {
+  // A record left running where nobody hears it holds the deck the next one needs. It gives the
+  // deck up only when that one is waiting: with nothing to follow, the DJ may still open it.
+  function nextWaitsFor(deck) {
     const {trackId} = decks[otherId(deck.id)]
-    if (state.hintWaiting?.source_track_id !== trackId || !deck.audible() || deckHeld(deck.id)) return false
-    deck.pause()
-    return true
+    return state.hintWaiting?.source_track_id === trackId && deck.audible() && !deckHeld(deck.id)
   }
+  const yields = deck => muted(deck) && nextWaitsFor(deck)
 
   // Nothing follows the record. It gives up the floor: Auto or a loop turned on in the silence
   // must not find it still wanting to play.
@@ -1460,8 +1464,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // The song is over: Auto goes on to the next one, not back to one nobody hears. One that a
     // passage was still taking out does come back.
     const leaving = ownsOutgoing(other, state.transitionToken) && !state.rescue.done
-    if (state.autoOn && (muted(other) || (shut(other) && !leaving)) && giveUpDeck(other)) {
+    if (state.autoOn && (muted(other) || (shut(other) && !leaving)) && nextWaitsFor(other)) {
       state.waitingForNext = true // its deck is asked for again as soon as it is free
+      other.pause()
       return
     }
     if (state.autoOn && hint) {
