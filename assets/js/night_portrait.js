@@ -15,6 +15,19 @@ const mss = s => `${Math.floor(s / 60)}:${pad2(Math.floor(s % 60))}`
 export const trackList = (night, clock) => [night.name, ...night.tracks.flatMap(t => [
   ...(t.block ? ['', t.block] : []), [clock(t.at), t.title, t.artist && `· ${t.artist}`].filter(Boolean).join(' ')])].join('\n')
 
+// Move only unstarted work. The two readers keep their current requests.
+export function prioritizeWaves(waiting, index) {
+  const rank = t => Math.min(3, Math.abs(t.i - index))
+  waiting.sort((a, b) => rank(a) - rank(b) || (rank(a) < 3 ? a.i - b.i : 0))
+}
+
+export function tipTop(rect, height, viewport) {
+  const above = rect.top - height - 12
+  const below = rect.bottom + 12
+  if (above >= 8) return above
+  return clamp(below, 8, Math.max(8, viewport - height - 8))
+}
+
 function mountPortrait(el) {
 const $ = id => el.querySelector('#night-' + id)
 const life = new AbortController()
@@ -90,13 +103,17 @@ function layout(W, H, { left, right, labels, pad = 0, aspect = .85, tall = 560, 
   // Fold until a mean recording has the wanted proportion, preferring folds whose lines come out even.
   let n = 1, best = Infinity, rows = []
   const limit = labels ? N : Math.max(1, Math.floor(H / 40))
-  for (let k = Math.min(limit, Math.max(1, sets)); k <= Math.min(limit, Math.max(16, sets), N); k++) {
+  if (labels && W < 560) {
+    // Narrow screens keep one full title and clock per line.
+    rows = night.tracks.map(t => [t])
+    n = N
+  } else for (let k = Math.min(limit, Math.max(1, sets)); k <= Math.min(limit, Math.max(16, sets), N); k++) {
     const f = fold(k), even = night.total / k / Math.max(...f.map(width))
     const off = Math.abs(Math.log((W - left - right) / (N / k) / Math.min(tall, H / k) / aspect)) + 4 * (1 - even)
     if (off < best) { best = off; n = k; rows = f }
   }
   // Only the interactive stage grows. Its backing canvases stay viewport-sized.
-  if (labels) H = Math.max(H, n * (labels + pad + 54))
+  if (labels) H = Math.max(H, n * (labels + pad + (W > 1800 ? 100 : 54)))
   const lineH = Math.min(tall, H / n), top = (H - lineH * n) / 2
   const body = lineH - labels - pad, sea = Math.round(body * .18), sky = Math.max(labels && lineH >= SHORT ? 28 : 13, Math.round(body * .2)), relief = body - sea - sky
   const spaceAfter = (t, r) => t.gap || (t.turn && t !== r.at(-1))
@@ -246,7 +263,7 @@ function render() {
   if (!W || !H) return
   const wide = W > 2200, big = H / W < .6 && H > 1000
   const labels = big ? 44 : 36
-  L = layout(W, H, { left: (wide ? 112 : 76) + (sets ? 74 : 0), right: wide ? 88 : 24, labels, pad: big ? 14 : 6, breath: wide ? 32 : 14 })
+  L = layout(W, H, { left: (wide ? 112 : 76) + (sets ? 74 : 0), right: wide ? 88 : 52, labels, pad: big ? 14 : 6, breath: wide ? 32 : 14 })
   // shortcut: 9 MP ceiling keeps the backing store sane on a 2x ultrawide; raise it if the drawing looks soft there.
   px = Math.min(devicePixelRatio || 1, Math.sqrt(9e6 / (W * H)))
   if (px > .98 && px < 1) px = 1
@@ -433,7 +450,8 @@ function showTip(i, s, x, y, keyboard) {
     <div class="act">${t.gone ? '<span class="bad">Este arquivo não toca. Conserte em Recuperação de arquivos.</span>' : keyboard ? '<kbd>enter</kbd> toca daqui · <kbd>shift</kbd> + <kbd>←</kbd> <kbd>→</kbd> anda 10 s' : 'Clique para tocar deste ponto'}</div>`
   const w = tip.offsetWidth, h = tip.offsetHeight
   tip.style.left = clamp(x + 16 + w > innerWidth - 8 ? x - w - 16 : x + 16, 8, innerWidth - w - 8) + 'px'
-  tip.style.top = clamp(y - h - 14, 8, innerHeight - h - 8) + 'px'
+  const top = keyboard ? tipTop(buttons[i].getBoundingClientRect(), h, innerHeight) : clamp(y - h - 14, 8, innerHeight - h - 8)
+  tip.style.top = top + 'px'
   tip.classList.add('show')
 }
 const hideTip = () => tip.classList.remove('show')
@@ -461,6 +479,7 @@ function focusRec(i) {
   i = clamp(i, 0, buttons.length - 1)
   buttons.forEach((b, j) => { b.tabIndex = j === i ? 0 : -1 })
   cursor = 0
+  prioritizeWaves(waiting, i)
   buttons[i].focus({focusVisible: true, preventScroll: true})
   buttons[i].scrollIntoView({block: 'nearest', inline: 'nearest'})
   tipAtCursor(buttons[i])

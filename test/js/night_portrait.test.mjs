@@ -42,9 +42,10 @@ test("17 sets keep room for every wave and its title in a low notebook window", 
   const el = {querySelector: find, dataset: {night: JSON.stringify({
     name: "Noite completa", tracks, folders: {}, playing: {}, gap: 2,
   })}}
+  let resize
   const scope = {
     window: node(), devicePixelRatio: 2, matchMedia: () => ({matches: true}),
-    cancelAnimationFrame() {}, ResizeObserver: class {observe() {} disconnect() {}},
+    cancelAnimationFrame() {}, ResizeObserver: class {constructor(fn) {resize = fn} observe() {} disconnect() {}},
     document: {...node(), fonts: {ready: Promise.resolve()}, createElement: node, getElementById: () => null},
   }
   Object.assign(globalThis, scope)
@@ -67,8 +68,28 @@ test("17 sets keep room for every wave and its title in a low notebook window", 
     assert.ok(strokes.every(h => h > 0), "the drawing has positive height on " + selector)
     assert.ok(tracks.every(track => text.includes(track.title) && (!track.block || text.includes(track.block))))
   }
+  find("#night-stage").clientWidth = 375
+  resize()
+  await new Promise(resolve => setTimeout(resolve, 120))
+  assert.ok(parseFloat(buttons[0].style.width) >= 140, "Leave room for the first track title and time")
   for (const selector of ["#night-live", "#night-land"]) {
     const canvas = find(selector)
     assert.ok(canvas.height <= height * devicePixelRatio, selector + " should only cover the visible stage")
   }
+})
+
+test("End prioritizes the selected wave and neighbours without starting extra reads", async () => {
+  const {prioritizeWaves} = await import("../../assets/js/night_portrait.js")
+  const waiting = [2, 3, 4, 5, 6, 7, 8].map(i => ({i}))
+  prioritizeWaves(waiting, 8)
+  assert.deepEqual(waiting.map(t => t.i), [8, 7, 6, 2, 3, 4, 5])
+  waiting.shift()
+  prioritizeWaves(waiting, 3)
+  assert.deepEqual(waiting.map(t => t.i), [3, 2, 4, 5, 7, 6])
+})
+
+test("a keyboard tooltip never covers a focused wave at the top of the screen", async () => {
+  const {tipTop} = await import("../../assets/js/night_portrait.js")
+  assert.ok(tipTop({top: 89, bottom: 183}, 146, 720) > 183)
+  assert.ok(tipTop({top: 560, bottom: 658}, 146, 720) + 146 < 560)
 })
