@@ -78,9 +78,15 @@ def tempo_and_beats(y, sr):
     coarse, local = local_tempo(envelope, sr, hop)
     frames = track_frames(envelope, sr, hop, coarse, local)
 
-    # The tracker can extrapolate a clock straight through digital silence.
-    # Keep weak musical beats, but require actual samples within four hops.
-    samples = [i for i in frames * hop if np.any(y[max(0, i - 4 * hop):i + 4 * hop])]
+    # A few bits of background noise are not support for a beat. Measure
+    # local peaks relative to typical tracked hits so quiet recordings keep
+    # their grid. Limit rejection to very low levels (-70 dBFS or below).
+    samples = frames * hop
+    peaks = np.array([np.max(np.abs(y[max(0, i - 4 * hop):i + 4 * hop]), initial=0)
+                      for i in samples])
+    if peaks.size:
+        floor = min(10 ** (-70 / 20), np.median(peaks) * .001)
+        samples = samples[peaks > floor]
     beats = np.asarray(samples) / sr
     if not len(beats):
         return 0.0, beats

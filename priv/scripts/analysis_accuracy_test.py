@@ -75,6 +75,34 @@ class AnalysisAccuracyTest(unittest.TestCase):
                     self.assertAlmostEqual(tempo, bpm, delta=.25)
                     self.check_grid(name, beats, expected)
 
+    def test_one_bit_of_background_noise_does_not_restore_beats_in_a_break(self):
+        signal, expected = pulses((60, 117))
+        begin, end = [round(expected[i] * RATE) for i in (24, 36)]
+        signal[begin:end] = np.random.default_rng(731).choice([-1, 1], end - begin) / 32768
+        for name, (tempo, beats) in grids(signal):
+            with self.subTest(grid=name):
+                self.assertAlmostEqual(tempo, 117, delta=.25)
+                self.assertFalse(np.any((beats > expected[24] - .1) & (beats < expected[36] - .1)))
+                self.check_grid(name, beats, np.delete(expected, np.s_[24:36]))
+
+    def test_a_quiet_recording_keeps_its_measured_beats(self):
+        signal, expected = pulses((60, 117))
+        for name, (tempo, beats) in grids(signal * .01):
+            with self.subTest(grid=name):
+                self.assertAlmostEqual(tempo, 117, delta=.25)
+                self.check_grid(name, beats, expected)
+
+    def test_snap_keeps_the_attack_that_leads_into_the_first_beat(self):
+        signal, expected = pulses((20, 120), start=1.07)
+        rng = np.random.default_rng(112)
+        pickup = slice(RATE, round(1.07 * RATE))
+        signal[pickup] = rng.normal(0, .03, len(signal[pickup]))
+        mono = signal[::2]
+        cue = markers.intro_cue(mono, expected)
+        print(f"pickup: cue={cue} ms, error={cue - 1000:+} ms")
+        self.assertLessEqual(cue, 1035)
+        self.assertGreaterEqual(cue, 875)
+
     def test_an_internal_silent_break_is_not_filled_with_invented_beats(self):
         signal, expected = pulses((60, 117))
         begin = round(expected[24] * RATE)
@@ -92,8 +120,7 @@ class AnalysisAccuracyTest(unittest.TestCase):
         signal[RATE:RATE + len(samples)] = .2 * np.sin(2 * np.pi * 440 * samples / RATE)
         mono = signal[::2]
         _, beats, _ = markers.beat_grid(mono)
-        first, _ = markers.sound_bounds(*markers.rms_envelope(mono))
-        cue = markers.snap_ms(first, beats)
+        cue = markers.intro_cue(mono, beats)
         print(f"broken opening: cue={cue} ms, error={cue - 1000:+} ms")
         self.assertLessEqual(cue, 1035)
         self.assertGreaterEqual(cue, 875)
