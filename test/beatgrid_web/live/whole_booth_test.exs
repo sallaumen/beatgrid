@@ -90,7 +90,6 @@ defmodule BeatgridWeb.WholeBoothTest do
     assert assigns(retried).playing?
   end
 
-<<<<<<< HEAD
   test "a record that fails over one hidden by the fader leaves no silence", %{conn: conn} do
     :rand.seed(:exsss, {1, 0, 0})
     on_exit(&Playback.deactivate_quiet_mode/0)
@@ -113,9 +112,6 @@ defmodule BeatgridWeb.WholeBoothTest do
   end
 
   test "a record that ends over one hidden by the fader is followed at once", %{conn: conn} do
-=======
-  test "PLAY on the armed record, then no server: the set still knows what follows", %{conn: conn} do
->>>>>>> agent/arq-hint-used-1225
     :rand.seed(:exsss, {1, 0, 0})
     on_exit(&Playback.deactivate_quiet_mode/0)
 
@@ -125,7 +121,6 @@ defmodule BeatgridWeb.WholeBoothTest do
       |> server("play_set", %{})
       |> play(3_000)
       |> hand("play", "idle")
-<<<<<<< HEAD
       |> hand("fader", 100)
       |> play(500)
       |> hand("cueAt", 59_500)
@@ -135,13 +130,23 @@ defmodule BeatgridWeb.WholeBoothTest do
     assert booth.heard["active"] == "a"
     assert booth.heard["longest_silence_ms"] < 1_000
     agree(booth, "the record on air ended")
-=======
+  end
+
+  test "PLAY on the armed record, then no server: the set still knows what follows", %{conn: conn} do
+    :rand.seed(:exsss, {1, 0, 0})
+    on_exit(&Playback.deactivate_quiet_mode/0)
+
+    booth =
+      conn
+      |> open_booth(1)
+      |> server("play_set", %{})
+      |> play(3_000)
+      |> hand("play", "idle")
       |> cut()
       |> play(1_000)
 
     assert booth.heard["next"]
     assert booth.heard["follows"] == booth.heard["on_air"]
->>>>>>> agent/arq-hint-used-1225
   end
 
   defp open_booth(conn, seed) do
