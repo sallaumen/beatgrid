@@ -87,6 +87,13 @@ async function reorderFromRow(page) {
   const row = page.locator('#set-track-' + track);
   const position = row.locator('#set-position-' + track);
   await position.focus();
+  // The bare arrows walk the records and leave the order alone.
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement.closest('li').dataset.position), '2');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'set-position-' + track);
+  assert.equal(await row.getAttribute('data-position'), '1');
+
   await page.keyboard.press('Alt+ArrowDown');
   await page.waitForFunction(id => document.getElementById('set-track-' + id).dataset.position === '2', track);
   await page.waitForFunction(id => document.activeElement?.id === 'set-position-' + id, track);

@@ -2061,7 +2061,7 @@ defmodule BeatgridWeb.RecSetLive do
                 phx-update="ignore"
                 class="set-tape-ruler"
               >
-                <span class="set-tape-hint">Digite um número para ir à faixa</span>
+                <span class="set-tape-hint">↑ ↓ ou o número da faixa</span>
                 <div class="set-tape-ticks" aria-hidden="true"></div>
                 <span class="set-tape-unit" aria-hidden="true">BPM</span>
               </div>
@@ -2362,6 +2362,7 @@ defmodule BeatgridWeb.RecSetLive do
                     this.focusControl(document.getElementById(`set-position-${left}`));
                     row.scrollIntoView({block: "center"});
                   },
+                  // Arrows walk the records, from place to place, box to box or title to title.
                   // Drag a row, Alt+arrows / Alt+Home / Alt+End or Delete on a focused row,
                   // Shift+click on a checkbox for a range. The server computes every place.
                   editOrder() {
@@ -2390,6 +2391,15 @@ defmodule BeatgridWeb.RecSetLive do
                         event.preventDefault();
                         this.keptRow = row.id;
                         this.pushEvent("move", {...params, dir: move});
+                      } else if (!event.shiftKey && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+                        const kind = ["button[id^='set-position-']", "input[data-select]", "a[data-drag-title]"]
+                          .find(kind => event.target.matches(kind));
+                        const rows = [...this.el.querySelectorAll("li[data-track]:not([hidden])")];
+                        const next = kind && rows[rows.indexOf(row) + (move === "up" ? -1 : 1)]?.querySelector(kind);
+                        if (!next) return;
+                        event.preventDefault();
+                        this.focusControl(next);
+                        next.scrollIntoView({block: "nearest"});
                       } else if (!event.altKey && !event.shiftKey && event.key === "Delete") {
                         event.preventDefault();
                         this.keptRow = (row.nextElementSibling || row.previousElementSibling)?.id;
