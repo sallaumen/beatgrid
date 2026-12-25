@@ -21,6 +21,7 @@ defmodule Beatgrid.Library.Tracks do
   defdelegate lock_at_path(id, rel_path), to: TrackQuery
   defdelegate get_with_song(id), to: TrackQuery
   defdelegate playlist_candidates(titles), to: TrackQuery
+  defdelegate present_recording_matches(keys), to: TrackQuery
   defdelegate present_title_matches(titles), to: TrackQuery
   defdelegate present_by_hash(sha), to: TrackQuery
   defdelegate present_track_ids_by_hashes(hashes), to: TrackQuery

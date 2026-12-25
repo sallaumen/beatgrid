@@ -103,6 +103,10 @@ defmodule Beatgrid.Library.Health do
     [track_or_id] |> for_tracks() |> Map.values() |> List.first([])
   end
 
+  @doc "Number of blocking problems among present tracks."
+  @spec blocked_count() :: non_neg_integer()
+  defdelegate blocked_count(), to: HealthQuery
+
   @doc "How many present tracks have each problem; every problem is a key."
   @spec counts() :: %{problem() => non_neg_integer()}
   def counts do
