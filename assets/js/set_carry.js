@@ -83,7 +83,10 @@ export function mountSetCarry(hook, signal) {
     hook.pushEvent("drop", {set_id, track, order, ids, anchor, after}, () => {
       if (pending !== track) return
       pending = null
-      if (set_id === setId() && !dragging) hook.focusControl(control(track))
+      if (set_id !== setId() || dragging) return
+      hook.focusControl(control(track))
+      // Where it landed is the answer: show it with the records it now sits between.
+      rowFor(track)?.scrollIntoView({block: "center", inline: "nearest"})
     })
   }
 

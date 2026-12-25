@@ -6,8 +6,9 @@
 /* The tape hangs from its row, and the row in hand passes over the ones that make room. */
 .set-order > li { position: relative; }
 
-/* A row brought into view stays clear of the ruler. */
+/* A row brought into view stays clear of the ruler, and of the notice that offers to undo. */
 #set-track-scroll { scroll-padding-top: 2.25rem; }
+#set-track-scroll:has(#set-list-actions) { scroll-padding-bottom: 5rem; }
 
 @container (min-width: 46rem) {
   .set-order, .set-tape-ruler {
