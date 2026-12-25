@@ -453,7 +453,7 @@ defmodule BeatgridWeb.RecSetLive do
 
     candidates =
       if set && MapSet.member?(socket.assigns.open_panels, "candidates"),
-        do: Sets.next_candidates(set, console_opts(socket.assigns)),
+        do: Sets.panel_candidates(set, console_opts(socket.assigns)),
         else: []
 
     assign(socket, candidates: candidates)
