@@ -595,6 +595,9 @@ defmodule Beatgrid.Rescue do
       :ok ->
         Map.put(base, :integrity_status, :ok)
 
+      {:ok, duration_ms} ->
+        Map.merge(base, %{integrity_status: :ok, duration_ms: duration_ms})
+
       {:error, :enoent} ->
         Map.put(base, :integrity_status, :missing_file)
 

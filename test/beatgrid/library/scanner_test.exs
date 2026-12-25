@@ -9,6 +9,28 @@ defmodule Beatgrid.Library.ScannerTest do
   end
 
   @tag :tmp_dir
+  test "rescanning identical bytes cannot shorten a checked decode to its header", %{
+    tmp_dir: root
+  } do
+    path = Path.join(root, "short-header.mp3")
+    File.write!(path, "first signal")
+    stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> healthy(nil, nil) end)
+    assert {:ok, %{scanned: 1}} = Scanner.scan(root)
+    track = Tracks.get_by_path("short-header.mp3")
+    assert track.duration_ms == 200_000
+
+    assert {:ok, checked} =
+             Tracks.update(track, %{duration_ms: 210_000, integrity_status: :ok})
+
+    assert {:ok, %{scanned: 1}} = Scanner.scan(root)
+    assert Tracks.get(checked.id).duration_ms == 210_000
+
+    File.write!(path, "other signal")
+    assert {:ok, %{scanned: 1}} = Scanner.scan(root)
+    assert Tracks.get(checked.id).duration_ms == 200_000
+  end
+
+  @tag :tmp_dir
   test "a rescan preserves reviewed names and playlist provenance", %{tmp_dir: root} do
     File.mkdir_p!(Path.join(root, "_Inbox"))
     File.write!(Path.join(root, "_Inbox/song.mp3"), "audio")

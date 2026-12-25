@@ -213,8 +213,21 @@ defmodule Beatgrid.Library.Track do
     attrs
     |> Map.put(:source_playlist, track.source_playlist || attrs.source_playlist)
     |> preserve_import(track)
+    |> preserve_checked_duration(track)
     |> Map.drop(Map.values(edited))
   end
+
+  # The integrity pass counts decoded samples. Probing an unchanged file
+  # again only repeats what its short header claimed before that pass.
+  defp preserve_checked_duration(
+         %{content_sha256: sha, duration_ms: header} = attrs,
+         %{content_sha256: sha, duration_ms: measured, integrity_status: :ok}
+       )
+       when is_binary(sha) and sha != "" and is_integer(measured) and
+              (is_nil(header) or (is_integer(header) and measured > header + 1_000)),
+       do: %{attrs | duration_ms: measured}
+
+  defp preserve_checked_duration(attrs, _track), do: attrs
 
   # Reviewed credits, playlist membership and mix cut ranges live in the catalogue.
   defp preserve_import(attrs, %{source_playlist: source} = previous)
