@@ -202,7 +202,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
            if(match?(%Session{}, set), do: "Fila vazia.", else: "Este set está vazio.")
          )}
 
-      [first | _] = entries ->
+      entries ->
+        first = Place.opener(entries)
         Playback.set_now_playing(%{track_id: first.track.id, set_id: set.id})
         Playback.activate_quiet_mode()
 
@@ -1484,7 +1485,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp push_hint(socket, planned) do
     planned = identify_hint(socket, planned)
-    hint = preserve_manual_hint(socket.assigns.hint, planned)
+    hint = preserve_manual_hint(socket.assigns.hint, planned, socket.assigns.entries)
     push_effective_hint(socket, hint)
   end
 
@@ -1601,15 +1602,24 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp preserve_manual_hint(
          %{delivery_id: actual, track: track, planned_track_id: planned} = current,
-         hint
+         hint,
+         entries
        )
        when actual != planned do
-    if hint_boundary(current) == hint_boundary(hint),
+    same_place? =
+      Map.take(current, [:source_track_id, :set_id]) ==
+        Map.take(hint, [:source_track_id, :set_id])
+
+    # The record it stands in for may leave the queue: the DJ's own choice stays on the deck.
+    waiting? =
+      Enum.any?(entries, &(playback_id(&1.track) == planned and &1.track.status == :present))
+
+    if same_place? and (hint.planned_track_id == planned or not waiting?),
       do: replace_hint_track(hint, track),
       else: hint
   end
 
-  defp preserve_manual_hint(_current, planned), do: planned
+  defp preserve_manual_hint(_current, planned, _entries), do: planned
 
   defp replace_hint_track(hint, track),
     do: %{

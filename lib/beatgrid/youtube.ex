@@ -284,8 +284,9 @@ defmodule Beatgrid.YouTube do
   @doc """
   Fallback de enriquecimento (sem Soundcharts): enfileira análise local pras faixas
   sem `bpm_detected` (BPM/tom reais) e roda a classificação de gênero por IA, que
-  auto-arquiva as de alta confiança. Idempotente (AnalyzeWorker é unique por faixa;
-  reclassify pula quem já tem pasta ou proposta pendente) — seguro re-rodar.
+  auto-arquiva as de alta confiança que ainda não têm pasta; quem já tem uma só recebe
+  proposta na Revisão. Idempotente (AnalyzeWorker é unique por faixa; reclassify pula
+  quem já tem proposta pendente) — seguro re-rodar.
   `on_progress` recebe `(done, total)` por lote de IA. Retorna as contagens da
   classificação pra UI resumir o que aconteceu.
   """

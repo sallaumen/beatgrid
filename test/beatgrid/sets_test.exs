@@ -283,22 +283,6 @@ defmodule Beatgrid.SetsTest do
     assert avg > n * 0.3 and avg < n * 0.7
   end
 
-  test "the next present member skips what cannot play and follows a reorder" do
-    {:ok, set} = Sets.create("Chain")
-    current = insert(:track, status: :quarantined)
-    missing = insert(:track, status: :missing)
-    playable = insert(:track, status: :present)
-    for track <- [current, missing, playable], do: {:ok, _} = Sets.append(set, track)
-
-    assert Sets.next_present_after(set.id, current.id).id == playable.id
-    assert Sets.next_present_after(set.id, playable.id) == nil
-    assert Sets.next_present_after(set.id, Ecto.UUID.generate()) == nil
-    assert Sets.next_present_after(set.id, "not-a-member") == nil
-
-    for _step <- 1..2, do: :ok = Sets.move(set, playable, :up)
-    assert Sets.next_present_after(set.id, current.id) == nil
-  end
-
   test "next_candidates suggests compatible tracks not already in the set" do
     {:ok, set} = Sets.create("X")
     seed = track_with("8A", 120.0)

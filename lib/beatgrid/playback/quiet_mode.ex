@@ -34,8 +34,13 @@ defmodule Beatgrid.Playback.QuietMode do
   @spec hold(GenServer.server()) :: :ok
   def hold(server \\ __MODULE__), do: GenServer.call(server, :hold)
 
+  @doc "Whether maintenance is paused, which outlasts the music by the grace period."
   @spec active?(GenServer.server()) :: boolean()
   def active?(server \\ __MODULE__), do: GenServer.call(server, :active?)
+
+  @doc "Whether something may be playing: a claim, or one whose connection just fell."
+  @spec sounding?(GenServer.server()) :: boolean()
+  def sounding?(server \\ __MODULE__), do: GenServer.call(server, :sounding?)
 
   @impl GenServer
   def init(opts) do
@@ -43,6 +48,7 @@ defmodule Beatgrid.Playback.QuietMode do
      %{
        owners: %{},
        hold: nil,
+       lost?: false,
        grace_ms: Keyword.get_lazy(opts, :grace_ms, &grace_ms/0),
        controller: Keyword.get(opts, :controller),
        scope: Keyword.get(opts, :scope)
@@ -63,16 +69,20 @@ defmodule Beatgrid.Playback.QuietMode do
 
   def handle_call(:active?, _from, state), do: {:reply, paused?(state), state}
 
+  def handle_call(:sounding?, _from, state),
+    do: {:reply, state.owners != %{} or (state.hold != nil and state.lost?), state}
+
   def handle_call(:hold, _from, state) do
     if not paused?(state), do: controller(state).pause(scope(state))
-    {result, state} = hold_claim(state)
+    {result, state} = hold_claim(%{state | lost?: false})
     {:reply, result, state}
   end
 
   @impl true
-  def handle_info({:DOWN, ref, :process, pid, _reason}, %{owners: owners} = state)
+  def handle_info({:DOWN, ref, :process, pid, reason}, %{owners: owners} = state)
       when is_map_key(owners, pid) and :erlang.map_get(pid, owners) == ref do
-    {_result, state} = release(state, pid)
+    # A page the DJ left took its audio along. Any other end may be only the connection's.
+    {_result, state} = release(state, pid, reason != {:shutdown, :left})
     {:noreply, state}
   end
 
@@ -84,14 +94,14 @@ defmodule Beatgrid.Playback.QuietMode do
 
   def handle_info(_msg, state), do: {:noreply, state}
 
-  defp release(state, owner) do
+  defp release(state, owner, lost? \\ false) do
     case Map.pop(state.owners, owner) do
       {nil, _owners} ->
         {:ok, state}
 
       {ref, owners} ->
         Process.demonitor(ref, [:flush])
-        state = %{state | owners: owners}
+        state = %{state | owners: owners, lost?: lost?}
         if owners == %{}, do: hold_claim(state), else: {:ok, state}
     end
   end

@@ -35,8 +35,11 @@ export function createSetSession(id) {
       if (pendingHint?.source_track_id !== trackId) pendingHint = null
     },
     ended() { hint = lastPlayedId = null },
-    // The set ended with no server to say what comes next. It is asked when it returns.
-    ranDry(deck, trackId) { dry = {deck, track_id: trackId} },
+    // The floor went silent with no server to say what comes next. It is asked when it returns.
+    ranDry(deck, trackId, failed) {
+      dry = {deck, track_id: trackId, failed}
+      lastPlayedId = null
+    },
     stopped() { lastPlayedId = hint = pendingHint = pendingLoad = dry = null },
 
     hintArmed(next, deck) {
@@ -44,7 +47,7 @@ export function createSetSession(id) {
       hint = {...next, deck}
     },
     hintWaits(next) { pendingHint = next },
-    hintRefused(next) { if (pendingHint === next) pendingHint = null },
+    hintDropped(next) { if (pendingHint === next) pendingHint = null },
     // The passage used the armed record, or its file broke. One that waits still counts.
     hintGone() { hint = null },
     clearHints() { hint = pendingHint = null },
@@ -90,7 +93,8 @@ export function createSetSession(id) {
         armed: next ? {source_track_id: next.source_track_id, planned_track_id: next.planned_track_id} : null,
         set_id: setId,
         played: [...played],
-        ended: dry,
+        // As with a server: Auto goes on after an ending, and a failure on air is always covered.
+        ended: snap.auto || dry?.failed ? dry : null,
       }
     },
     reported() { dry = null },

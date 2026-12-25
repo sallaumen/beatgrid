@@ -151,7 +151,8 @@ export const DjConsole = {
           if (this.online) return
           if (wasPlaying) this.playReserve(trackId, true)
           else if (this.session.hint?.deck === deck) {
-            this.reserve.drop(trackId)
+            // The server's address failed, not the copy that is here.
+            if (this.session.hint.track.src?.startsWith("blob:")) this.reserve.drop(trackId)
             this.session.hintGone()
             this.engine.clearHint()
             this.armReserve()
@@ -563,7 +564,19 @@ export const DjConsole = {
     this.online = false
     this.log("sem servidor: a cabine segue pela reserva")
     this.paintReserve()
+    this.releaseUnloaded()
     this.armReserve()
+  },
+
+  // A record the server armed and never finished sending is armed again from the copy here.
+  releaseUnloaded() {
+    const {hint, pendingHint, lastPlayedId} = this.session
+    if (!lastPlayedId || !this.reserve.after(lastPlayedId)) return
+    this.session.hintDropped(pendingHint)
+    const deck = hint && this.engine.decks[hint.deck]
+    if (!deck || deck.audible() || (deck.ready() && !deck.el.error)) return
+    this.session.hintGone()
+    this.engine.clearHint()
   },
 
   stopBooth() {
@@ -588,10 +601,10 @@ export const DjConsole = {
     const {auto, activeDeck} = this.engine.snapshot()
     if (this.online || !(auto || failed)) return
     const next = this.reserve.after(trackId)
-    if (!next) return this.session.ranDry(activeDeck || "a", trackId)
+    if (!next) return this.session.ranDry(activeDeck || "a", trackId, failed)
     this.session.clearHints()
     const load = {deck: activeDeck === "a" ? "b" : "a", track: next.track, autoplay: true,
-      at_ms: next.transition?.to_ms ?? 0, set_id: this.session.setId}
+      at_ms: next.transition?.to_ms ?? next.track.opening?.start_ms ?? 0, set_id: this.session.setId}
     if (!this.applyLoad(load)) this.session.loadWaits(load)
   },
 
@@ -802,7 +815,7 @@ export const DjConsole = {
 
   armHint(hint) {
     const deck = this.engine.armHint(hint)
-    if (deck === null) return this.session.hintRefused(hint)
+    if (deck === null) return this.session.hintDropped(hint)
     // O deck ocioso ainda solta a cauda da transição anterior — o loop
     // de pintura tenta de novo até ele liberar.
     if (deck === false) return this.session.hintWaits(hint)

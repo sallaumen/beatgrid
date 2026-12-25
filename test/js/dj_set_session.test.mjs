@@ -7,7 +7,7 @@ const hint = (from, to, more = {}) => ({source_track_id: from, planned_track_id:
 const load = (deck, id) => ({deck, track: {id}, autoplay: true, set_id: "baile"})
 const byHand = (deck, id) => ({deck, track: {id}})
 // What the engine reports: the record on each deck, and the deck the transport belongs to.
-const desk = (a, b, activeDeck = "a") => ({activeDeck, a: {trackId: a}, b: {trackId: b}, breather: null})
+const desk = (a, b, activeDeck = "a", auto = true) => ({auto, activeDeck, a: {trackId: a}, b: {trackId: b}, breather: null})
 
 // "one" is on the floor of the set, on deck A.
 function playing() {
@@ -19,7 +19,7 @@ function playing() {
 test("a record on the floor is remembered, and answers the load that waited to fill the silence", () => {
   const session = playing()
   session.loadWaits(load("b", "two"))
-  session.ranDry("a", "one")
+  session.ranDry("a", "one", false)
   session.tookFloor("guest", true)
   assert.equal(session.lastPlayedId, "guest")
   assert.equal(session.pendingLoad, null, "it would restart an old song one transition later")
@@ -44,16 +44,16 @@ test("without a server, a hint survives only behind the record it follows", () =
   assert.deepEqual([session.hint, session.pendingHint], [null, null])
 })
 
-test("a hint waits for its deck until it is armed or the engine refuses it", () => {
+test("a hint waits for its deck until it is armed or dropped", () => {
   const session = playing(), next = hint("one", "two")
   session.hintWaits(next)
   assert.deepEqual([session.hint, session.pendingHint], [null, next])
-  session.hintRefused(hint("zero", "one"))
-  assert.equal(session.pendingHint, next, "another hint was refused, not this one")
+  session.hintDropped(hint("zero", "one"))
+  assert.equal(session.pendingHint, next, "another hint was dropped, not this one")
   session.hintArmed(next, "b")
   assert.deepEqual([session.hint, session.pendingHint], [{...next, deck: "b"}, null])
   session.hintWaits(next)
-  session.hintRefused(next)
+  session.hintDropped(next)
   assert.equal(session.pendingHint, null)
 })
 
@@ -82,7 +82,7 @@ test("Parar forgets everything that was coming, and keeps the set and what it pl
   session.hintArmed(hint("one", "two"), "b")
   session.hintWaits(hint("one", "three"))
   session.loadWaits(load("b", "two"))
-  session.ranDry("a", "one")
+  session.ranDry("a", "one", false)
   session.stopped()
   assert.deepEqual([session.lastPlayedId, session.hint, session.pendingHint, session.pendingLoad], [null, null, null, null])
   assert.deepEqual(session.report(desk("one", "two", null), null), {
@@ -218,10 +218,19 @@ test("a reconnect reports the DJ's own choice while it is still on the armed dec
 
 test("a set that ran dry asks for its next record once", () => {
   const session = playing()
-  session.ranDry("a", "one")
+  session.ranDry("a", "one", false)
+  const dry = {deck: "a", track_id: "one", failed: false}
   const asked = () => session.report(desk("one", null), null).ended
-  assert.deepEqual(asked(), {deck: "a", track_id: "one"})
-  assert.deepEqual(asked(), {deck: "a", track_id: "one"}, "asking for the report changes nothing")
+  assert.deepEqual([asked(), asked()], [dry, dry], "the report changes nothing")
+  assert.equal(session.report(desk("one", null), null).paused_deck, null, "a finished record is not a paused one")
   session.reported()
   assert.equal(asked(), null)
+})
+
+test("a set that ran dry goes on only with Auto, unless its record failed on air", () => {
+  for (const [auto, failed, asked] of [[true, false, true], [false, false, false], [false, true, true]]) {
+    const session = playing()
+    session.ranDry("a", "one", failed)
+    assert.equal(Boolean(session.report(desk("one", null, "a", auto), null).ended), asked, `auto ${auto}, failed ${failed}`)
+  }
 })
