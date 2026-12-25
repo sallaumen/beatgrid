@@ -146,8 +146,10 @@ export const DjConsole = {
           this.notice(`⚠ ${this.transitionName(planned)} não coube — a faixa acabou antes: corte seco`)
         },
         trackEnded: ({trackId}) => {
+          // Both records can run out before the reply to the last deck_started.
+          const {auto, hintReady} = this.engine.snapshot()
           this.session.ended()
-          this.pushEvent("track_ended", {track_id: trackId})
+          this.pushEvent("track_ended", {track_id: trackId, awaiting_next: auto && !hintReady})
           this.log("fim do set")
           this.playReserve(trackId)
         },
@@ -848,6 +850,13 @@ export const DjConsole = {
   // Executa uma carga vinda do servidor; false = deck ainda audível.
   applyLoad(load) {
     const {deck, track, autoplay, at_ms} = load
+    if (load.after_end) {
+      const snap = this.engine.snapshot()
+      if (!snap.auto || this.session.lastPlayedId || snap[snap.activeDeck]?.trackId !== load.after_end) {
+        this.session.loadDropped(load)
+        return true
+      }
+    }
     const loaded = this.engine.loadDeck(deck, track, {autoplay, atMs: at_ms || 0})
     if (loaded === "unchanged") return true
     if (!loaded) return false

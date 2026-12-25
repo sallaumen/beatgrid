@@ -21,6 +21,25 @@ test("a load queued over a failed record starts when its deck is free", () => {
   assert.deepEqual(loads, ["two"])
 })
 
+test("a late answer to an AUTO ending cannot start over a newer choice", () => {
+  for (const change of ["auto off", "stop", "play and pause", "change record"]) {
+    const snap = {activeDeck: "a", a: {trackId: "one"}, auto: true}
+    const session = createSetSession("baile")
+    const engine = {snapshot: () => snap, loadDeck: () => assert.fail(change)}
+    const hook = Object.assign(Object.create(DjConsole), {session, engine})
+    session.tookFloor("one", true)
+    session.ended()
+    const reply = {deck: "b", autoplay: true, after_end: "one", track: {id: "two"}}
+    session.loadWaits(reply)
+    if (change === "auto off") snap.auto = false
+    if (change === "stop") snap.activeDeck = null
+    if (change === "play and pause") session.tookFloor("one", true)
+    if (change === "change record") snap.a.trackId = "three"
+    assert.ok(hook.applyLoad(reply))
+    assert.equal(session.pendingLoad, null)
+  }
+})
+
 test("a record the DJ put on the floor withdraws the queued load", () => {
   const {hook, loads} = booth()
   hook.onAir("two")
