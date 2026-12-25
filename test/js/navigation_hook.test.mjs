@@ -50,7 +50,7 @@ function fixture(t, {mobile = true, hasCurrent = true} = {}) {
   const link = (href, top) => {
     const element = Object.assign(focusable(), {
       href,
-      closest: selector => selector === "#app-destinations a[href]" ? element : null,
+      closest: selector => selector.startsWith("#app-destinations a[href]") ? element : null,
       getBoundingClientRect: () => ({top: top - panel.scrollTop, bottom: top + 44 - panel.scrollTop}),
     })
     return element

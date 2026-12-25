@@ -21,6 +21,7 @@
 import "phoenix_html"
 // Establish Phoenix Socket and LiveView configuration.
 import {Socket} from "phoenix"
+import Arrival from "./arrival.js"
 import {LiveSocket} from "phoenix_live_view"
 import WhatsNew from "./whats_new.js"
 import NightPortrait from "./night_portrait.js"
@@ -35,7 +36,7 @@ const liveSocket = new LiveSocket("/live", Socket, {
   // The booth keeps playing behind another tab, so it must find its server again from there.
   reconnectWhenHidden: true,
   params: {_csrf_token: csrfToken},
-  hooks: {...colocatedHooks, StudioVocalPreview, NightPortrait, WhatsNew},
+  hooks: {...colocatedHooks, Arrival, StudioVocalPreview, NightPortrait, WhatsNew},
 })
 
 // Show progress bar on live navigation and form submits

@@ -32,7 +32,7 @@ export default {
     this.railResize.observe(this.panel)
 
     this.onClick = event => {
-      const link = event.target.closest("#app-destinations a[href]")
+      const link = event.target.closest("#app-destinations a[href], #arrival a[href]")
       if (link && (event.defaultPrevented || event.button !== 0 ||
           event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return
 

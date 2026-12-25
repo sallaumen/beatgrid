@@ -279,11 +279,32 @@ defmodule BeatgridWeb.DiscotecagemLive do
         %{"set_id" => set_id, "track_id" => id} = params,
         %{assigns: %{set: %{id: set_id} = set}} = socket
       ) do
+    quiet = params["quiet"] == true
+
     with {:ok, place} <- queue_place(params),
          %{} = track <- get_track(id),
-         {:ok, added} <- queue_add(socket.assigns, track, place) do
-      {:noreply, announce_queue(socket, added, if(place == :next, do: :next, else: :added))}
+         false <- quiet and on_air_recording?(socket, track.id),
+         {:ok, added, seat} <- queue_add(socket.assigns, track, place) do
+      socket = announce_queue(socket, added, if(quiet or place == :next, do: :next, else: :added))
+
+      if quiet do
+        key = playback_id(added)
+        entry = in_set_entry(socket, key)
+        {:reply, %{id: key, position: entry && entry.position, seat: seat}, socket}
+      else
+        {:noreply, socket}
+      end
     else
+      true ->
+        {:reply, %{error: "Essa é a faixa no ar."}, socket}
+
+      {:error, %{code: :stale_order}} when quiet ->
+        {:reply, %{error: "A fila mudou. Confira a ordem."},
+         refresh_queue(socket, BoothQueue.entries(set))}
+
+      _when_missing when quiet ->
+        {:reply, %{error: "Não foi possível colocar na fila."}, socket}
+
       :invalid ->
         {:noreply, socket}
 
@@ -300,12 +321,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   def handle_event(
         "queue_move",
-        %{"set_id" => set_id, "track_id" => id, "to" => to},
+        %{"set_id" => set_id, "track_id" => id, "to" => to} = params,
         %{assigns: %{set: %{id: set_id} = set}} = socket
       ) do
     with %{track: track} <- in_set_entry(socket, id),
          {:ok, position} <- queue_place(%{"to" => to}),
-         {:ok, _ordinal} <- BoothQueue.move(set, id, position, :booth) do
+         {:ok, _ordinal} <-
+           BoothQueue.move(set, id, position, queue_order(params), :booth) do
       {:noreply, announce_queue(socket, track, :moved)}
     else
       _stale -> {:noreply, refresh_queue(socket, BoothQueue.entries(set))}
@@ -314,7 +336,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   def handle_event(
         "queue_remove",
-        %{"set_id" => set_id, "track_id" => id},
+        %{"set_id" => set_id, "track_id" => id} = params,
         %{assigns: %{set: %{id: set_id} = set, place: %{on_air: on_air}}} = socket
       ) do
     case in_set_entry(socket, id) do
@@ -322,7 +344,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         {:noreply, put_flash(socket, :error, "A faixa no ar não sai da fila.")}
 
       %{track: track} ->
-        case BoothQueue.remove(set, track, :booth) do
+        case BoothQueue.remove(set, track, queue_order(params), :booth) do
           {:ok, undo} ->
             socket = assign(socket, queue_undo: Map.put(undo, :token, Ecto.UUID.generate()))
             {:noreply, announce_queue(socket, track, :removed)}
@@ -1274,6 +1296,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp refresh_opening(socket, _id), do: socket
 
+  # Arrival is the only caller that builds its own Undo from the visible queue.
+  defp queue_place(%{"quiet" => true, "at" => "next", "order" => order}) when is_list(order),
+    do: {:ok, {:next, order}}
+
+  defp queue_place(%{"quiet" => true}), do: :invalid
   defp queue_place(%{"at" => "end"}), do: {:ok, :end}
   defp queue_place(%{"at" => "next"}), do: {:ok, :next}
 
@@ -1286,15 +1313,30 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp queue_place(_params), do: :invalid
 
+  defp on_air_recording?(socket, id) do
+    case in_set_entry(socket, socket.assigns.place.on_air) do
+      %{track: %{id: ^id}} -> true
+      _ -> false
+    end
+  end
+
+  defp queue_order(%{"seat" => seat, "track_id" => id, "order" => order}),
+    do: {:seat, id, seat, order}
+
+  defp queue_order(params), do: Map.get(params, "order", :unchecked)
+
   defp queue_add(assigns, track, place) do
-    BoothQueue.add(
-      assigns.set,
-      track,
-      place,
-      assigns.place.on_air,
-      Place.predecessors(assigns.place, track.id),
-      :booth
-    )
+    case BoothQueue.add(
+           assigns.set,
+           track,
+           place,
+           assigns.place.on_air,
+           Place.predecessors(assigns.place, track.id),
+           :booth
+         ) do
+      {:ok, added} -> {:ok, added, nil}
+      result -> result
+    end
   end
 
   # Reloads now (the set_changed broadcast arrives after this reply) so the

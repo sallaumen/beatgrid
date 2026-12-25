@@ -86,40 +86,51 @@ defmodule Beatgrid.Workers.DownloadWorker do
         :invalid -> url
       end
 
-    case acquire_track(url, args) do
-      {:ok, track} ->
-        with :ok <- PlaylistSets.complete(url, track),
-             {:ok, _} <- DownloadRecommendations.complete(job) do
-          YouTube.broadcast_tick()
-        end
-
-      {:error, %Beatgrid.Error{code: :rate_limited} = error} ->
-        wait_out_limit(job)
-        {:error, error}
-
-      {:error, %Beatgrid.Error{code: code} = error}
-      when code in [:video_unavailable, :verification_required, :invalid_link] ->
-        {:cancel, error}
-
-      {:error, reason} ->
-        {:error, reason}
+    with {:ok, track, reused?} <- acquire_track(url, args),
+         :ok <- PlaylistSets.complete(url, track),
+         {:ok, _} <- DownloadRecommendations.complete(job) do
+      :ok = YouTube.track_arrived(job, track.id, reused?)
+      YouTube.broadcast_tick()
+    else
+      {:error, reason} -> failed(job, reason)
     end
+  end
+
+  defp failed(job, %Beatgrid.Error{code: code} = error)
+       when code in [:video_unavailable, :verification_required, :invalid_link] do
+    YouTube.download_failed(job, code)
+    {:cancel, error}
+  end
+
+  defp failed(job, reason) do
+    limit =
+      case reason do
+        %Beatgrid.Error{code: :rate_limited} -> wait_out_limit(job)
+        _ -> job.max_attempts
+      end
+
+    if job.attempt >= limit, do: YouTube.download_failed(job, :exhausted)
+    {:error, reason}
   end
 
   defp wait_out_limit(job) do
     max_attempts = min(job.max_attempts + 1, @attempts_with_limits)
-    Oban.update_job(job, %{max_attempts: max_attempts})
-
+    update = Oban.update_job(job, %{max_attempts: max_attempts})
     if job.priority == 1, do: Jobs.hold_batch_downloads(300)
+
+    case update do
+      {:ok, updated} -> updated.max_attempts
+      {:error, _} -> job.max_attempts
+    end
   end
 
   defp acquire_track(url, args) do
     with {:video, video} <- Link.parse(url),
          id when is_binary(id) <- PlaylistMatches.by_video([video])[video],
          %{} = track <- Tracks.get(id) do
-      {:ok, track}
+      {:ok, track, true}
     else
-      _ -> YouTube.download_track(url, playlist(args))
+      _ -> YouTube.download_recording(url, playlist(args))
     end
   end
 

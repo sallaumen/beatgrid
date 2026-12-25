@@ -261,3 +261,88 @@ test("a song found over the booth joins the open queue and the booth says where"
   editor.destroy()
   delete globalThis.MutationObserver
 })
+
+test("a request answers only its own card, and a newer order refuses undo", async () => {
+  const booth = new EventTarget(), sent = [], said = []
+  const desk = {dataset: {setId: "dance"}}
+  const rows = [{dataset: {trackId: "air", position: "1"}, matches: () => true}]
+  booth.querySelector = selector => ({
+    "#dj-console": desk, "#dj-queue-track-air": rows[0],
+    "#dj-queue-list": {querySelectorAll: () => rows},
+  })[selector] ?? null
+  const editor = mountQueueEdit(booth, async (event, payload) => {
+    sent.push([event, payload])
+    rows.push({dataset: {trackId: "song", position: "2"}})
+    return {id: "song", position: 2}
+  }, text => said.push(text))
+  const request = async (track, undo) => {
+    let reply
+    const detail = {track, at: "next", quiet: true, undo, answer: result => { reply = result }}
+    booth.dispatchEvent(Object.assign(new Event("beatgrid:queue"), {detail}))
+    await new Promise(setImmediate)
+    return reply
+  }
+  assert.equal((await request("air"))?.error, "Essa é a faixa no ar.")
+  const result = await request("song")
+  assert.equal(result.position, 2)
+  assert.equal(sent.length, 1)
+  rows.push({dataset: {trackId: "later", position: "3"}})
+  assert.match((await request("song", result.undo)).error, /fila mudou/)
+  assert.equal(sent.length, 1)
+  assert.deepEqual(said, [])
+  editor.destroy()
+})
+
+test("a request sends the pre-click order so a competing add cannot grant it Undo", async () => {
+  const booth = new EventTarget()
+  const before = ["air", "later"]
+  let order = before
+  booth.querySelector = selector => ({
+    "#dj-console": {dataset: {setId: "dance"}},
+    "#dj-queue-list": {querySelectorAll: () => order.map(trackId => ({dataset: {trackId}}))},
+  })[selector] ?? null
+  let sent
+  const editor = mountQueueEdit(booth, async (_event, payload) => {
+    sent = payload
+    // Another tab has already committed the same song in the same position.
+    order = ["air", "song", "later"]
+    if (payload.order && payload.order.join() !== order.join()) return {error: "A fila mudou."}
+    return {id: "song", position: 2}
+  })
+  const result = await new Promise(answer => {
+    const detail = {track: "song", at: "next", quiet: true, answer}
+    booth.dispatchEvent(new CustomEvent("beatgrid:queue", {detail}))
+  })
+  editor.destroy()
+  assert.equal(result.undo, undefined, "the song belongs to the other tab's edit")
+  assert.deepEqual(sent.order, before)
+  assert.match(result.error, /fila mudou/)
+})
+
+for (const existing of [true, false]) {
+  test(`request Undo sends the order it saw before ${existing ? "moving" : "removing"} a seat`, async () => {
+    const booth = new EventTarget(), sent = []
+    const before = existing ? ["air", "later", "song"] : ["air", "later"]
+    const committed = ["air", "song", "later"]
+    let order = before
+    booth.querySelector = selector => ({
+      "#dj-console": {dataset: {setId: "dance"}},
+      "#dj-queue-list": {querySelectorAll: () => order.map(trackId => ({dataset: {trackId}}))},
+    })[selector] ?? null
+    const editor = mountQueueEdit(booth, async (event, payload) => {
+      sent.push([event, payload])
+      order = event === "queue_add" ? committed : before
+      return {id: "song", position: 2, seat: "original"}
+    })
+    const request = undo => new Promise(answer => {
+      const detail = {track: "song", at: "next", quiet: true, undo, answer}
+      booth.dispatchEvent(new CustomEvent("beatgrid:queue", {detail}))
+    })
+    const result = await request()
+    assert.deepEqual(await request(result.undo), {restored: true})
+    assert.equal(sent[1][0], existing ? "queue_move" : "queue_remove")
+    assert.equal(sent[1][1].seat, "original")
+    assert.deepEqual(sent[1][1].order, committed, "the server must detect a newer edit after dispatch")
+    editor.destroy()
+  })
+}

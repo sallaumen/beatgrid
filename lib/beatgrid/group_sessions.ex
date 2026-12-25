@@ -97,8 +97,8 @@ defmodule Beatgrid.GroupSessions do
     end)
   end
 
-  def move(session, key, position, :booth) do
-    edit(session, fn slots ->
+  def move(session, key, position, order \\ :unchecked, :booth) do
+    edit(session, order, fn slots ->
       with index when is_integer(index) <- index_for(slots, key),
            true <- position in 1..length(slots) do
         {slot, rest} = List.pop_at(slots, index)
@@ -109,8 +109,8 @@ defmodule Beatgrid.GroupSessions do
     end)
   end
 
-  def remove(session, track, :booth) do
-    edit(session, fn slots ->
+  def remove(session, track, order \\ :unchecked, :booth) do
+    edit(session, order, fn slots ->
       case index_for(slots, Track.playback_id(track)) do
         nil ->
           failure(:stale_order)
@@ -130,12 +130,8 @@ defmodule Beatgrid.GroupSessions do
 
   def restore(session, seat, order, :booth) do
     result =
-      edit(session, fn slots ->
-        if Enum.map(slots, &Session.key/1) == order do
-          {:ok, List.insert_at(slots, seat.position - 1, seat.slot), :restored}
-        else
-          failure(:stale_order)
-        end
+      edit(session, order, fn slots ->
+        {:ok, List.insert_at(slots, seat.position - 1, seat.slot), :restored}
       end)
 
     with {:ok, :restored} <- result, do: :ok
@@ -158,8 +154,14 @@ defmodule Beatgrid.GroupSessions do
   air or, when that one is not in the queue, after its nearest surviving predecessor.
   """
   def add(session, track, place, pointer, predecessors, :booth) do
-    edit(session, fn slots ->
-      position = insert_position(slots, place, [pointer | predecessors || []])
+    {target, order} =
+      case place do
+        {:next, order} -> {:next, order}
+        other -> {other, :unchecked}
+      end
+
+    edit(session, order, fn slots ->
+      position = insert_position(slots, target, [pointer | predecessors || []])
 
       if position in 1..(length(slots) + 1) do
         slot = %{
@@ -196,11 +198,19 @@ defmodule Beatgrid.GroupSessions do
 
   defp index_for(slots, key), do: Enum.find_index(slots, &(Session.key(&1) == key))
 
-  defp edit(%Session{id: id, group_id: group_id}, change) do
+  defp check_order(_slots, :unchecked), do: :ok
+
+  defp check_order(slots, order) do
+    if Enum.map(slots, &Session.key/1) == order, do: :ok, else: failure(:stale_order)
+  end
+
+  defp edit(%Session{id: id, group_id: group_id}, order \\ :unchecked, change) do
     result =
       Repo.transact(fn ->
         with %Session{} = session <- SessionQuery.lock(id),
-             {:ok, slots, value} <- session.slots |> SessionQuery.surviving() |> change.(),
+             current = SessionQuery.surviving(session.slots),
+             :ok <- check_order(current, order),
+             {:ok, slots, value} <- change.(current),
              {:ok, _} <- session |> Session.changeset(%{slots: slots}) |> Repo.update() do
           {:ok, value}
         else

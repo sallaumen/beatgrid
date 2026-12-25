@@ -1,0 +1,103 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import Arrival from "../../assets/js/arrival.js"
+import Navigation from "../../assets/js/navigation.js"
+
+function globals(t, values) {
+  for (const [key, value] of Object.entries(values)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, {configurable: true, value})
+    t.after(() => old ? Object.defineProperty(globalThis, key, old) : delete globalThis[key])
+  }
+}
+
+function booth(t) {
+  t.mock.timers.enable({apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000})
+  const desk = new EventTarget(), win = new EventTarget(), queued = [], pushes = [], storage = new Map()
+  const panel = {
+    children: [],
+    replaceChildren(...nodes) { this.children = nodes },
+    querySelector(selector) { return this.children.find(node => node.tagName === selector) },
+  }
+  const card = {getClientRects: () => [{}], querySelector: () => ({getClientRects: () => [{}]})}
+  const nodes = {"dj-booth": desk, "dj-console": {dataset: {setId: "dance"}}, "arrival-confirmation": panel}
+  globals(t, {
+    window: win,
+    sessionStorage: {setItem: (k, v) => storage.set(k, v), getItem: k => storage.get(k) ?? null, removeItem: k => storage.delete(k)},
+    document: {
+      createElement: tagName => ({tagName, dataset: {}}),
+      getElementById: id => nodes[id] ?? null,
+      querySelector: selector => selector[0] === "#" ? nodes[selector.slice(1)] ?? null : null,
+    },
+    location: {pathname: "/discotecagem", search: ""},
+    MutationObserver: class { observe() {} disconnect() {} },
+  })
+  desk.addEventListener("beatgrid:queue", ({detail}) => {
+    queued.push(detail.undo ? "undo " + detail.undo.id : detail.track)
+    detail.answer({id: detail.track, position: 2, undo: {set: "dance", id: detail.track, order: [], before: []}})
+  })
+  const el = Object.assign(new EventTarget(), {
+    dataset: {},
+    querySelector: selector => selector === ".arrival-card" ? (el.dataset.job ? card : null)
+      : selector === "#arrival-confirmation" ? panel : null,
+  })
+  const mount = onPush => {
+    const hook = Object.assign(Object.create(Arrival), {
+      el, liveSocket: {isConnected: () => true},
+      pushEvent(name, args) { pushes.push([name, args]); onPush?.(name, args) },
+    })
+    hook.mounted()
+    t.after(() => hook.destroyed())
+    return hook
+  }
+  const show = (hook, job, track) => {
+    Object.assign(el.dataset, {job, track, title: track})
+    hook.updated()
+  }
+  const key = k => win.dispatchEvent(Object.assign(new Event("keydown", {cancelable: true}), {key: k}))
+  return {el, mount, show, key, queued, pushes, panel, tick: ms => t.mock.timers.tick(ms)}
+}
+
+test("a request nobody answered yet survives a dropped connection", t => {
+  const {el, mount, show, pushes} = booth(t)
+  const hook = mount((name, args) => {
+    // ArrivalLive.handle_event("recover"): results after `since`, or the very job named.
+    if (name === "recover" && args.job === 1) Object.assign(el.dataset, {job: "1", track: "song"})
+  })
+  show(hook, "1", "song")
+  hook.disconnected()
+  // The new server process renders no card.
+  delete el.dataset.job
+  delete el.dataset.track
+  hook.updated()
+  hook.reconnected()
+  hook.updated()
+  assert.equal(el.dataset.job, "1", "recover asked for " + JSON.stringify(pushes))
+})
+
+test("a link in the arrival card opens beside a booth that is playing", t => {
+  const nodes = {"dj-audio-a": {paused: false, ended: false}}
+  const toggle = {getClientRects: () => [], setAttribute() {}}
+  const panel = {querySelector: () => null}
+  let hook
+  t.after(() => hook.destroyed())
+  globals(t, {
+    window: Object.assign(new EventTarget(), {ResizeObserver: class { observe() {} disconnect() {} }}),
+    document: {getElementById: id => nodes[id] ?? null},
+  })
+  const nav = Object.assign(new EventTarget(), {
+    querySelector: selector => selector === "#mobile-nav-toggle" ? toggle : panel,
+  })
+  hook = Object.assign(Object.create(Navigation), {el: nav})
+  hook.mounted()
+  for (const place of ["#app-destinations", "#arrival"]) {
+    const link = {
+      href: "https://beatgrid.test/jobs", target: "", dataset: {},
+      closest: selectors => selectors.split(",").some(s => s.trim() === place + " a[href]") ? link : null,
+    }
+    const event = new Event("click", {cancelable: true})
+    Object.defineProperties(event, {target: {value: link}, button: {value: 0}})
+    nav.dispatchEvent(event)
+    assert.equal(link.target, "_blank", place + ": LiveView would replace the booth and destroy its decks")
+  }
+})
