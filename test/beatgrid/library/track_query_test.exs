@@ -257,6 +257,24 @@ defmodule Beatgrid.Library.TrackQueryTest do
                TrackQuery.library_page(%{search: "quero xodó", lyrics: true})
     end
 
+    test "a song name left only in the YouTube title is searchable, with or without accents" do
+      track =
+        insert(:track,
+          tag_title: "Mariana Aydar",
+          norm_title: "mariana aydar",
+          raw_tags: %{"youtube_title" => "Mariana Aydar | Te Faço um Cafuné (Ao Vivo)"}
+        )
+
+      insert(:track, norm_title: "outra", raw_tags: %{"youtube_title" => "Outra"})
+
+      for phrase <- ["cafuné", "cafune", "te faço um cafuné", "vivo mariana"] do
+        assert TrackQuery.library_ids(%{search: phrase}) == [track.id]
+      end
+
+      assert [%{id: id}] = TrackQuery.find_present("cafune", 5)
+      assert id == track.id
+    end
+
     test "a 16-byte artist name is searchable as text" do
       artist = "Forro dos Santos"
       track = insert(:track, tag_artist: artist, norm_artist: "forro dos santos")

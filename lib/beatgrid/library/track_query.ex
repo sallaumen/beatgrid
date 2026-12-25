@@ -367,8 +367,8 @@ defmodule Beatgrid.Library.TrackQuery do
   value — Soundcharts, falling back to detected for bpm; energy is Soundcharts-only
   and the UI sends 0–100), `camelot` (+ `camelot_compatible` to widen to the
   harmonic neighbors), `unclassified` (no genre folder), `search` (the phrase as
-  typed, or its words in any order, each starting a word of the artist or the
-  title). Used by the Biblioteca screen.
+  typed, or its words in any order, each starting a word of the artist, the title
+  or the original YouTube title). Used by the Biblioteca screen.
 
   With `lyrics: true` the search also finds a track by a sung phrase, and each
   track found that way carries the matching lines in `lyric_hits`; `lyric_only`
@@ -741,11 +741,24 @@ defmodule Beatgrid.Library.TrackQuery do
     end
   end
 
+  # An "Artista | Música" download is titled after the artist; only the original
+  # YouTube title still names the song.
   defp word_start(word) do
-    dynamic(
-      [t],
-      ilike(fragment("concat_ws(' ', '', ?, ?)", t.norm_artist, t.norm_title), ^"% #{word}%")
-    )
+    youtube =
+      TrackLyricsQuery.folded(dynamic([t], fragment("?->>'youtube_title'", t.raw_tags)))
+
+    names =
+      dynamic(
+        [t],
+        fragment(
+          "concat_ws(' ', '', ?, ?, regexp_replace(?, '[^a-z0-9]+', ' ', 'g'))",
+          t.norm_artist,
+          t.norm_title,
+          ^youtube
+        )
+      )
+
+    dynamic(ilike(^names, ^"% #{word}%"))
   end
 
   defp text_match(term) do
@@ -1078,14 +1091,14 @@ defmodule Beatgrid.Library.TrackQuery do
   end
 
   @doc """
-  Present tracks matching every word of `term` in the artist or the title, at most
-  `limit`. A title that starts with the term comes first.
+  Present tracks matching every word of `term` in the artist, the title or the original
+  YouTube title, at most `limit`. A title that starts with the term comes first.
   """
   @spec find_present(String.t(), pos_integer()) :: [Track.t()]
   def find_present(term, limit) do
     term
     |> String.split()
-    |> Enum.reduce(where(Track, [t], t.status == :present), &where(&2, ^text_match(&1)))
+    |> Enum.reduce(where(Track, [t], t.status == :present), &where(&2, ^search_match(&1)))
     |> order_by([t],
       desc:
         fragment("strpos(lower(coalesce(?, ?)), lower(?)) = 1", t.tag_title, t.filename, ^term),
