@@ -734,7 +734,11 @@ for (const [why, spoil] of [["broke", b => { b.error = {code: 3} }], ["played to
     spoil(b)
     engine.loadDeck("b", track("two"), {autoplay: true})
     assert.equal(opened, 1)
+  })
+}
+
 // The DJ starts the next record behind the closed fader and the one the room hears is over first.
+
 for (const [auto, what, on] of [[true, "ended", "b"], [false, "ended", null], [false, "error", "b"]]) {
   test(`the record the room heard is over (${what}, Auto ${auto ? "on" : "off"}): the one behind the fader ${on ? "is heard" : "waits for the hand"}`, async t => {
     const {engine, a, run} = await onAir(t)
