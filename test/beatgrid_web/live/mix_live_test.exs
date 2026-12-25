@@ -306,6 +306,27 @@ defmodule BeatgridWeb.MixLiveTest do
     refute html =~ "180:00"
   end
 
+  test "the final untitled chapter reaches the recording end even without an explicit stop", %{
+    conn: conn
+  } do
+    mix =
+      insert(:mix, status: :ready, duration_ms: 500_000, audio_path: "set.mp3", wave: <<0, 1>>)
+
+    insert(:mix_segment, mix: mix, title: "Início", start_ms: 0, end_ms: 396_000)
+    last = insert(:mix_segment, mix: mix, position: 1, start_ms: 396_000, end_ms: nil)
+    {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}")
+
+    marker = "[data-segment-marker][data-start-ms='396000'][data-end-ms='500000']"
+
+    assert has_element?(
+             view,
+             marker <> "[data-state=untitled][href='#segment-metadata-#{last.id}']"
+           )
+
+    assert has_element?(view, "[data-wave-untitled]", "1 sem título")
+    assert has_element?(view, "[data-seg][data-start-ms='396000'][data-end-ms='500000']", "1:44")
+  end
+
   test "an old recording gets one trace request, and wave events preserve the name editor", %{
     conn: conn
   } do
