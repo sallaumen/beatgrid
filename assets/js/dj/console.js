@@ -581,8 +581,13 @@ export const DjConsole = {
   // A record the server armed and never finished sending is armed again from the copy here.
   releaseUnloaded() {
     const {hint, pendingHint, lastPlayedId} = this.session
-    if (!lastPlayedId || !this.reserve.after(lastPlayedId)) return
+    if (!lastPlayedId) return
     this.session.hintDropped(pendingHint)
+    if (!this.reserve.after(lastPlayedId)) {
+      // Nobody can send that file now: it must not take the deck of a record that still runs.
+      if (pendingHint && !hint) this.engine.clearHint()
+      return
+    }
     const deck = hint && this.engine.decks[hint.deck]
     if (!deck || deck.audible() || (deck.ready() && !deck.el.error)) return
     this.session.hintGone()
