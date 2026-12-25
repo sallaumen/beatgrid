@@ -48,18 +48,14 @@ defmodule Beatgrid.Audio.FfmpegLoudness do
           {:ok, %{lufs: float(), true_peak: float() | nil, lra: float() | nil}}
           | {:error, :no_loudness_data}
   def parse(output) do
-    # loudnorm prints a single flat JSON object (no nested braces). Match flat
-    # `{...}` blocks and take the last, so a stray brace in earlier ffmpeg log lines
-    # can't swallow it.
-    with [json] <- output |> then(&Regex.scan(~r/\{[^{}]*\}/s, &1)) |> List.last(),
+    # Earlier metadata can contain arbitrary JSON. Only the final filter
+    # report can authorize gain, and it must contain a measured peak.
+    with [_, _ | _] = sections <- Regex.split(~r/^\[Parsed_loudnorm_\d+ @ [^\]\r\n]+\]/m, output),
+         [json] <- Regex.run(~r/\A\s*\{[^{}]*\}/, List.last(sections)),
          {:ok, map} <- Jason.decode(json),
-         {lufs, _} <- to_float(map["input_i"]) do
-      {:ok,
-       %{
-         lufs: lufs,
-         true_peak: optional_float(map["input_tp"]),
-         lra: optional_float(map["input_lra"])
-       }}
+         {lufs, ""} <- to_float(map["input_i"]),
+         {peak, ""} <- to_float(map["input_tp"]) do
+      {:ok, %{lufs: lufs, true_peak: peak, lra: optional_float(map["input_lra"])}}
     else
       _ -> {:error, :no_loudness_data}
     end
@@ -69,12 +65,12 @@ defmodule Beatgrid.Audio.FfmpegLoudness do
     Application.get_env(:beatgrid, __MODULE__, [])[:timeout_ms] || @default_timeout_ms
   end
 
-  defp to_float(nil), do: :error
   defp to_float(s) when is_binary(s), do: Float.parse(s)
+  defp to_float(_), do: :error
 
   defp optional_float(s) do
     case to_float(s) do
-      {f, _} -> f
+      {f, ""} -> f
       _ -> nil
     end
   end

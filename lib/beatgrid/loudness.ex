@@ -457,12 +457,21 @@ defmodule Beatgrid.Loudness do
     with :ok <- FileCopy.copy(paths.original, paths.stage),
          :ok <- @gain_adapter.apply(paths.stage, gain),
          {:ok, lufs, peak} <- measure_now(paths.stage),
+         :ok <- check_boost(gain, peak),
          :ok <- prepare_publication(paths.stage, paths.ready),
          {:ok, updated} <- publish_gain(track, paths, gain, batch_id, {lufs, peak}) do
       prune_backups(track)
       {:ok, updated}
     end
   end
+
+  # The encoder may apply a larger discrete step than the requested gain.
+  defp check_boost(gain, nil) when gain > 0, do: {:error, :loudness_not_measured}
+
+  defp check_boost(gain, peak) when gain > 0 and peak > @ceiling_dbtp,
+    do: {:error, :peak_above_ceiling}
+
+  defp check_boost(_gain, _peak), do: :ok
 
   defp publish_gain(track, paths, gain, batch_id, {lufs, peak}) do
     attrs = %{

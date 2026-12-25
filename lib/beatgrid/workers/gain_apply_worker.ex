@@ -12,7 +12,13 @@ defmodule Beatgrid.Workers.GainApplyWorker do
   alias Beatgrid.Loudness
 
   # Failures no retry can fix: they cancel instead of burning the attempts.
-  @permanent [:ffmpeg_not_found, :unsupported_format, :loudness_not_measured, :track_unavailable]
+  @permanent [
+    :ffmpeg_not_found,
+    :unsupported_format,
+    :loudness_not_measured,
+    :track_unavailable,
+    :peak_above_ceiling
+  ]
 
   @spec enqueue(Ecto.UUID.t(), Ecto.UUID.t(), keyword()) ::
           {:ok, Oban.Job.t()} | {:error, term()}
