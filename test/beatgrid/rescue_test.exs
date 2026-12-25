@@ -836,6 +836,22 @@ defmodule Beatgrid.RescueTest do
       assert %{integrity_status: :missing_file} = Library.Tracks.get(adopted.id)
     end
 
+    test "a fresh scan cannot give an unrelated recording the adopted copy's return path", ctx do
+      judge_files()
+      rel = Path.relative_to(ctx.conflict, root())
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :folder, rel)
+      path = Path.join(root(), adopted.rel_path)
+      File.write!(path, "another-source")
+      assert {:ok, %{failed: []}} = Library.Scanner.scan(root(), mark_missing: true)
+      current = Library.Tracks.get(adopted.id)
+      assert current.content_sha256 == Library.FileInfo.sha256(path)
+      refute current.content_sha256 == adopted.content_sha256
+
+      assert {:error, :undo_failed} = Rescue.undo_adoption(current)
+      assert File.read!(path) == "another-source"
+      refute File.exists?(ctx.conflict)
+    end
+
     test "undo cannot send a different file back to the conflict folder", ctx do
       rel = Path.relative_to(ctx.conflict, root())
       judge_files()

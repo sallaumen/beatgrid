@@ -73,6 +73,55 @@ defmodule Beatgrid.OperationsTest do
     end
   end
 
+  describe "recording operations in one millisecond" do
+    @earlier "019b76da-a800-7000-8000-000000000002"
+    @later "019b76da-a800-7000-8000-000000000001"
+
+    defp record_at_tick(track, kind, id) do
+      Repo.insert!(%Operations.Operation{
+        track_id: track.id,
+        kind: kind,
+        id: id,
+        batch_id: id,
+        inserted_at: ~U[2026-01-01 00:00:00Z]
+      })
+    end
+
+    test "the backup and the panel select the last gain, not the greater random suffix" do
+      track = insert(:track)
+      first = record_at_tick(track, :gain, @earlier)
+      last = record_at_tick(track, :gain, @later)
+      assert Operations.latest_gain_operation(track.id).id == last.id
+      assert [batch] = Operations.gain_batches()
+      assert batch.batch_ids == [last.id, first.id]
+    end
+
+    test "restoring the first gain supersedes the adoption that came after it" do
+      track = insert(:track)
+      gain = record_at_tick(track, :gain, @earlier)
+      record_at_tick(track, :adopt, @later)
+      assert Operations.adopted_since?(gain)
+      assert :ok = Operations.supersede_adoption(gain)
+      assert Operations.latest_adoption(track.id).status == :failed
+    end
+
+    test "a gain applied to the adopted copy does not supersede it" do
+      track = insert(:track)
+      record_at_tick(track, :adopt, @earlier)
+      gain = record_at_tick(track, :gain, @later)
+      refute Operations.adopted_since?(gain)
+      assert :ok = Operations.supersede_adoption(gain)
+      assert Operations.latest_adoption(track.id).status == :applied
+    end
+
+    test "the latest adoption belongs to the last operation" do
+      track = insert(:track)
+      record_at_tick(track, :adopt, @earlier)
+      last = record_at_tick(track, :adopt, @later)
+      assert Operations.latest_adoption(track.id).id == last.id
+    end
+  end
+
   describe "recent_batches/1" do
     test "groups the disk writes into batches a DJ can still undo" do
       track = insert(:track)
