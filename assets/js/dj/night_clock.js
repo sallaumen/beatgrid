@@ -1,4 +1,6 @@
 // This map forecasts the queue. It never drives a deck or decides a transition.
+import {countdownTime, listeningMs} from "./passage_clock.js"
+
 const MINUTE = 60_000
 const MIN_SCALE = 44 / MINUTE
 const duration = record => record.ms > 0 ? record.ms : 3 * MINUTE
@@ -84,6 +86,13 @@ export function suggestedDeadline(startMs, hhmm) {
   deadline.setHours(hour, minute, 0, 0)
   if (deadline < startMs) deadline.setDate(deadline.getDate() + 1)
   return Number.isNaN(deadline.getTime()) ? null : deadline.getTime()
+}
+
+// What is left until the passage, in the room's time like the Próxima card: the pitch
+// changes it and a loop holds it.
+export function passageIn(deck, sourceMs) {
+  if (deck.loop.on) return ["espera", "Loop ligado"]
+  return [countdownTime(Math.max(0, listeningMs(deck, sourceMs))), "Passagem em"]
 }
 
 // A move inserts into the remaining occurrences, not the original queue.

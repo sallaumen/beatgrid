@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {nightEnd, packLines, suggestedDeadline, widthOf} from "../../assets/js/dj/night_clock.js"
+import {nightEnd, packLines, passageIn, suggestedDeadline, widthOf} from "../../assets/js/dj/night_clock.js"
 
 const minute = 60_000
 const record = (id, ms, options = {}) => Object.freeze({
@@ -102,4 +102,13 @@ test("deadline balance agrees with the two displayed minute clocks", async () =>
   const limit = new Date(2026, 0, 1, 1, 45).getTime()
   assert.equal(minutesPast(limit + 60 * minute + 59_999, limit), 60)
   assert.equal(minutesPast(limit - 1, limit), -1)
+})
+
+test("the passage is counted in the room's time, and a loop holds it", () => {
+  const deck = (rate, on = false) => ({playbackRate: rate, loop: {on}})
+  assert.deepEqual(passageIn(deck(1), 60_000), ["1:00", "Passagem em"])
+  assert.deepEqual(passageIn(deck(1.2), 60_000), ["0:50", "Passagem em"])
+  assert.deepEqual(passageIn(deck(1), 59_100), ["1:00", "Passagem em"], "rounds up like the Próxima card")
+  assert.deepEqual(passageIn(deck(1), -500), ["0:00", "Passagem em"])
+  assert.deepEqual(passageIn(deck(1, true), 60_000), ["espera", "Loop ligado"])
 })

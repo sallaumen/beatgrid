@@ -2,7 +2,7 @@
 // playback. A session can keep crossing the map even when LiveView is away.
 import {fmt, paintText} from "./paint.js"
 import {levelsOf, loudness, mountWaveReader} from "../wave_reader.js"
-import {minutesPast, nightEnd, nextPosition, packLines, suggestedDeadline, widthOf} from "./night_clock.js"
+import {minutesPast, nightEnd, nextPosition, packLines, passageIn, suggestedDeadline, widthOf} from "./night_clock.js"
 
 const two = n => String(n).padStart(2, "0")
 const clock = ms => {
@@ -84,7 +84,7 @@ const storage = id => "beatgrid:night-end:" + id
 const keys = ["j", "k", "Enter", "Delete", "Backspace", "Escape"]
 const offline = "Sem conexão. Tente quando voltar."
 
-export function mountNight({booth, engine, session, push, connected, openSources, showDesk}) {
+export function mountNight({booth, engine, session, push, connected, wide, openSources, showDesk}) {
   const doc = booth.ownerDocument
   const root = booth.querySelector("#dj-night")
   const queue = () => booth.querySelector("#dj-queue-list")
@@ -156,7 +156,8 @@ export function mountNight({booth, engine, session, push, connected, openSources
     for (const r of records) cells.set(r.id, tune(r))
     cells.get(selected)?.el.setAttribute("data-selected", "")
     empty.hidden = !!records.length
-    empty.textContent = !set ? "Escolha um set ou grupo para ver a noite." : "Fila vazia. Abra Faixas e use + para pôr músicas."
+    empty.textContent = !set ? "Escolha um set ou grupo para ver a noite." : wide.matches ? "Fila vazia. Abra Faixas e use + para pôr músicas." :
+      "Fila vazia. Volte à cabine e use + na Biblioteca."
     strip.hidden = score.hidden = lens.hidden = !records.length
     layout()
     if (old.size) {
@@ -174,7 +175,9 @@ export function mountNight({booth, engine, session, push, connected, openSources
   function layout() {
     if (!active || !records.length || !score.clientWidth) return
     const width = score.clientWidth - 62
-    const {lines: groups, pxPerMs} = packLines(records, width, score.clientHeight)
+    // A phone reads the night as a list, one song a row; its width no longer means time.
+    const {lines: groups, pxPerMs} = wide.matches ? packLines(records, width, score.clientHeight) :
+      {lines: records.map(r => [r]), pxPerMs: Infinity}
     const focused = doc.activeElement.closest?.(".night-tune")?.dataset.key
     lines = groups.map(group => {
       const el = node("div", "night-line")
@@ -220,7 +223,8 @@ export function mountNight({booth, engine, session, push, connected, openSources
     now.update(outside ? "Fora da fila" : track?.title || "Fim do set",
       (on ? "No ar" : "A seguir") + (track ? " · " + track.number + " de " + records.length : ""))
     const fire = on && deck && !snap.breather && snap.auto && engine.firePointMs()
-    change.update(on ? fmt(fire ? fire - snap[deck].posMs : track.ms - elapsed) : "—")
+    const left = on && (fire ? fire - snap[deck].posMs : track.ms - elapsed)
+    change.update(...(on && deck ? passageIn(engine.decks[deck], left) : [on ? fmt(left) : "—"]))
     rest.update(nextRest < 0 ? "—" : fmt(starts[nextRest] - records[nextRest].restMs - t),
       nextRest < 0 ? "Respiro" : "Respiro após a " + nextRest)
     const warning = records[nextRisk]
@@ -230,7 +234,7 @@ export function mountNight({booth, engine, session, push, connected, openSources
     const repeat = booth.querySelector('#dj-set-loop[aria-pressed=true]')
     time.toggleAttribute("data-empty", !time.value)
     const limit = !repeat && suggestedDeadline(session.starts.values().next().value ?? began, time.value)
-    end.update(repeat ? "Repete" : clock(endMs), repeat ? "Fim" : plan.approximate ? "Acaba perto de" : "Acaba às")
+    end.update(clock(endMs), (repeat ? "Recomeça " : "Acaba ") + (plan.approximate ? "perto de" : "às"))
     balance.el.hidden = !limit || !!repeat
     const delta = minutesPast(endMs, limit)
     balance.update(delta ? Math.abs(delta) + " min" : "na hora", delta > 0 ? "Passa" : delta < 0 ? "Sobram" : "Fecha")
