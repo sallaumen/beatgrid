@@ -552,18 +552,36 @@ defmodule BeatgridWeb.ImportsLive do
     {:noreply, load(socket)}
   end
 
-  def handle_event("delete", %{"id" => id}, socket) do
+  def handle_event(
+        "delete",
+        %{"id" => id, "version" => version},
+        %{assigns: %{mode: :online}} = socket
+      ) do
     socket =
-      with %{} = track <- Tracks.get(id),
-           {:error, _reason} <- Library.hard_delete(track) do
-        put_flash(socket, :error, "Não foi possível apagar a faixa.")
+      with %{} = track <- visible_import(socket.assigns, id),
+           {:ok, _deleted} <- Library.hard_delete(track, version) do
+        socket
       else
-        # Already gone (double click) or deleted just now: the reload shows it.
-        _gone_or_deleted -> socket
+        nil -> changed_import(socket)
+        {:error, code} when code in [:source_missing, :source_changed] -> changed_import(socket)
+        {:error, _} -> put_flash(socket, :error, "Não foi possível apagar a faixa.")
       end
 
     {:noreply, load(socket)}
   end
+
+  def handle_event("delete", _, socket), do: {:noreply, socket}
+
+  defp visible_import(assigns, id) do
+    Enum.find(assigns.singles, &(&1.id == id)) ||
+      Enum.find_value(assigns.playlists, fn playlist ->
+        if MapSet.member?(assigns.expanded, playlist.key),
+          do: Enum.find(playlist.tracks, &(&1.id == id))
+      end)
+  end
+
+  defp changed_import(socket),
+    do: put_flash(socket, :error, "A lista mudou. Confira o arquivo antes de apagar.")
 
   defp show_download_batch(socket, batch) do
     catalog = socket.assigns.spotify
@@ -1749,7 +1767,8 @@ defmodule BeatgridWeb.ImportsLive do
         <button
           phx-click="delete"
           phx-value-id={@track.id}
-          data-confirm="Apagar este arquivo de vez? Isso não tem volta."
+          phx-value-version={Library.deletion_version(@track)}
+          data-confirm={"Apagar “#{@track.rel_path}” de vez? Isso não tem volta."}
           class="rounded-md px-2 py-1 text-[12px] text-ink-muted hover:text-coral"
           aria-label={"Apagar de vez #{track_title(@track)}"}
           title="Apagar de vez"

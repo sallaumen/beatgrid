@@ -336,6 +336,29 @@ defmodule Beatgrid.Library do
   @spec clear_gold_manual(Track.t()) :: {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
   def clear_gold_manual(%Track{} = track), do: Tracks.update(track, %{gold_manual: nil})
 
+  @doc "Identity of the catalogue file shown in a permanent deletion prompt."
+  @spec deletion_version(Track.t()) :: String.t()
+  def deletion_version(%Track{} = track) do
+    # Gain publishes a new file before a scan refreshes the indexed hash.
+    identity =
+      {track.id, track.rel_path, track.content_sha256, track.file_size_bytes, track.status,
+       track.tag_artist, track.tag_title, track.gain_applied_at, track.gain_applied_db}
+
+    :sha256
+    |> :crypto.hash(:erlang.term_to_binary(identity))
+    |> Base.url_encode64(padding: false)
+  end
+
+  @doc "Rejects a prompt from an older render even if the view has already refreshed."
+  @spec hard_delete(Track.t(), term()) :: {:ok, Track.t()} | {:error, term()}
+  def hard_delete(%Track{} = track, version) do
+    with :ok <- check_deletion(track, version), do: hard_delete(track)
+  end
+
+  defp check_deletion(track, version) do
+    if deletion_version(track) == version, do: :ok, else: {:error, :source_changed}
+  end
+
   @doc """
   Deletes the confirmed track and its file. A missing file still allows removal
   of the catalogue entry, and a file that another entry also names stays with that
@@ -348,6 +371,7 @@ defmodule Beatgrid.Library do
 
   defp delete_locked(track) do
     with {:ok, current} <- lock_source(track),
+         :ok <- check_deletion(current, deletion_version(track)),
          {:ok, deleted} <- Tracks.delete(current),
          :ok <- remove_file(current),
          do: {:ok, deleted}
