@@ -560,6 +560,27 @@ defmodule BeatgridWeb.RescueLiveTest do
       assert has_element?(view, ctx.open)
     end
 
+    test "a rescan during confirmation cannot substitute a different copy", ctx do
+      {:ok, view, _} = live(ctx.conn, ~p"/resgate")
+      view |> element(ctx.open) |> render_click()
+
+      # A rescan finishes just after the panel reads the original copy's row.
+      # Inject it on the sandbox connection so the race needs no sleeps.
+      handler = {__MODULE__, make_ref()}
+      opts = {view.pid, handler, ctx.copy, self()}
+      :ok = :telemetry.attach(handler, [:beatgrid, :repo, :query], &rescan_copy/4, opts)
+      on_exit(fn -> :telemetry.detach(handler) end)
+
+      view |> element("[data-swap-confirm]") |> render_click()
+      assert_received :rescanned
+      assert Tracks.get(ctx.copy.id).status == :present
+      assert Tracks.get(ctx.ghost.id).integrity_status == :missing_file
+      assert File.read!(root_path(ctx.copy.rel_path)) == "other"
+      refute File.exists?(root_path(ctx.ghost.rel_path))
+      assert Operations.list_by(track_id: ctx.ghost.id, kind: :adopt) == []
+      assert has_element?(view, "#arquivo-#{ctx.ghost.id}", "Esta cópia mudou")
+    end
+
     test "a show starting after comparison blocks forced preview and confirmation", ctx do
       {:ok, view, _} = live(ctx.conn, ~p"/resgate")
       view |> element(ctx.open) |> render_click()
@@ -591,6 +612,16 @@ defmodule BeatgridWeb.RescueLiveTest do
       refute has_element?(view, "[data-swap-confirm]")
       render_click(view, "adopt", ctx.event)
       assert Tracks.get(ctx.copy.id).status == :present
+    end
+  end
+
+  defp rescan_copy(_, _, meta, {owner, handler, copy, test}) do
+    if self() == owner and meta.source == "tracks" and meta.cast_params == [copy.id] do
+      :telemetry.detach(handler)
+      path = root_path(copy.rel_path)
+      File.write!(path, "other")
+      {:ok, _} = Tracks.update(copy, %{content_sha256: Library.FileInfo.sha256(path)})
+      send(test, :rescanned)
     end
   end
 
