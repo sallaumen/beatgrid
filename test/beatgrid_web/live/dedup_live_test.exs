@@ -730,6 +730,36 @@ defmodule BeatgridWeb.DedupLiveTest do
   end
 
   @tag :tmp_dir
+  test "a delayed group action cannot change a comparison hidden by the search", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    %{group: group, keep: keep, dup: dup} = exact_pair(root)
+    {:ok, view, _} = live(conn, "/dedup?q=other")
+    assert has_element?(view, "#dedup-no-results")
+
+    render_click(view, "pick_keeper", %{"group" => group.id, "track" => dup.id})
+    render_click(view, "resolve", %{"group" => group.id, "track" => keep.id})
+    render_click(view, "ignore", %{"group" => group.id})
+
+    assert Dedup.get_group(group.id).status == :pending
+    view |> element("#dedup-clear") |> render_click()
+    assert has_element?(view, "#keeper-#{keep.id}[checked]")
+    refute has_element?(view, "#dedup-confirm-#{group.id}")
+  end
+
+  @tag :tmp_dir
+  test "a type that disappeared while reading a track no longer hides other groups", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    %{keep: keep} = exact_pair(root)
+    {:ok, view, _} = live(conn, "/dedup?q=Sina&tipo=near_meta")
+    assert has_element?(view, "#copy-#{keep.id}")
+    assert has_element?(view, "button[phx-value-type=all][aria-pressed=true]")
+  end
+
+  @tag :tmp_dir
   test "returning from a copy restores the review scope without a pending confirmation",
        %{conn: conn, tmp_dir: root} do
     %{group: group, keep: keep} = exact_pair(root)

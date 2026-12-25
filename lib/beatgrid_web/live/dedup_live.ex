@@ -74,7 +74,15 @@ defmodule BeatgridWeb.DedupLive do
   @impl true
   def handle_params(params, _uri, socket) do
     %{query: query, filter: filter} = TrackNavigation.dedup_filters(params)
-    {:noreply, assign(socket, query: query, filter: filter, selected: MapSet.new(), confirm: nil)}
+    socket = assign(socket, query: query, filter: filter, selected: MapSet.new(), confirm: nil)
+
+    # A different window may have resolved the last group of this type.
+    if filter && visible_groups(socket.assigns.groups, filter, socket.assigns.obvious) == [] do
+      socket = assign(socket, filter: nil)
+      {:noreply, if(connected?(socket), do: change_scope(socket, query, nil), else: socket)}
+    else
+      {:noreply, socket}
+    end
   end
 
   defp change_scope(socket, query, type) do
@@ -183,7 +191,7 @@ defmodule BeatgridWeb.DedupLive do
   # --- per-group keeper choice (ephemeral; no DB write) ---
 
   def handle_event("pick_keeper", %{"group" => gid, "track" => tid}, socket) do
-    with %{} = group <- Enum.find(socket.assigns.groups, &(&1.id == gid)),
+    with %{} = group <- visible_group(socket, gid),
          true <- eligible_keeper?(group, tid) do
       selected = socket.assigns.selected
 
@@ -207,10 +215,11 @@ defmodule BeatgridWeb.DedupLive do
       when event in ["resolve", "confirm_group"] do
     # The confirmation must correspond to the rendered keeper, not to a newer
     # server-side radio choice the browser has not rendered yet.
-    with true <- socket.assigns.picks[gid] == keeper_id,
+    with %{} = displayed <- visible_group(socket, gid),
+         true <- socket.assigns.picks[gid] == keeper_id,
          %{status: :pending} = group <- Dedup.get_group(gid),
          true <- eligible_keeper?(group, keeper_id),
-         true <- current_preview?(socket, group) do
+         true <- Dedup.preview(displayed) == Dedup.preview(group) do
       confirmed? = event == "confirm_group" and socket.assigns.confirm == {:group, gid}
 
       cond do
@@ -224,6 +233,7 @@ defmodule BeatgridWeb.DedupLive do
           {:noreply, socket}
       end
     else
+      :hidden -> {:noreply, socket}
       _ -> {:noreply, socket |> load() |> assign(undo: {:stale, gid}, confirm: nil)}
     end
   end
@@ -242,11 +252,12 @@ defmodule BeatgridWeb.DedupLive do
   end
 
   def handle_event("ignore", %{"group" => gid}, socket) do
-    with true <- Map.has_key?(socket.assigns.picks, gid),
+    with %{} <- visible_group(socket, gid),
          %{status: :pending} <- Dedup.get_group(gid),
          {:ok, _} <- Dedup.ignore_group(gid) do
       {:noreply, socket |> assign(undo: nil, confirm: nil) |> load()}
     else
+      :hidden -> {:noreply, socket}
       _ -> {:noreply, socket |> load() |> assign(undo: {:stale, gid}, confirm: nil)}
     end
   end
@@ -350,14 +361,9 @@ defmodule BeatgridWeb.DedupLive do
   defp eligible_keeper?(%{members: members}, tid),
     do: Enum.any?(members, &(&1.track_id == tid and &1.track.status == :present))
 
-  # The confirmation describes this exact member set, paths and version IDs.
-  # Changes that alter any outcome require another look at the updated group.
-  defp current_preview?(socket, group) do
-    case Enum.find(socket.assigns.groups, &(&1.id == group.id)) do
-      nil -> false
-      displayed -> Dedup.preview(displayed) == Dedup.preview(group)
-    end
-  end
+  # Ignore a delayed event from a card that is no longer in the review.
+  defp visible_group(socket, gid),
+    do: Enum.find(visible(socket.assigns), &(&1.id == gid)) || :hidden
 
   defp keeper_of(%{keeper_track_id: id} = group) when not is_nil(id) do
     if eligible_keeper?(group, id), do: id, else: keeper_of(%{members: group.members})
@@ -882,6 +888,7 @@ defmodule BeatgridWeb.DedupLive do
               } else if (/^[1-9]$/.test(key)) {
                 const radio = group.querySelectorAll("input[type=radio]")[Number(key) - 1];
                 if (radio && !radio.disabled) {
+                  group.focus({preventScroll: true});
                   radio.click();
                   radio.closest("th").scrollIntoView({block: "nearest", inline: "nearest"});
                 }
@@ -1263,7 +1270,7 @@ defmodule BeatgridWeb.DedupLive do
       </header>
 
       <%!-- No popover lives in this table, so the horizontal scroll five or six copies need clips nothing. --%>
-      <div class="overflow-x-auto scroll-pl-24 sm:scroll-pl-28">
+      <div class="relative overflow-x-auto scroll-pl-24 sm:scroll-pl-28">
         <%!-- Equal columns: a value sits at the same distance in every copy. --%>
         <table
           id={"compare-copies-#{@group.id}"}
