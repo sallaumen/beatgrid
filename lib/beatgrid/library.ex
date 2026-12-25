@@ -381,9 +381,13 @@ defmodule Beatgrid.Library do
     if deletion_version(track) == version, do: :ok, else: {:error, :source_changed}
   end
 
-  # A tag or gain write can legitimately change the bytes. Until the next
-  # scan we cannot distinguish that from an external replacement. A new
-  # warning must never silently adopt the replacement as its own baseline.
+  @doc "Whether `sha` is the catalogued recording, or that recording as the app rewrote it."
+  @spec known_bytes?(Track.t(), String.t() | nil) :: boolean()
+  def known_bytes?(%Track{id: id, content_sha256: indexed}, sha) do
+    is_binary(indexed) and is_binary(sha) and (sha == indexed or Operations.wrote?(id, sha))
+  end
+
+  # A new warning must never silently adopt an external replacement as its own baseline.
   defp deletion_file(track) do
     with {:ok, stamp} <- deletion_stamp(track), do: deletion_identity(track, stamp)
   end
@@ -396,8 +400,10 @@ defmodule Beatgrid.Library do
   # vacated path needs an indexed identity before we can even offer deletion.
   defp deletion_identity(%{content_sha256: nil}, _stamp), do: {:error, :source_changed}
 
-  defp deletion_identity(%{content_sha256: digest} = track, stamp) do
-    with ^digest <- FileInfo.sha256(abs_path(track.rel_path)),
+  defp deletion_identity(track, stamp) do
+    digest = FileInfo.sha256(abs_path(track.rel_path))
+
+    with true <- known_bytes?(track, digest),
          {:ok, ^stamp} <- deletion_stamp(track) do
       {:ok, {stamp, digest}}
     else
@@ -416,7 +422,7 @@ defmodule Beatgrid.Library do
   end
 
   defp deletion_stamp(path, remaining) do
-    case File.lstat(path, time: :posix) do
+    case FileInfo.entry(library_root(), path) do
       {:ok, %{type: :directory}} when remaining != [] ->
         [part | rest] = remaining
         deletion_stamp(Path.join(path, part), rest)

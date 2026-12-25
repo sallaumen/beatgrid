@@ -304,7 +304,8 @@ defmodule Beatgrid.Rescue do
     FileInfo.with_scan_file(path, fn attrs, version ->
       with {:ok, :current} <- FileInfo.scan_version(path, version),
            true <-
-             attrs.content_sha256 == candidate.track.content_sha256 || {:error, :copy_changed},
+             Library.known_bytes?(candidate.track, attrs.content_sha256) ||
+               {:error, :copy_changed},
            {:ok, verdict} <- decoded_facts(path, Map.get(attrs, :duration_ms)),
            {:ok, :current} <- FileInfo.scan_version(path, version),
            true <- attrs.content_sha256 == FileInfo.sha256(path) || {:error, :copy_changed} do
@@ -387,7 +388,8 @@ defmodule Beatgrid.Rescue do
   defp retire_copy(%{track: twin}, ghost, facts) do
     with %Track{status: :quarantined} = locked <- Tracks.lock_at_path(twin.id, twin.rel_path),
          true <- locked.content_sha256 == twin.content_sha256,
-         true <- is_nil(locked.content_sha256) or locked.content_sha256 == facts.content_sha256,
+         true <-
+           is_nil(locked.content_sha256) or Library.known_bytes?(locked, facts.content_sha256),
          {:ok, seats} <- Sets.adopt_memberships(locked.id, ghost.id),
          {:ok, _row} <-
            Tracks.update(locked, %{status: :missing, content_sha256: facts.content_sha256}) do
@@ -398,9 +400,14 @@ defmodule Beatgrid.Rescue do
     end
   end
 
+  # Writing gain or genre into the copy may shift the length its header declares.
   defp verified_copy?(copy, facts) do
-    copy.content_sha256 == facts.content_sha256 and copy.format == facts.format and
-      copy.duration_ms == Map.get(facts, :duration_ms)
+    length = Map.get(facts, :duration_ms)
+
+    copy.format == facts.format and Library.known_bytes?(copy, facts.content_sha256) and
+      (copy.duration_ms == length or
+         (copy.content_sha256 != facts.content_sha256 and
+            match?({:same, _}, SameTake.compare(copy, %{copy | duration_ms: length}))))
   end
 
   defp quiet_for_swap, do: if(QuietMode.sounding?(), do: {:error, :sounding}, else: :ok)
@@ -428,13 +435,15 @@ defmodule Beatgrid.Rescue do
     sha = current.content_sha256
 
     case Tracks.lock_at_path(twin.id, twin.rel_path) do
-      %Track{status: :missing, content_sha256: ^sha} = locked ->
+      %Track{status: :missing} = locked ->
         status =
           if String.starts_with?(locked.rel_path, "_Quarantine/"),
             do: :quarantined,
             else: :present
 
-        Tracks.update(locked, %{status: status})
+        if Library.known_bytes?(locked, sha),
+          do: Tracks.update(locked, %{status: status}),
+          else: {:error, :copy_changed}
 
       _ ->
         {:error, :copy_changed}
@@ -494,8 +503,8 @@ defmodule Beatgrid.Rescue do
            {:ok, %{type: :regular} = version} <-
              File.lstat(abs_path(track.rel_path), time: :posix),
            :ok <- check_adopted_file(current, original),
-           {:ok, _copy} <- return_twin(dest_rel, current),
-           {:ok, ghost} <- Tracks.replace_recording(current, missing),
+           {:ok, copy} <- return_twin(dest_rel, current),
+           {:ok, ghost} <- Tracks.replace_recording(current, Map.merge(missing, timing(copy))),
            :ok <- transfer(track.rel_path, dest_rel, version) do
         broadcast({:integrity_checked, ghost.id})
         {:ok, ghost}
@@ -505,6 +514,11 @@ defmodule Beatgrid.Rescue do
       end
     end)
   end
+
+  # The lost file cannot be measured again. A library copy was accepted because it keeps
+  # the same time, so its measurements still say which copies fit after the undo.
+  defp timing(%Track{status: :present} = copy), do: Map.take(copy, [:duration_ms, :beat_times_ms])
+  defp timing(_none_or_quarantined), do: %{}
 
   @doc """
   Quarantined tracks with the original path a restore would return them to, the

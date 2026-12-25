@@ -649,10 +649,13 @@ defmodule Beatgrid.Loudness do
   # Only the exact bytes produced by this gain are replaceable. A later
   # scan can describe an entirely different file at this path.
   defp swap_in(stage, track, sha) do
-    if is_binary(sha) and track.gain_applied_db not in [nil, 0.0] and
-         track.integrity_status not in [:corrupt, :missing_file] and
-         FileInfo.sha256(abs_path(track)) == sha do
-      keep_for_players(track)
+    levelled =
+      track.gain_applied_db not in [nil, 0.0] and
+        track.integrity_status not in [:corrupt, :missing_file]
+
+    if levelled, do: keep_for_players(track)
+
+    if levelled and is_binary(sha) and FileInfo.sha256(abs_path(track)) == sha do
       File.rename(stage, abs_path(track))
     else
       Library.replace_file(stage, track.rel_path)

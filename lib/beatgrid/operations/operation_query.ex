@@ -165,6 +165,32 @@ defmodule Beatgrid.Operations.OperationQuery do
     )
   end
 
+  @doc """
+  Whether these can be the bytes the app itself left on a catalogued file. Gain and genre
+  writes keep the indexed hash, which still names the recording as it was imported. A gain
+  records what it wrote; a genre write or a gain from before that record cannot say more.
+  """
+  @spec wrote?(Ecto.UUID.t(), String.t()) :: boolean()
+  def wrote?(track_id, sha) do
+    latest =
+      from(o in Operation,
+        where: o.track_id == ^track_id and o.kind in [:gain, :tag, :adopt],
+        order_by: ^@newest,
+        limit: 1
+      )
+
+    case Repo.one(latest) do
+      %{kind: :gain, status: :applied, recording_sha256: known} = gain when is_binary(known) ->
+        known == sha or tagged_since?(gain)
+
+      %{kind: kind} ->
+        kind in [:gain, :tag]
+
+      nil ->
+        false
+    end
+  end
+
   @doc "Whether a copy took the place of the track's file after this operation, even if undone."
   @spec adopted_since?(Operation.t()) :: boolean()
   def adopted_since?(%Operation{} = op) do

@@ -7,6 +7,9 @@ defmodule Beatgrid.Rescue.Transfer do
   alias Beatgrid.Library
   alias Beatgrid.Library.FileInfo
 
+  # What exFAT and some network folders answer to a hard link.
+  @no_links [:enotsup, :eopnotsupp, :enosys, :eperm]
+
   @doc "Rejects a path that leaves the library or passes through a redirected folder."
   @spec check_parents(String.t()) :: :ok | {:error, :unsafe_folder}
   def check_parents(rel) do
@@ -20,7 +23,7 @@ defmodule Beatgrid.Rescue.Transfer do
   end
 
   defp directories(dir, parts) do
-    case {File.lstat(dir), parts} do
+    case {FileInfo.entry(Library.library_root(), dir), parts} do
       {{:ok, %{type: :directory}}, [_file]} -> :ok
       {{:ok, %{type: :directory}}, [part | rest]} -> directories(Path.join(dir, part), rest)
       {{:error, :enoent}, _} -> :ok
@@ -28,9 +31,9 @@ defmodule Beatgrid.Rescue.Transfer do
     end
   end
 
-  @doc "Claims a vacant name atomically. Unsupported hard links fail closed."
-  @spec move(String.t(), String.t(), File.Stat.t() | nil) :: :ok | {:error, term()}
-  def move(from, to, version) do
+  @doc "Claims a vacant name atomically, or by renaming on a disk without hard links."
+  @spec move(String.t(), String.t(), File.Stat.t() | nil, function()) :: :ok | {:error, term()}
+  def move(from, to, version, link \\ &File.ln/2) do
     src = Path.join(Library.library_root(), from)
     dest = Path.join(Library.library_root(), to)
 
@@ -40,12 +43,22 @@ defmodule Beatgrid.Rescue.Transfer do
          :ok <- check_parents(from),
          {:ok, %{type: :regular} = stat} <- File.lstat(src, time: :posix),
          true <- is_nil(version) or FileInfo.scan_version(src, version) == {:ok, :current},
-         :ok <- File.ln(src, dest) do
+         :ok <- link.(src, dest) do
       release_source(src, dest, stat, from, to)
     else
+      {:error, reason} when reason in @no_links -> rename_vacant(src, dest)
       {:error, :eexist} -> {:error, :path_occupied}
       {:error, _reason} = error -> error
       _ -> {:error, :copy_changed}
+    end
+  end
+
+  # The publication lock keeps the app's own writers out. Only another program could
+  # take the name between this check and the rename.
+  defp rename_vacant(src, dest) do
+    case File.lstat(dest) do
+      {:error, :enoent} -> File.rename(src, dest)
+      _ -> {:error, :path_occupied}
     end
   end
 
