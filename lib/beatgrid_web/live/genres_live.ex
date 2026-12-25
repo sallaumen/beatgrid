@@ -23,6 +23,8 @@ defmodule BeatgridWeb.GenresLive do
   alias Beatgrid.Repertoire.RecommendationAI
   alias Beatgrid.Workers.{ClassifyWorker, MoveBatchWorker, UndoBatchWorker}
 
+  alias BeatgridWeb.TrackNavigation
+
   @inbox "_inbox"
   @no_health %{tracks: 0, truncated: 0, low_bitrate: 0, tag_mismatch: 0}
   @leaving_preview 8
@@ -304,7 +306,7 @@ defmodule BeatgridWeb.GenresLive do
   end
 
   def handle_event("clear_picks", _params, socket),
-    do: {:noreply, assign(socket, picked: MapSet.new())}
+    do: {:noreply, socket |> assign(picked: MapSet.new()) |> push_event("genres:cleared", %{})}
 
   # Same durable worker as the Biblioteca's batch move; {:tracks_moved, _}
   # brings the result with the batch to undo.
@@ -645,6 +647,54 @@ defmodule BeatgridWeb.GenresLive do
           }
         }
       </script>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".TriageKeys">
+        export default {
+          mounted() {
+            const boxes = () => Array.from(this.el.querySelectorAll("tbody input[type=checkbox]"))
+            const lastBox = () => boxes().find(el => el.dataset.id === this.last) || boxes()[0]
+            this.onFocus = event => {
+              if (event.target.matches("tbody input[type=checkbox]")) this.last = event.target.dataset.id
+            }
+            this.onKey = event => {
+              if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented || event.isComposing) return
+              const el = event.target
+              let target
+              if (event.key === "Escape" && el.closest("#move-picked")) {
+                target = lastBox()
+              } else if (el.matches("tbody input[type=checkbox]")) {
+                if (event.key === "Enter") {
+                  event.preventDefault()
+                  if (!event.repeat) this.el.querySelector("#move-picked select")?.focus()
+                  return
+                }
+                if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return
+                const rows = boxes()
+                const index = rows.indexOf(el)
+                if (event.key === "Home") target = rows[0]
+                else if (event.key === "End") target = rows.at(-1)
+                else target = rows[index + (event.key === "ArrowUp" ? -1 : 1)] || el
+              }
+              if (target) {
+                event.preventDefault()
+                target.focus()
+              }
+            }
+            this.el.addEventListener("focusin", this.onFocus)
+            this.el.addEventListener("keydown", this.onKey)
+            this.handleEvent("genres:cleared", () => lastBox()?.focus())
+            const current = new URLSearchParams(location.search).get("faixa")
+            if (current) {
+              const row = boxes().find(box => box.dataset.id === current)
+              row?.focus({preventScroll: true})
+              row?.closest("tr").scrollIntoView({block: "center"})
+            }
+          },
+          destroyed() {
+            this.el.removeEventListener("focusin", this.onFocus)
+            this.el.removeEventListener("keydown", this.onKey)
+          }
+        }
+      </script>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".FolderRows">
         // Arrow keys walk the folder rows; Enter opens the row's criterion for editing.
         export default {
@@ -809,6 +859,7 @@ defmodule BeatgridWeb.GenresLive do
     ~H"""
     <section
       id="triage"
+      phx-hook=".TriageKeys"
       aria-labelledby="triage-title"
       class="booth-context flex min-w-0 flex-col rounded-xl border border-white/8 bg-surface desk:min-h-0"
     >
@@ -840,43 +891,49 @@ defmodule BeatgridWeb.GenresLive do
         <p class="max-w-prose text-body-sm text-ink-muted">
           A IA só propõe: cada faixa ganha uma sugestão de pasta na Revisão. Nada muda no disco sem a sua aprovação.
         </p>
+        <p :if={@tracks != []} id="triage-keys" class="hidden text-body-sm text-ink-muted desk:block">
+          ↑ ↓ Percorrer · Espaço Selecionar · Enter Ir à pasta de destino · Esc Voltar à faixa
+        </p>
         <p :if={@run} id="classify-status-inbox" role="status" class="text-body-sm text-ink-secondary">
           {run_status(@run, :inbox)}
         </p>
       </header>
 
-      <form
-        :if={@picked_count > 0}
-        id="move-picked"
-        phx-submit="move_picked"
-        class="flex flex-wrap items-center gap-2 border-b border-primary/30 bg-primary/10 px-3 py-2 desk:shrink-0"
-      >
-        <span class="text-body-sm text-ink">
-          <span class="font-mono tabular-nums">{@picked_count}</span>
-          {if @picked_count == 1, do: "selecionada", else: "selecionadas"}
-        </span>
-        <label class="flex items-center gap-2 text-body-sm text-ink-secondary">
-          Mover para
-          <select
-            name="folder"
-            required
-            class="rounded-md border border-white/10 bg-input px-2 py-1.5 text-body text-ink"
-          >
-            <option value="">Escolha a pasta</option>
-            <option :for={f <- @folders} value={f.key}>{f.display_name}</option>
-          </select>
-        </label>
-        <button class="booth-feedback booth-press rounded-md border border-primary/40 bg-primary/15 px-3 py-1.5 text-body font-semibold text-primary hover:bg-primary/25">
-          Mover {track_count(@picked_count)}
-        </button>
-        <button
-          type="button"
-          phx-click="clear_picks"
-          class="ml-auto rounded-md px-2 py-1.5 text-body-sm text-ink-muted hover:text-ink"
+      <%!-- Keep the table mounted and its checkbox focused when the first or last pick changes. --%>
+      <div id="triage-actions" class="desk:shrink-0">
+        <form
+          :if={@picked_count > 0}
+          id="move-picked"
+          phx-submit="move_picked"
+          class="flex flex-wrap items-center gap-2 border-b border-primary/30 bg-primary/10 px-3 py-2"
         >
-          Limpar seleção
-        </button>
-      </form>
+          <span class="text-body-sm text-ink">
+            <span class="font-mono tabular-nums">{@picked_count}</span>
+            {if @picked_count == 1, do: "selecionada", else: "selecionadas"}
+          </span>
+          <label class="flex items-center gap-2 text-body-sm text-ink-secondary">
+            Mover para
+            <select
+              name="folder"
+              required
+              class="rounded-md border border-white/10 bg-input px-2 py-1.5 text-body text-ink"
+            >
+              <option value="">Escolha a pasta</option>
+              <option :for={f <- @folders} value={f.key}>{f.display_name}</option>
+            </select>
+          </label>
+          <button class="booth-feedback booth-press rounded-md border border-primary/40 bg-primary/15 px-3 py-1.5 text-body font-semibold text-primary hover:bg-primary/25">
+            Mover {track_count(@picked_count)}
+          </button>
+          <button
+            type="button"
+            phx-click="clear_picks"
+            class="ml-auto rounded-md px-2 py-1.5 text-body-sm text-ink-muted hover:text-ink"
+          >
+            Limpar seleção
+          </button>
+        </form>
+      </div>
 
       <p :if={@tracks == [] and @filed > 0} class="p-3 text-body text-ink-secondary">
         Nenhuma faixa sem gênero. Tudo o que está na biblioteca tem pasta.
@@ -892,7 +949,11 @@ defmodule BeatgridWeb.GenresLive do
         </.link>
       </p>
 
-      <div :if={@tracks != []} class="min-w-0 desk:min-h-0 desk:flex-1 desk:overflow-y-auto">
+      <div
+        :if={@tracks != []}
+        id="triage-scroll"
+        class="min-w-0 desk:min-h-0 desk:flex-1 desk:overflow-y-auto"
+      >
         <table class="w-full border-collapse text-body">
           <caption class="sr-only">Faixas sem gênero</caption>
           <thead>
@@ -917,11 +978,14 @@ defmodule BeatgridWeb.GenresLive do
             </tr>
           </thead>
           <tbody class="divide-y divide-white/6">
-            <tr :for={t <- @tracks} id={"triage-#{t.id}"}>
+            <tr :for={t <- @tracks} id={"triage-#{t.id}"} class="focus-within:bg-white/5">
               <td class="py-1.5 pl-3">
                 <input
                   type="checkbox"
                   phx-click="toggle_pick"
+                  id={"pick-#{t.id}"}
+                  data-id={t.id}
+                  aria-describedby="triage-keys"
                   phx-value-id={t.id}
                   checked={MapSet.member?(@picked, t.id)}
                   aria-label={"Selecionar #{track_title(t)}"}
@@ -929,7 +993,10 @@ defmodule BeatgridWeb.GenresLive do
                 />
               </td>
               <td class="min-w-40 px-2 py-1.5">
-                <.link navigate={~p"/track/#{t.id}"} class="block rounded-sm hover:underline">
+                <.link
+                  navigate={TrackNavigation.from_genres(t.id)}
+                  class="block rounded-sm hover:underline"
+                >
                   <span class="block break-words font-medium text-ink">{track_title(t)}</span>
                   <span :if={t.tag_artist} class="block break-words text-body-sm text-ink-muted">
                     {t.tag_artist}

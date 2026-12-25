@@ -355,6 +355,33 @@ defmodule BeatgridWeb.GenresLiveTest do
       :ok
     end
 
+    test "the detail links back to the track in the inbox and clearing returns keyboard focus", %{
+      conn: conn
+    } do
+      track = insert(:track, genre_folder: nil)
+      {:ok, view, _} = live(conn, ~p"/generos")
+      path = ~p"/track/#{track.id}?from=genres"
+      assert has_element?(view, "#triage-#{track.id} a[href='#{path}']")
+      assert has_element?(view, "#triage-actions")
+      view |> element("#triage-#{track.id} input") |> render_click()
+      assert has_element?(view, "#triage-actions #move-picked")
+      view |> element("#move-picked [phx-click=clear_picks]") |> render_click()
+      assert_push_event(view, "genres:cleared", %{})
+      refute has_element?(view, "#move-picked")
+
+      {:ok, detail, _} =
+        view |> element("#triage-#{track.id} a") |> render_click() |> follow_redirect(conn, path)
+
+      back = ~p"/generos?pasta=_inbox&faixa=#{track.id}"
+      assert has_element?(detail, "#track-return[href='#{back}']")
+
+      {:ok, again, _} =
+        detail |> element("#track-return") |> render_click() |> follow_redirect(conn, back)
+
+      assert has_element?(again, "#triage-#{track.id} input[data-id='#{track.id}']")
+      refute has_element?(again, "#move-picked")
+    end
+
     test "open first, with what is waiting and what the AI already suggested", %{conn: conn} do
       fresh = insert(:track, genre_folder: nil, tag_title: "Carolina", tag_artist: "Seu Jorge")
       waiting = insert(:track, genre_folder: nil, tag_title: "Faroleiro")
