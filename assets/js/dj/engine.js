@@ -2908,7 +2908,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       for (const side of ["a", "b"]) {
         const gain = xfade[side].gain
         // Cancelling an unfinished landing alone snaps back to its start.
-        takeOver(gain, restored[side], RAMP.manualFaderTau)
+        if (gain.value === restored[side]) gain.cancelScheduledValues(now)
+        else takeOver(gain, restored[side], RAMP.manualFaderTau)
         gain.setTargetAtTime(.5, start, .004)
         gain.setTargetAtTime(restored[side], a.nextStroke.end, RAMP.manualFaderTau)
       }
