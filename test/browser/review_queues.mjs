@@ -229,8 +229,16 @@ async function compareGroupSizes(page, engine, width) {
     if (count === 2) assert.ok(groupWidth <= 1600, 'A pair should remain within reading reach');
     // The attribute names stay in sight while the copies scroll sideways.
     const label = group.locator('tbody th[scope=row]').first();
-    const scroller = group.locator('.overflow-x-auto');
-    await scroller.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+    await group.focus();
+    await page.keyboard.press(String(count));
+    const chosen = copies.last();
+    await chosen.locator('input[type=radio]:checked').waitFor({state: 'attached'});
+    const visible = await chosen.evaluate(th => {
+      const view = th.closest('table').parentElement.getBoundingClientRect();
+      const col = th.getBoundingClientRect();
+      return col.left >= view.left - 1 && col.right <= view.right + 1;
+    });
+    assert.ok(visible, 'The number key reveals the chosen copy without manual scrolling');
     assert.ok((await label.boundingBox()).x >= (await group.boundingBox()).x - 1, 'The attribute column stays fixed');
     const chooser = copies.last().getByRole('radio');
     await chooser.press('Space');

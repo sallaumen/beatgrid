@@ -5,6 +5,7 @@ defmodule BeatgridWeb.TrackNavigation do
   alias BeatgridWeb.LibraryNavigation
 
   @review_tabs ~w(renames classifications auditoria)
+  @dedup_types ~w(exact_hash fuzzy_meta near_meta title_duration import_meta tagged obvious)a
   @availability ~w(all decide only fixes duplicate unknown ready missing)
   @sections ~w(track-prepare track-file track-edit track-curation track-markers track-loudness track-analysis track-origin track-versions track-next track-matches)
 
@@ -23,7 +24,10 @@ defmodule BeatgridWeb.TrackNavigation do
 
   def from_genres(track_id), do: ~p"/track/#{track_id}?from=genres"
 
-  def from_dedup(track_id), do: ~p"/track/#{track_id}?from=dedup"
+  def from_dedup(track_id, query \\ "", filter \\ nil) do
+    params = Map.put(dedup_query(query, filter), "from", "dedup")
+    ~p"/track/#{track_id}?#{params}"
+  end
 
   def from_recording(track_id, mix_id),
     do: ~p"/track/#{track_id}?from=recording&mix_id=#{mix_id}"
@@ -68,8 +72,16 @@ defmodule BeatgridWeb.TrackNavigation do
     context(path, "Voltar às faixas sem gênero", :generos, %{"from" => "genres"})
   end
 
-  def origin(%{"from" => "dedup"}),
-    do: context(~p"/dedup", "Voltar às duplicatas", :dedup, %{"from" => "dedup"})
+  def origin(%{"from" => "dedup"} = params) do
+    %{query: query, filter: filter} = dedup_filters(params)
+
+    context(
+      dedup_path(query, filter),
+      "Voltar às duplicatas",
+      :dedup,
+      Map.put(dedup_query(query, filter), "from", "dedup")
+    )
+  end
 
   def origin(%{"from" => "recording", "mix_id" => mix_id}) do
     case Ecto.UUID.cast(mix_id) do
@@ -127,6 +139,20 @@ defmodule BeatgridWeb.TrackNavigation do
       end
 
     if section = query["section"], do: path <> "#" <> section, else: path
+  end
+
+  def dedup_filters(params) do
+    %{
+      query: params["q"] |> normalize_query() |> String.slice(0, 180),
+      filter: Enum.find(@dedup_types, &(Atom.to_string(&1) == params["tipo"]))
+    }
+  end
+
+  def dedup_path(query, filter), do: ~p"/dedup?#{dedup_query(query, filter)}"
+
+  defp dedup_query(query, filter) do
+    params = if query == "", do: %{}, else: %{"q" => query}
+    if filter in @dedup_types, do: Map.put(params, "tipo", Atom.to_string(filter)), else: params
   end
 
   def rescue_filters(params) do

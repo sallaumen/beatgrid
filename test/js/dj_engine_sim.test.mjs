@@ -418,3 +418,42 @@ test("changing the crossfader curve in a breather's pause leaves the fader to th
   assert.equal(engine.decks.b.audible(), true)
   assert.equal(engine.snapshot().xfadePos, 1)
 })
+
+// The set ended with Auto off: the server heard it and the room is silent.
+async function setEnded(t) {
+  const ends = [], rig = await onAir(t, 40, {trackEnded: e => ends.push(e)}), {engine, run, a, track} = rig
+  engine.setAuto(false)
+  engine.armHint({track: track("two"), transition: {type: "cut", enabled: true, from_ms: 50_000, to_ms: 0}})
+  a.currentTime = a.duration
+  a.ended = a.paused = true
+  a.dispatchEvent(new Event("ended"))
+  run(100)
+  assert.equal(ends.length, 1)
+  assert.equal(engine.sessionDeck(), null)
+  return rig
+}
+
+test("Auto turned on after the set ended does not put the finished record back on air", async t => {
+  const {engine, run, track} = await setEnded(t)
+  engine.setAuto(true)
+  run(100)
+  assert.equal(engine.sessionDeck(), null, "nothing sounds")
+  assert.ok(engine.loadDeck("a", track("three")), "its deck takes another record")
+})
+
+test("a loop turned on after the set ended does not hold the deck of the finished record", async t => {
+  const {engine, run, a, track} = await onAir(t, 10)
+  engine.setAuto(false)
+  engine.loopControl("a", "in")
+  run(2_000)
+  engine.loopControl("a", "out")
+  engine.loopControl("a", "toggle")
+  a.currentTime = a.duration
+  a.ended = a.paused = true
+  a.dispatchEvent(new Event("ended"))
+  run(100)
+  engine.loopControl("a", "toggle")
+  run(100)
+  assert.equal(engine.sessionDeck(), null, "nothing sounds")
+  assert.ok(engine.loadDeck("a", track("three")), "its deck takes another record")
+})

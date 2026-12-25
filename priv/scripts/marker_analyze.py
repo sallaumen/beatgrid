@@ -24,11 +24,11 @@ stdout (one JSON object per line):
 """
 import sys
 import json
-import subprocess
 import numpy as np
 import librosa
 
 from beat_tracking import tempo_and_beats
+from audio_decode import check_duration, decode_pcm, duration_ms
 from musical_opening import recorded_opening
 from musical_ending import recorded_mix_out
 
@@ -47,21 +47,13 @@ def progress(stage, done, total):
     emit({"progress": {"stage": stage, "done": done, "total": total}})
 
 
-def duration_ms(path):
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=nokey=1:noprint_wrappers=1", path],
-        capture_output=True, text=True, check=True,
-    ).stdout.strip()
-    return int(float(out) * 1000)
-
-
-def decode(path):
+def decode(path, expected_ms=None):
     """Decode the whole file to mono float32 at SR via ffmpeg."""
-    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-i", path,
-           "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"]
-    raw = subprocess.run(cmd, capture_output=True, check=True).stdout
-    return np.frombuffer(raw, dtype=np.float32)
+    y = decode_pcm(path, output=["-ac", "1", "-ar", str(SR)])
+    if expected_ms is None:
+        expected_ms = duration_ms(path, decoded_ms=round(len(y) * 1000 / SR))
+    check_duration(len(y), SR, expected_ms)
+    return y
 
 
 def beat_grid(y):
@@ -197,9 +189,9 @@ def repeated_sections(features, beat_times):
 
 def main():
     path = sys.argv[1]
-    dur = duration_ms(path)
     progress("decoding", 0, 1)
     y = decode(path)
+    dur = round(len(y) * 1000 / SR)
     progress("decoding", 1, 1)
     bpm, beat_times, beat_frames = beat_grid(y)
     progress("beats", 1, 1)

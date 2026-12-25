@@ -37,8 +37,10 @@ defmodule BeatgridWeb.RecSetNavigationTest do
   end
 
   test "the planner form keeps what the DJ asked for from one plan to the next", %{conn: conn} do
-    for {key, name} <- [{"forro_roots", "Forró Roots"}, {"mpb", "MPB"}],
-        do: Beatgrid.Factory.insert(:genre_folder, key: key, display_name: name, dir_name: name)
+    # The preset names "mpb". The other key is this test's own: two shared keys, inserted in
+    # another order by another async test, deadlock in Postgres.
+    Beatgrid.Factory.insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB")
+    %{key: other_style} = Beatgrid.Factory.insert(:genre_folder)
 
     {:ok, target} = Sets.create("Bloco 2")
     {:ok, other} = Sets.create("Bloco 1")
@@ -83,12 +85,12 @@ defmodule BeatgridWeb.RecSetNavigationTest do
     |> form("#plan-set-form", %{
       "preset" => "mpb_set",
       "reference_set_id" => other.id,
-      "style_tier" => %{"forro_roots" => "secondary"}
+      "style_tier" => %{other_style => "secondary"}
     })
     |> render_change(%{_target: ["preset"]})
 
     kept.()
-    style = "#plan-set-form select[name='style_tier[forro_roots]'] option"
+    style = "#plan-set-form select[name='style_tier[#{other_style}]'] option"
     assert has_element?(view, "#plan-set-form option[value=mpb_set][selected]")
 
     assert has_element?(
@@ -99,8 +101,8 @@ defmodule BeatgridWeb.RecSetNavigationTest do
     assert has_element?(view, "#{style}[value=''][selected]")
 
     view
-    |> form("#plan-set-form", %{"style_tier" => %{"forro_roots" => "secondary"}})
-    |> render_change(%{_target: ["style_tier", "forro_roots"]})
+    |> form("#plan-set-form", %{"style_tier" => %{other_style => "secondary"}})
+    |> render_change(%{_target: ["style_tier", other_style]})
 
     assert has_element?(view, "#{style}[value=secondary][selected]")
     reference = "#plan-set-form select[name=reference_set_id] option"
