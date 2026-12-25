@@ -1556,7 +1556,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // was scheduled before it, so it goes again.
     gesture?.release(ctx.currentTime)
     const releasedDry = from.fx.holds("dry") || gesture?.event.kind === "beat_tuck"
-    from.fx.reset()
+    from.fx.reset({ring: breather})
     to.fx.reset()
     neutralizeIncoming(to, type)
     // The incoming chain was just washed neutral — tell the UI so the FX

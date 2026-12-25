@@ -179,6 +179,50 @@ for (const type of ["fade", "echo"]) {
   })
 }
 
+// The farewell Eco on a last line that stops at 55 s of 60, ringing just before the breather's 56 s.
+async function farewell(t) {
+  const rig = await onAir(t, 50), {engine, reports, run, track} = rig
+  engine.setAuto(true)
+  engine.armHint({track: track("two"), transition: {type: "echo", enabled: true, breather: true, from_ms: 56_000, to_ms: 500, gap_ms: 2_500}})
+  assert.equal(engine.oneClickFx("a", "eco", {lush: true, lyrics: [{ms: 53_000, voice_end_ms: 55_000, gap_ms: 5_000, label: "até amanhã"}],
+    move: {id: "fim@0", fromMs: 53_000, landMs: 55_000, rest: {fromMs: 55_000, toMs: 60_000}}}).ok, true)
+  for (let i = 0; i < 58; i++) run(100)
+  const ret = engine.decks.a.fx.rack().echo.ret.gain, open = ret.value
+  assert.ok(open > 0.1, "the first repeat of the words sounds")
+  assert.equal(engine.snapshot().breatherTail, false)
+  const offs = () => reports.filter(r => r.deck === "a" && r.kind === "eco" && r.state === "off").map(r => r.reason)
+  return {...rig, ret, open, offs}
+}
+
+test("the breather leaves the farewell Eco ringing to the end of the record", async t => {
+  const {engine, run, ret, open, offs} = await farewell(t)
+  for (let i = 0; i < 4; i++) run(100)
+  assert.equal(engine.snapshot().breatherTail, true)
+  assert.ok(ret.value > open * 0.99, `the return is at ${ret.value.toFixed(2)}, ${open.toFixed(2)} before the breather`)
+  for (let i = 0; i < 39; i++) run(100)
+  assert.ok(ret.value < 0.01, "and closes where its rest ends")
+  assert.deepEqual(offs(), ["done"])
+})
+
+test("a jump back out of the breather still shuts the ringing farewell Eco at once", async t => {
+  const {engine, run, ret, open, offs} = await farewell(t)
+  for (let i = 0; i < 4; i++) run(100)
+  assert.ok(ret.value > open * 0.99)
+  engine.cueTo("a", 20_000)
+  run(50)
+  assert.ok(ret.value < 0.01, `the return is at ${ret.value.toFixed(2)} after the jump`)
+  assert.deepEqual(offs(), ["moved"])
+})
+
+test("a blend by hand shuts the ringing farewell Eco at once", async t => {
+  const {engine, run, ret, offs} = await farewell(t)
+  assert.equal(engine.fireManual("crossfade").ok, true)
+  await Promise.resolve()
+  run(50)
+  assert.ok(ret.value < 0.01, `the return is at ${ret.value.toFixed(2)} into the crossfade`)
+  assert.deepEqual(offs(), ["reset"])
+})
+
 test("SYNC re-times a sounding effect like the pitch fader does", async t => {
   const {engine, track, reports, run, a} = await engineRig(t)
   engine.loadDeck("a", track("one"), {autoplay: true})

@@ -2030,10 +2030,13 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       const kinds = part === "dry" ? DRY_FX : FILTER_FX
       return Object.keys(live).some(kind => kinds.includes(kind))
     },
-    // A load, an eject or a transition takes the deck: every effect stops (tails still ring).
-    reset() {
+    // A load, an eject or a transition takes the deck: every effect stops, and a return armed
+    // with a measured rest shuts at once. ring: a breather, whose record plays on to its end.
+    // A throw already sounding for its rest stays live there: its return closes with that rest,
+    // and a jump or a pause can still take it back.
+    reset({ring = false} = {}) {
       recovery = null
-      for (const kind of Object.keys(live)) cancel(kind, "reset")
+      for (const [kind, armed] of Object.entries(live)) if (!(ring && armed.sounding && armed.rest)) cancel(kind, "reset")
     },
     // A loop repeats the source under the running audio envelope. Keep
     // independent effects, but never double up a dry replacement or let
