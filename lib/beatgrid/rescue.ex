@@ -305,7 +305,7 @@ defmodule Beatgrid.Rescue do
       with {:ok, :current} <- FileInfo.scan_version(path, version),
            true <-
              attrs.content_sha256 == candidate.track.content_sha256 || {:error, :copy_changed},
-           {:ok, verdict} <- decoded_facts(path),
+           {:ok, verdict} <- decoded_facts(path, Map.get(attrs, :duration_ms)),
            {:ok, :current} <- FileInfo.scan_version(path, version),
            true <- attrs.content_sha256 == FileInfo.sha256(path) || {:error, :copy_changed} do
         facts =
@@ -319,14 +319,8 @@ defmodule Beatgrid.Rescue do
     end)
   end
 
-  defp decoded_facts(path) do
+  defp decoded_facts(path, header) do
     case @adapter.check(path) do
-      :ok ->
-        {:ok, integrity_attrs(:ok)}
-
-      {:ok, ms} when is_integer(ms) and ms > 0 ->
-        {:ok, Map.put(integrity_attrs(:ok), :duration_ms, ms)}
-
       {:error, :enoent} ->
         {:error, :source_missing}
 
@@ -335,6 +329,10 @@ defmodule Beatgrid.Rescue do
 
       {:error, {:unchecked, _}} ->
         {:error, :unverified_copy}
+
+      verdict ->
+        duration = SameTake.duration_ms(header, verdict)
+        {:ok, Map.put(integrity_attrs(:ok), :duration_ms, duration)}
     end
   end
 
