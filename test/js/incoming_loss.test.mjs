@@ -189,6 +189,28 @@ test("a PLAY refused as the hand lets go in the overlap cancels the old fade too
   assert.deepEqual(events, [["cancelled", "a"], ["refused", "b"]])
 })
 
+test("a refused PLAY keeps the decoded voice that still sounds, when its backup would be refused too", async t => {
+  const rig = await engineRig(t)
+  const {engine, track, a, b, run} = rig
+  engine.setTransitionLength(8)
+  engine.loadDeck("a", track("first"), {autoplay: true})
+  await settle()
+  engine.loadDeck("b", track("second"))
+  assert.ok(engine.fireManual("crossfade").ok)
+  await settle()
+  run(1500)
+  engine.decks.a.playDecoded(stereoRecord(), a.currentTime)
+  a.pause()
+  const voice = engine.decks.a.entry
+  engine.jogTouch("b", true)
+  run(200)
+  for (const media of [a, b]) media.play = () => Promise.reject(new DOMException("refused", "NotAllowedError"))
+  engine.jogTouch("b", false)
+  await settle()
+  assert.equal(await silentMs(rig, 10), 0)
+  assert.equal(engine.decks.a.entry, voice)
+})
+
 // Trace 151, playLive2. A normal cancellation retains its original media handback.
 test("manual cancellation still resumes a paused receiver from the decoded position", async t => {
   const {engine, track, a, run} = await engineRig(t)
