@@ -136,6 +136,8 @@ class UpdateTest(unittest.TestCase):
         """)
         cls.old_id = cls.old.oid(cls.old.database)
         cls.baseline = cls.old.snapshot(cls.old.database)
+        # An earlier test may have updated the installation by the time this is compared.
+        cls.columns = cls.old.columns(cls.old.database)
         assert cls.baseline[:3] == (2, 1, 2)
 
     @classmethod
@@ -362,7 +364,7 @@ class UpdateTest(unittest.TestCase):
         try:
             self.assertTrue(app.update())
             self.assertEqual(app.oid(app.database), current)
-            app.original = app.columns(app.previous)
+            app.original = self.columns
             self.assertEqual(app.snapshot(app.database), self.baseline)
             self.assertEqual(app.events, [])
             self.assertFalse(app.pending.exists())
