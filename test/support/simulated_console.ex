@@ -98,6 +98,13 @@ defmodule Beatgrid.SimulatedConsole do
       else: console
   end
 
+  @doc "PLAY on the other deck while one sounds: it takes the floor."
+  def take_over(console) do
+    deck = idle(console)
+    record = console.decks[deck]
+    if record && opens?(console, record), do: start(console, deck, record), else: console
+  end
+
   @doc "The file on this deck stops opening."
   def break(console, deck) do
     record = console.decks[deck]
@@ -151,8 +158,11 @@ defmodule Beatgrid.SimulatedConsole do
     console
   end
 
+  # A record armed on the deck that starts is used up.
   defp start(console, deck, record) do
-    %{console | active: deck, playing?: true, last: record}
+    hint = if console.hint && console.hint.deck != deck, do: console.hint
+
+    %{console | active: deck, playing?: true, last: record, hint: hint}
     |> hold(deck, record)
     |> report("deck_started", %{"deck" => deck, "track_id" => record})
   end
@@ -232,7 +242,7 @@ defmodule Beatgrid.SimulatedConsole do
   @doc "What the server believes, in this module's words."
   def server(view) do
     assigns = :sys.get_state(view.pid).socket.assigns
-    hint = assigns.hint
+    hint = assigns.place.armed
 
     %{
       decks: %{"a" => key(assigns.deck_a), "b" => key(assigns.deck_b)},

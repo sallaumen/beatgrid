@@ -390,6 +390,42 @@ defmodule BeatgridWeb.RescueLiveTest do
     assert File.exists?(root_path("Forró/FESTA DE ADEUS.mp3"))
   end
 
+  test "a filter cannot silently include hidden copies in a batch restore", %{conn: conn} do
+    first = quarantine_copy("Um", "Artista", "_Quarantine/um.mp3", "MPB/um.mp3")
+    second = quarantine_copy("Dois", "Artista", "_Quarantine/dois.mp3", "MPB/dois.mp3")
+    {:ok, view, _} = live(conn, ~p"/resgate")
+    view |> element("#select-visible") |> render_click()
+    search_quarantine(view, "dois")
+    assert_patch(view, "/resgate?query=dois")
+    assert has_element?(view, "#quarantine-batch", "1 fora do filtro")
+    assert has_element?(view, "#quarantine-batch button[type=submit][disabled]")
+
+    # A delayed submit and a stale row click must respect the new scope on the server too.
+    render_submit(view, "restore_selected", %{})
+    render_click(view, "toggle_select", %{"track" => first.id})
+    assert has_element?(view, "#quarantine-batch", "1 fora do filtro")
+    assert File.exists?(root_path(first.rel_path))
+    assert File.exists?(root_path(second.rel_path))
+
+    view |> element("#review-hidden") |> render_click()
+    assert_patch(view, "/resgate")
+
+    assert has_element?(
+             view,
+             "#quarantine-batch button[type=submit]:not([disabled])",
+             "Restaurar 2"
+           )
+
+    search_quarantine(view, "dois")
+    assert_patch(view, "/resgate?query=dois")
+    view |> element("#keep-visible") |> render_click()
+    assert has_element?(view, "#quarantine-batch button[type=submit]", "Restaurar 1")
+    view |> form("#quarantine-batch") |> render_submit()
+    assert Tracks.get(first.id).status == :quarantined
+    assert File.exists?(root_path(first.rel_path))
+    assert Tracks.get(second.id).status == :present
+  end
+
   test "selected copies are restored in one action and a failure stays on its row", %{
     conn: conn
   } do
@@ -448,6 +484,11 @@ defmodule BeatgridWeb.RescueLiveTest do
         "Forró Roots/Edmilson Sanfoneiro - Agora Vou Dançar.sync-conflict-20260702-073009-OVVAN4O.mp3"
 
       File.write!(root_path(conflict), "conflict")
+
+      stub(Beatgrid.Audio.Mock, :read_metadata, fn _path ->
+        {:ok, %Beatgrid.Audio.Metadata{duration_ms: 200_000}}
+      end)
+
       %{ghost: ghost, twin: twin, conflict: conflict}
     end
 
@@ -475,7 +516,7 @@ defmodule BeatgridWeb.RescueLiveTest do
       |> element("#{card} [data-candidate=quarantine] button[phx-click=adopt]")
       |> render_click()
 
-      assert [only] = Tracks.list_by([])
+      assert [only] = Tracks.list_by(status: :present)
       assert only.id == ctx.ghost.id
       assert only.personal_note == "abre o baile"
       assert File.read!(root_path(ctx.ghost.rel_path)) == "audio"
@@ -487,7 +528,8 @@ defmodule BeatgridWeb.RescueLiveTest do
       assert has_element?(view, "#resolvida-#{ctx.ghost.id}", "Consertada")
 
       view |> element("#resolvida-#{ctx.ghost.id} button", "Desfazer") |> render_click()
-      assert has_element?(view, card, "Solto na quarentena")
+      assert has_element?(view, "#{card} [data-candidate=quarantine]", ctx.twin.rel_path)
+      assert has_element?(view, "#arquivo-#{ctx.twin.id}[data-verdict=fixes]")
       refute File.exists?(root_path(ctx.ghost.rel_path))
       assert File.read!(root_path(ctx.twin.rel_path)) == "audio"
     end
@@ -515,7 +557,7 @@ defmodule BeatgridWeb.RescueLiveTest do
       assert has_element?(view, "#armed-#{ctx.twin.id} dd", ctx.ghost.rel_path)
       view |> element("#armed-#{ctx.twin.id} button[phx-click=unquarantine]") |> render_click()
 
-      assert [only] = Tracks.list_by([])
+      assert [only] = Tracks.list_by(status: :present)
       assert only.id == ctx.ghost.id
       assert only.rel_path == ctx.ghost.rel_path
     end

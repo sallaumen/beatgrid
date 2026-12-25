@@ -65,7 +65,7 @@ defmodule Beatgrid.Dashboard.Commands do
           "Todas as faixas já têm letra transcrita."
 
         {:ok, count} ->
-          "#{count} faixa(s) na fila de letras — transcrevendo uma por vez, pausa quando algo toca."
+          "#{count} faixa(s) na fila de letras — uma por vez, e segue mesmo durante o set."
 
         {:error, error} ->
           error.message

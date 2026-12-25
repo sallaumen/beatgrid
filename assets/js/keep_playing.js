@@ -2,11 +2,14 @@
 
 const sounding = audio => Boolean(audio) && !audio.paused && !audio.ended
 
+// In a breather, or while a record plays from its decoded copy, no element sounds and the set
+// is still live. The engine knows.
 export function boothSounding() {
-  return ["dj-audio-a", "dj-audio-b"].some(id => sounding(document.getElementById(id)))
+  const decks = ["dj-audio-a", "dj-audio-b"].map(id => document.getElementById(id))
+  return decks.some(sounding) || (decks.some(Boolean) && Boolean(window.__djEngine?.sessionDeck?.()))
 }
 
-function pageSounding() {
+export function pageSounding() {
   return boothSounding() || sounding(document.getElementById("player-audio"))
 }
 

@@ -37,6 +37,22 @@ defmodule Beatgrid.Audio.LibrosaCliTest do
                LibrosaCli.parse(~s({"bpm":93.96,"key":0,"mode":1,"beats":[370.2,1008.6,1648]}))
     end
 
+    test "rejects impossible keys and a timeline that is unusable after rounding" do
+      good = %{bpm: 120, key: 0, mode: 1, beats: [0, 500]}
+
+      for bad <- [
+            %{key: 12},
+            %{key: -1},
+            %{mode: 2},
+            %{bpm: 0},
+            %{bpm: -1},
+            %{beats: [500, 0]},
+            %{beats: [0, 500, 500.1]}
+          ] do
+        assert {:error, _} = LibrosaCli.parse(Jason.encode!(Map.merge(good, bad)))
+      end
+    end
+
     test "an older script's line without beats reads as no beats" do
       assert {:ok, %{beats: []}} = LibrosaCli.parse(~s({"bpm":120,"key":0,"mode":1}))
     end

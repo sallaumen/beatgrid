@@ -40,38 +40,64 @@ defmodule Beatgrid.Backup do
   """
   @spec dump() :: {:ok, String.t()} | {:error, term()}
   def dump do
-    File.mkdir_p!(dir())
-    name = "beatgrid-#{Calendar.strftime(DateTime.utc_now(), "%Y-%m-%d-%H%M%S")}.dump"
-    dest = Path.join(dir(), name)
+    directory = dir()
+
+    with :ok <- File.mkdir_p(directory),
+         {:ok, dest} <- write_dump(directory) do
+      prune()
+      broadcast_tick()
+      {:ok, dest}
+    end
+  end
+
+  defp write_dump(directory) do
+    stamp = Calendar.strftime(DateTime.utc_now(), "%Y-%m-%d-%H%M%S-%f")
+    dest = Path.join(directory, "beatgrid-#{stamp}.dump")
     tmp = dest <> ".dumping"
 
-    case @dumper.dump(repo_config(), tmp) do
-      :ok ->
-        File.rename!(tmp, dest)
-        prune()
-        broadcast_tick()
-        {:ok, dest}
-
-      {:error, reason} ->
+    with :ok <- @dumper.dump(repo_config(), tmp),
+         :ok <- check_dump(tmp),
+         :ok <- File.rename(tmp, dest) do
+      {:ok, dest}
+    else
+      {:error, reason} = error ->
         File.rm(tmp)
-        Logger.error("backup: pg_dump falhou: #{inspect(reason)}")
-        {:error, reason}
+        Logger.error("backup: #{inspect(reason)}")
+        error
+    end
+  end
+
+  defp check_dump(tmp) do
+    case File.lstat(tmp) do
+      {:ok, %{type: :regular, size: size}} when size > 0 -> :ok
+      {:ok, _} -> {:error, :empty_dump}
+      {:error, _} = error -> error
     end
   end
 
   @doc "Newest-first nonempty regular dump files as `%{path, name, size, at}`."
   @spec list() :: [map()]
   def list do
-    paths = Path.wildcard(Path.join(dir(), "beatgrid-*.dump"))
+    # This inventory also drives pruning. Never expand the library path as a glob.
+    directory = dir()
 
     dumps =
-      for path <- paths,
-          {:ok, %{type: :regular, size: size, mtime: mtime}} <- [File.stat(path, time: :posix)],
+      for "beatgrid-" <> _ = name <- filenames(directory),
+          String.ends_with?(name, ".dump"),
+          path = Path.join(directory, name),
+          {:ok, %{type: :regular, size: size, mtime: mtime}} <- [File.lstat(path, time: :posix)],
           size > 0 do
-        %{path: path, name: Path.basename(path), size: size, at: DateTime.from_unix!(mtime)}
+        %{path: path, name: name, size: size, at: DateTime.from_unix!(mtime)}
       end
 
-    Enum.sort_by(dumps, & &1.at, {:desc, DateTime})
+    Enum.sort_by(dumps, &{DateTime.to_unix(&1.at), &1.name}, :desc)
+  end
+
+  defp filenames(directory) do
+    case File.ls(directory) do
+      {:ok, names} -> names
+      {:error, _} -> []
+    end
   end
 
   @doc "The newest dump (nil when none exists yet)."

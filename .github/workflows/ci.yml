@@ -208,6 +208,8 @@ jobs:
           BEATGRID_BROWSER: webkit
       - name: Portrait of a set, its playback and its poster in WebKit
         run: mix run --no-start test/browser/night_portrait.exs
+      - name: Night check verdicts and the sound test in WebKit
+        run: mix run --no-start test/browser/night_check.exs
       - name: Library keys, number filters and order after a reconnect in WebKit
         run: mix run --no-start test/browser/library_keys.exs
       - name: Set preparation from the crate and back in WebKit

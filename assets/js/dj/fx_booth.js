@@ -646,11 +646,13 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
 
   // Whether new timing puts the voice under what is left of a sounding move, by the
   // roteiro's own test: a return answers to the rest it was armed with, which the new plan
-  // must still give it whole; any other move stays clear of the protected windows.
+  // must still give it whole; any other move stays clear of the protected windows. A verse
+  // room was planned over sung lines, vocal cues included, so only a chorus ends it.
   function overVoice(d, fx, next) {
     const {rest} = fx.planned, at = engine.decks[d].positionMs(), {startMs, tailMs} = reservation(fx)
     if (rest && !(next?.rest?.toMs >= rest.toMs)) return true
     const [from, to] = rest ? [Math.max(at, rest.fromMs), rest.toMs] : [Math.max(at, startMs), tailMs]
+    if (fx.planned.verse) return pilots[d].protectedWindows.some(([start, end, hook]) => hook && from < end && to > start)
     // A vocal cue the DJ confirmed protects its sixteen beats, as in the planner's measured phrases.
     const beat = 60_000 / engine.decks[d].bpm
     const cues = (track(d)?.markers ?? []).filter(m => m.type === "vocal").map(m => [m.ms, m.ms + 16 * beat])

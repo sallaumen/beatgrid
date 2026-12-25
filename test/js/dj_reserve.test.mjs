@@ -46,6 +46,18 @@ test("a record that could not be downloaded is skipped, with an exit that fits t
   assert.deepEqual(asked, ["/audio/b", "/audio/c", "/audio/b"], "a new plan tries the missing one again")
 })
 
+test("a copy the browser cannot open is skipped until the next plan", async () => {
+  const {reserve, asked, revoked} = shelf()
+  reserve.set([hint("a", "b"), hint("b", "c")])
+  await settle()
+  reserve.drop("b")
+  await settle()
+  assert.equal(reserve.after("a").track.id, "c")
+  assert.equal(reserve.after("a").source_track_id, "a")
+  assert.deepEqual(revoked, ["blob:/audio/b"])
+  assert.deepEqual(asked, ["/audio/b", "/audio/c"], "not downloaded again in this plan")
+})
+
 test("a set on repeat never runs out and never loops here forever", async () => {
   const {reserve} = shelf()
   reserve.set([hint("a", "b"), hint("b", "a")])

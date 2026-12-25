@@ -7,7 +7,7 @@ defmodule Beatgrid.Audio.SetSegmenter.LibrosaCli do
   """
   @behaviour Beatgrid.Audio.SetSegmenter
 
-  alias Beatgrid.Audio.PythonEnv
+  alias Beatgrid.Audio.{AnalysisOutput, PythonEnv}
   alias Beatgrid.Cli
 
   @default_timeout_ms 2_700_000
@@ -29,8 +29,7 @@ defmodule Beatgrid.Audio.SetSegmenter.LibrosaCli do
     case Cli.reduce_command(python(), args, timeout_ms(), {"", nil}, reducer,
            env: PythonEnv.single_thread()
          ) do
-      {:ok, {{_pending, nil}, 0}} -> {:error, :no_final_line}
-      {:ok, {{_pending, result}, 0}} -> {:ok, result}
+      {:ok, {{pending, result}, 0}} -> finish(pending, result)
       {:ok, {_acc, code}} -> {:error, {:segment_exit, code}}
       {:error, :timeout} -> {:error, :segment_timeout}
       {:error, {:exit, reason}} -> {:error, {:segment_exception, exit_message(reason)}}
@@ -52,37 +51,61 @@ defmodule Beatgrid.Audio.SetSegmenter.LibrosaCli do
 
   defp exit_message(reason), do: inspect(reason)
 
-  defp handle_line(line, final_key, on_progress, result) do
+  defp finish("", {:ok, _} = result), do: result
+  defp finish("", :invalid), do: {:error, :invalid_result}
+  defp finish(_pending, _result), do: {:error, :no_final_line}
+
+  defp handle_line("", _key, _progress, result), do: result
+  defp handle_line(_line, _key, _progress, result) when not is_nil(result), do: :invalid
+
+  defp handle_line(line, final_key, on_progress, nil) do
     case classify_line(Jason.decode(line)) do
       {:progress, p} ->
         on_progress.(p)
-        result
+        nil
 
       {:segments, list} when final_key == :segments ->
-        Enum.map(list, &to_seg/1)
+        if valid_segments?(list, 0), do: {:ok, Enum.map(list, &to_seg/1)}, else: :invalid
 
       {:candidates, list} when final_key == :candidates ->
-        Enum.map(list, &to_candidate/1)
+        if Enum.all?(list, &candidate?/1),
+          do: {:ok, Enum.map(list, &to_candidate/1)},
+          else: :invalid
 
       _ ->
-        result
+        nil
     end
   end
+
+  defp valid_segments?([], next), do: next > 0
+
+  defp valid_segments?(
+         [
+           %{"start_ms" => start, "end_ms" => stop, "bpm" => bpm, "key" => key, "mode" => mode}
+           | rest
+         ],
+         start
+       ) do
+    AnalysisOutput.position?(stop) and stop > start and
+      AnalysisOutput.measurements?(bpm, key, mode) and valid_segments?(rest, stop)
+  end
+
+  defp valid_segments?(_segments, _next), do: false
+
+  defp candidate?(%{"start_ms" => start, "strength" => value}) when is_number(value),
+    do: AnalysisOutput.position?(start)
+
+  defp candidate?(_other), do: false
 
   @doc "Pure: reduce a full captured output string through the same line handler (for tests)."
   @spec parse_lines(String.t(), :segments | :candidates, (map() -> any())) ::
           {:ok, list()} | {:error, term()}
   def parse_lines(output, final_key, on_progress) do
-    output
-    |> String.split("\n", trim: true)
-    |> Enum.reduce(nil, fn line, acc -> handle_line(line, final_key, on_progress, acc) end)
-    |> case do
-      nil -> {:error, :no_final_line}
-      result -> {:ok, result}
-    end
+    {pending, result} = consume(output <> "\n", {"", nil}, final_key, on_progress)
+    finish(pending, result)
   end
 
-  def classify_line({:ok, %{"progress" => p}}),
+  def classify_line({:ok, %{"progress" => p}}) when is_map(p),
     do: {:progress, %{stage: p["stage"], done: p["done"], total: p["total"]}}
 
   def classify_line({:ok, %{"segments" => list}}) when is_list(list), do: {:segments, list}

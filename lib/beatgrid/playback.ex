@@ -62,6 +62,10 @@ defmodule Beatgrid.Playback do
   @doc "Whether playback quiet mode is currently active."
   defdelegate quiet_mode_active?(), to: QuietMode, as: :active?
 
+  @doc "Whether something may be playing in the booth or in the player, on any page."
+  @spec sounding?() :: boolean()
+  defdelegate sounding?(), to: QuietMode
+
   @doc "Where a preview play starts (ms) for tracks at least `preview_min_duration_ms/0` long."
   @spec preview_offset_ms() :: pos_integer()
   def preview_offset_ms, do: @preview_offset_ms

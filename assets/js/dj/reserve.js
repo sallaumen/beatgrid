@@ -67,6 +67,16 @@ export function createReserve({
       }
     },
 
+    // The browser could not open this copy: skipped like a missing file until the next plan.
+    drop(id) {
+      const src = hints.find(({track}) => track.id === id)?.track.src
+      if (!kept.has(src)) return
+      urls.revokeObjectURL(kept.get(src))
+      kept.delete(src)
+      refused.add(src)
+      onChange()
+    },
+
     ahead(id) {
       const records = [...from(id)]
       return {records: records.length, ms: records.reduce((sum, {track}) => sum + (track.duration_ms || 0), 0)}

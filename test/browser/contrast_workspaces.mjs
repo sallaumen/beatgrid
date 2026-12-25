@@ -9,7 +9,7 @@ const base = process.env.BEATGRID_URL || 'http://127.0.0.1:4003';
 const viewports = [{ width: 1280, height: 720 }, { width: 375, height: 812 }];
 const paths = ['/', '/importados', '/importados?origem=local', '/painel',
   '/revisao?aba=renames', '/revisao?aba=classifications', '/revisao?aba=auditoria',
-  '/dedup', '/generos', '/resgate', '/set', '/discotecagem', '/sets-online',
+  '/dedup', '/generos', '/resgate', '/set', '/vistoria', '/discotecagem', '/sets-online',
   '/jobs', '/manutencao', '/ajustes'];
 
 async function visit(page, path) {

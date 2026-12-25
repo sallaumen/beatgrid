@@ -159,6 +159,14 @@ defmodule Beatgrid.Operations.OperationQuery do
     )
   end
 
+  @doc "Whether a copy took the place of the track's file after this operation, even if undone."
+  @spec adopted_since?(Operation.t()) :: boolean()
+  def adopted_since?(%Operation{track_id: track_id, id: id}) do
+    Repo.exists?(
+      from o in Operation, where: o.track_id == ^track_id and o.kind == :adopt and o.id > ^id
+    )
+  end
+
   @doc "The latest actual quarantine move per track, when still applied."
   @spec current_quarantines([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => Operation.t()}
   def current_quarantines(track_ids) do

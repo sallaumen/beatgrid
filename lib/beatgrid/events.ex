@@ -14,7 +14,7 @@ defmodule Beatgrid.Events do
   | `loudness`        | `Beatgrid.Loudness`               | `{:loudness_tick}`                                  | Manutenção                     |
   | `markers_progress` | `Beatgrid.Markers`               | `{:markers_tick}`                                   | Manutenção                     |
   | `jobs:settled`    | `Beatgrid.Jobs`                   | `job_settled()`                                     | Manutenção                     |
-  | `backup`          | `Beatgrid.Backup`                 | `{:backup_tick}`                                    | Manutenção                     |
+  | `backup`          | `Beatgrid.Backup`                 | `{:backup_tick}`                                    | Manutenção, Vistoria           |
   | `youtube`         | `Beatgrid.YouTube`                | `{:youtube_tick}`                                   | Manutenção, Importações                         |
   | `enrich`          | `Beatgrid.YouTube` (`_enrich`)    | `{:enrich_progress, enrich_progress()}`             | Manutenção, Detalhe da faixa, Repertório |
   | `classify`        | `Beatgrid.Organization` (`_classify`) | `{:classify_progress, classify_progress()}`      | Gêneros                        |
@@ -30,10 +30,10 @@ defmodule Beatgrid.Events do
   | `track_ratings`   | `Beatgrid.Library.Tracks`         | `{:ratings_changed, rated_track_ids()}`             | Biblioteca, Detalhe da faixa   |
   | `markers`         | `Beatgrid.Playback` (`_markers`)  | `{:markers_changed, track_id}`                      | Player, Detalhe da faixa, Discotecagem |
   | `lyrics`          | `Beatgrid.Lyrics`                 | `{:lyrics_changed, track_id}`                       | Discotecagem, Manutenção       |
-  | `group_sessions` | `Beatgrid.GroupSessions` | `{:group_sessions_changed, group_id}` | Saved queues in the planner and booth picker |
+  | `group_sessions` | `Beatgrid.GroupSessions` | `{:group_sessions_changed, group_id}` | Saved queues in the planner and booth picker, Vistoria |
   | `groups`          | `Beatgrid.SetGroups` | `{:group_changed, group_id}` | Linked set planners and booth picker |
-  | `sets:names`      | `Beatgrid.Sets` (`subscribe_names`) | `{:set_renamed, set_id}`, `{:set_list_changed, set_id}` | Set editor and booth pickers |
-  | `sets:<id>`       | `Beatgrid.Sets` (`subscribe_set`) | `{:set_changed, set_id}`, `{:set_style_changed, set_id}` | Set editor (order and suggestions), booth (queue edits, deletion and namesake labels) |
+  | `sets:names`      | `Beatgrid.Sets` (`subscribe_names`) | `{:set_renamed, set_id}`, `{:set_list_changed, set_id}` | Set editor, booth and Vistoria pickers |
+  | `sets:<id>`       | `Beatgrid.Sets` (`subscribe_set`) | `{:set_changed, set_id}`, `{:set_style_changed, set_id}` | Set editor (order and suggestions), booth (queue edits, deletion and namesake labels), Vistoria (an edit takes the verdict back) |
   """
 
   @typedoc "A job of this worker, by module name, finished, failed for good or was cancelled."
@@ -151,8 +151,9 @@ defmodule Beatgrid.Events do
   @typedoc "Result of Resgate's background restore of every damaged track with a backup."
   @type restore_result :: %{restored: non_neg_integer(), failed: non_neg_integer()}
 
-  @typedoc "Result of a background batch move (Biblioteca: seleção → pasta)."
+  @typedoc "The initiating screen matches the Oban job before offering undo for its resulting batch."
   @type move_result :: %{
+          job_id: pos_integer(),
           moved: non_neg_integer(),
           failed: non_neg_integer(),
           batch_id: Ecto.UUID.t()

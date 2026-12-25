@@ -10,6 +10,18 @@ defmodule Beatgrid.Sets.RecSetQuery do
   @spec list() :: [RecSet.t()]
   def list, do: Repo.all(from s in RecSet, order_by: [desc: s.inserted_at])
 
+  @doc "The set edited last: its name or style, or any seat added, moved or reconnected."
+  @spec last_changed() :: RecSet.t() | nil
+  def last_changed do
+    Repo.one(
+      from s in RecSet,
+        left_join: st in assoc(s, :set_tracks),
+        group_by: s.id,
+        order_by: [desc: fragment("GREATEST(?, ?)", s.updated_at, max(st.updated_at)), desc: s.id],
+        limit: 1
+    )
+  end
+
   @doc "Opening recording title by set ID, using the filename when no title is tagged."
   @spec opening_titles([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => String.t()}
   def opening_titles([]), do: %{}
@@ -90,45 +102,6 @@ defmodule Beatgrid.Sets.RecSetQuery do
     |> preload(track: :soundcharts_song)
     |> Repo.all()
     |> Enum.map(& &1.track)
-  end
-
-  @doc "The next present member after the current track, including across unavailable members."
-  @spec next_present_track(Ecto.UUID.t(), Ecto.UUID.t()) :: Track.t() | nil
-  def next_present_track(set_id, track_id) do
-    set_id
-    |> ordered_candidate()
-    |> where([track], track.status == :present)
-    |> following_track(track_id)
-  end
-
-  defp following_track(candidates, track_id) do
-    case Ecto.UUID.cast(track_id) do
-      :error ->
-        nil
-
-      {:ok, uuid} ->
-        candidates
-        |> join(:inner, [seat: st], current in SetTrack,
-          on:
-            current.rec_set_id == st.rec_set_id and current.track_id == ^uuid and
-              current.position < st.position
-        )
-        |> Repo.one()
-    end
-  end
-
-  defp ordered_candidate(set_id) do
-    from(track in Track,
-      join: st in SetTrack,
-      as: :seat,
-      on: st.track_id == track.id,
-      left_join: song in assoc(track, :soundcharts_song),
-      where: st.rec_set_id == ^set_id,
-      order_by: st.position,
-      limit: 1,
-      select: track,
-      preload: [soundcharts_song: song]
-    )
   end
 
   @doc "The set's entries (track + section role + incoming transition) in position order."

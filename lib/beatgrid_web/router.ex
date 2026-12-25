@@ -36,6 +36,7 @@ defmodule BeatgridWeb.Router do
       live "/grupos", SetGroupLive, :index
       live "/grupos/:id", SetGroupLive, :show
       live "/grupos/:id/retrato", NightPortraitLive, :group
+      live "/vistoria", NightCheckLive, :index
       live "/discotecagem", DiscotecagemLive, :index
       live "/jobs", JobsLive, :index
       live "/manutencao", MaintenanceLive, :index

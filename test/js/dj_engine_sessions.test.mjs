@@ -22,7 +22,7 @@ function dice(seed) {
 
 async function night(t, seed) {
   const {next, pick} = dice(seed), said = [], plans = {}, waiting = []
-  let engine, armed = null, over = false
+  let engine, armed = null, over = false, pendingLoad = null
   const record = n => ({id: `r${n}`, src: `r${n}`, title: `r${n}`, duration_ms: LENGTH_S * 1000, bpm: 90 + n * 5, markers: []})
   const after = id => Number(id.slice(1)) % 9 + 1
   const plan = () => {
@@ -41,6 +41,13 @@ async function night(t, seed) {
     transitionStarted: e => follow(e.toTrackId),
     transitionCancelled: e => follow(e.trackId),
     trackEnded: () => { over = true },
+    // The server skips a file that does not open: the next record starts on the other deck,
+    // or is armed in its place.
+    deckError: e => {
+      const instead = record(after(e.trackId))
+      if (e.wasPlaying) pendingLoad = {deck: e.deck === "a" ? "b" : "a", track: instead}
+      else if (live().trackId) waiting.push({at: Date.now() + 30, hint: {track: instead, transition: null, source_track_id: live().trackId}})
+    },
     deckFreed: () => armed && arm(armed),
   })
   engine = rig.engine
@@ -86,6 +93,7 @@ async function night(t, seed) {
       paint?.(performance.now())
       for (const el of [rig.a, rig.b]) if (!el.paused) el.dispatchEvent(new Event("timeupdate"))
       if (armed) arm(armed)
+      if (pendingLoad && engine.loadDeck(pendingLoad.deck, pendingLoad.track, {autoplay: true})) pendingLoad = null
       while (waiting[0]?.at <= Date.now()) arm(waiting.shift().hint)
       broken = check()
     }
@@ -113,6 +121,18 @@ async function night(t, seed) {
     curve: () => { engine.setCrossfaderCurve(pick(["smooth", "sharp"])) },
     length: () => { engine.setTransitionLength(pick([2, 5, 8, 12])) },
     load: () => { engine.loadDeck(idle().id, record(1 + Math.floor(next() * 9))) },
+    playOther: () => {
+      const {id, trackId} = idle()
+      if (!trackId || engine.decks[id].audible()) return
+      engine.playPause(id)
+      const other = id === "a" ? "b" : "a"
+      return () => { engine.setCrossfader(id === "a" ? 0 : 1); if (live().id === id && engine.decks[other].audible()) engine.playPause(other) }
+    },
+    pause: () => { const {id} = live(); if (!engine.decks[id].audible()) return; engine.playPause(id); return () => { if (!engine.decks[live().id].audible() && !engine.snapshot().breather) engine.playPause(live().id) } },
+    unplug: () => { engine.setRoomOutputAvailable(false); return () => engine.setRoomOutputAvailable(true) },
+    autoOff: () => { engine.setAuto(false); return () => engine.setAuto(true) },
+    eject: () => { engine.eject(idle().id) },
+    broken: () => { const {el, trackId} = pick([live(), idle()]); if (!trackId) return; el.error = {code: 3}; el.dispatchEvent(new Event("error")); el.error = null },
     loop: () => { const {id} = live(); engine.beatLoop(id, pick([1, 2, 4])); return () => engine.loopState(id).on && engine.loopControl(id, "toggle") },
   }
   engine.setAuto(true)
