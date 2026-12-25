@@ -257,6 +257,18 @@ defmodule Beatgrid.MixesCutTest do
   end
 
   describe "cut_to_track/2 (the worker body)" do
+    test "a cut can be deleted for good, also one catalogued before it had a digest", %{mix: mix} do
+      expect(Beatgrid.Audio.MixCutterMock, :cut, fn _src, dest, _ -> File.write(dest, "cut") end)
+      assert {:ok, track} = Mixes.cut_to_track(mix, cut_attrs())
+      assert {:ok, _} = Beatgrid.Library.hard_delete(Tracks.get(track.id))
+
+      old = insert(:track, rel_path: "old.mp3", source_playlist: "recorte", content_sha256: nil)
+      path = Path.join(Beatgrid.Library.library_root(), old.rel_path)
+      File.write!(path, "old cut")
+      assert {:ok, _} = Beatgrid.Library.hard_delete(old)
+      refute File.exists?(path)
+    end
+
     test "cuts the range, registers the marked track, and queues its analysis", %{mix: mix} do
       Mixes.subscribe()
 

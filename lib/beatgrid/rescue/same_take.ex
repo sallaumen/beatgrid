@@ -19,6 +19,13 @@ defmodule Beatgrid.Rescue.SameTake do
   def duration_ms(_header, {:ok, measured}) when is_integer(measured) and measured > 0,
     do: measured
 
+  @doc "Whether two lengths can be the same recording. An unknown length never is."
+  @spec same_length?(integer() | nil, integer() | nil) :: boolean()
+  def same_length?(a, b) when is_integer(a) and is_integer(b),
+    do: abs(a - b) <= @duration_tolerance_ms
+
+  def same_length?(_a, _b), do: false
+
   @doc "Compares sorted beat grids without shifting either. Length is new minus old, in ms."
   @spec compare(recording(), recording()) :: verdict()
   def compare(old, new) do
@@ -29,7 +36,7 @@ defmodule Beatgrid.Rescue.SameTake do
       not measured?(new) ->
         :reading
 
-      abs(new.duration_ms - old.duration_ms) > @duration_tolerance_ms ->
+      not same_length?(old.duration_ms, new.duration_ms) ->
         {:length, new.duration_ms - old.duration_ms}
 
       true ->
