@@ -8,6 +8,7 @@ defmodule Beatgrid.Library.Tracks do
   alias Beatgrid.Error
   alias Beatgrid.Gold
   alias Beatgrid.Library.{Health, Marker, Normalize, Track, TrackQuery, Version}
+  alias Beatgrid.Playback
   alias Beatgrid.Repo
 
   @ratings_topic "track_ratings"
@@ -361,7 +362,7 @@ defmodule Beatgrid.Library.Tracks do
           {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
   def set_sacred_ending(%Track{} = track, sacred?, origin: :track_detail)
       when is_boolean(sacred?),
-      do: update(track, %{sacred_ending: sacred?})
+      do: track |> update(%{sacred_ending: sacred?}) |> announce_markers()
 
   @doc """
   Adds a manual marker of `type` at `position_ms` (optional label), kept sorted
@@ -588,7 +589,16 @@ defmodule Beatgrid.Library.Tracks do
           |> Repo.update()
       end
     end)
+    |> announce_markers()
   end
+
+  # The player, the track page and the booth hold copies of what they plan exits from.
+  defp announce_markers({:ok, track} = saved) do
+    Playback.broadcast_markers_changed(track.id)
+    saved
+  end
+
+  defp announce_markers(refused), do: refused
 
   @spec count(keyword()) :: non_neg_integer()
   def count(opts \\ []), do: TrackQuery.count(opts)

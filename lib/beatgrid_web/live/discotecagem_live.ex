@@ -446,7 +446,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
       with %{} = track <- track,
            true <- is_nil(track.duration_ms) or ms < track.duration_ms,
            {:ok, _track} <- Tracks.add_marker(track, ms) do
-        Playback.broadcast_markers_changed(track.id)
         socket
       else
         _ -> put_flash(socket, :error, "Não foi possível marcar o cue nessa posição.")
