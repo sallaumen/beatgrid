@@ -157,6 +157,22 @@ defmodule Beatgrid.RescueTest do
   end
 
   describe "restore_from_backup/1" do
+    test "a file that became another recording during the check is not replaced" do
+      path = write_file("a.mp3", "damaged")
+      track = insert(:track, rel_path: "a.mp3", filename: "a.mp3", content_sha256: "before")
+      gain_backup!(track)
+
+      stub(IntegrityCheckerMock, :check, fn _path ->
+        {:ok, _} =
+          Library.Tracks.update(Library.Tracks.get(track.id), %{content_sha256: "after"})
+
+        {:error, {:corrupt, "Header missing"}}
+      end)
+
+      assert {:error, :recording_changed} = Rescue.restore_from_backup(track)
+      assert File.read!(path) == "damaged"
+    end
+
     test "brings the file back, resets gain, and re-checks integrity" do
       track =
         insert(:track,
@@ -577,8 +593,7 @@ defmodule Beatgrid.RescueTest do
         {:ok, %{bpm: 90.0, key: 0, mode: 1, beats: [300, 967]}}
       end)
 
-      assert {:error, :recording_changed} =
-               perform_job(AnalyzeWorker, %{track_id: adopted.id, prepare: true})
+      assert {:snooze, 1} = perform_job(AnalyzeWorker, %{track_id: adopted.id, prepare: true})
 
       ghost = Library.Tracks.get(adopted.id)
       assert ghost.beat_times_ms == ctx.ghost.beat_times_ms

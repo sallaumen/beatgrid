@@ -68,7 +68,8 @@ defmodule Beatgrid.Rescue do
       verdict ->
         with {:ok, updated} <- Tracks.update_reading(track, integrity_attrs(verdict)) do
           broadcast({:integrity_checked, updated.id})
-          {:ok, updated}
+          # The receipt of a swap lives only in the caller's copy.
+          {:ok, %{updated | adoption_id: track.adoption_id}}
         end
     end
   end
@@ -645,6 +646,7 @@ defmodule Beatgrid.Rescue do
   defp still_damaged(track) do
     case check(track) do
       {:ok, %Track{integrity_status: :ok}} -> {:error, :file_healthy}
+      {:error, :recording_changed} = changed -> changed
       _damaged_or_unjudged -> :ok
     end
   end
@@ -832,9 +834,10 @@ defmodule Beatgrid.Rescue do
 
   # The audio is back either way: an unjudged re-check must not read as a
   # failed restore, so the census catches up through the worker instead.
+  # Not judged, or swapped again while it was: the file is in place either way.
   defp recheck(restored) do
     case check(restored) do
-      {:error, {:unchecked, _reason}} ->
+      {:error, reason} when not is_struct(reason) ->
         IntegrityCheckWorker.enqueue(restored.id)
         {:ok, restored}
 

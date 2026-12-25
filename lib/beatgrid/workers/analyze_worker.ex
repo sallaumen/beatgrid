@@ -29,5 +29,7 @@ defmodule Beatgrid.Workers.AnalyzeWorker do
 
   defp finish({:ok, _track}), do: :ok
   defp finish({:error, :enoent}), do: {:cancel, :file_missing}
+  # The file was swapped meanwhile: read the one there now. Not a failure of this job.
+  defp finish({:error, :recording_changed}), do: {:snooze, 1}
   defp finish({:error, reason}), do: {:error, reason}
 end

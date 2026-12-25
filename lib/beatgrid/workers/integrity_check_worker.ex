@@ -27,6 +27,8 @@ defmodule Beatgrid.Workers.IntegrityCheckWorker do
       {:ok, _updated} -> :ok
       # No retry installs ffmpeg; a timeout or a failed run deserves another go.
       {:error, {:unchecked, :tool_missing}} -> {:cancel, :tool_missing}
+      # The file was swapped meanwhile: read the one there now. Not a failure of this job.
+      {:error, :recording_changed} -> {:snooze, 1}
       {:error, _reason} = error -> error
     end
   end
