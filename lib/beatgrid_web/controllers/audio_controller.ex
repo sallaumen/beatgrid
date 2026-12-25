@@ -38,22 +38,34 @@ defmodule BeatgridWeb.AudioController do
 
   # How loud the recording is along its length, one byte per point. The page asks with
   # the row's version in the query, so the browser may keep the answer.
-  #
-  # Reviewed false-positive: fixed-size bytes computed from the file, sent as octet-stream.
-  @sobelow_skip ["XSS.SendResp"]
   def waveform(conn, %{"id" => id}) do
     with {:ok, id} <- Ecto.UUID.cast(id),
          %{rel_path: rel} <- Tracks.get(id),
          path = Path.join(Library.library_root(), rel),
          true <- within_root?(path) and File.exists?(path),
          {:ok, levels} <- @waveform.read(path, @wave_points) do
-      conn
-      |> put_resp_content_type("application/octet-stream", nil)
-      |> put_resp_header("cache-control", "private, max-age=604800")
-      |> send_resp(200, levels)
+      serve_levels(conn, levels)
     else
       _ -> conn |> put_status(:not_found) |> text("Not found")
     end
+  end
+
+  def mix_waveform(conn, %{"id" => id}) do
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         levels when is_binary(levels) <- Mixes.wave(id) do
+      serve_levels(conn, levels)
+    else
+      _ -> conn |> put_status(:not_found) |> text("Not found")
+    end
+  end
+
+  # Reviewed false-positive: computed RMS bytes only, sent as octet-stream.
+  @sobelow_skip ["XSS.SendResp"]
+  defp serve_levels(conn, levels) do
+    conn
+    |> put_resp_content_type("application/octet-stream", nil)
+    |> put_resp_header("cache-control", "private, max-age=604800")
+    |> send_resp(200, levels)
   end
 
   def original(conn, %{"id" => id}) do

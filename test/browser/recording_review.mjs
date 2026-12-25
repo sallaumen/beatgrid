@@ -130,19 +130,37 @@ async function review(page, name) {
   await previous.locator('summary').press('Enter');
   await next.locator('summary').press('Enter');
 
+  const wave = page.locator('[data-recording-wave]');
+  await wave.focus();
+  await wave.press('v');
+  await page.waitForFunction(() => Number(document.querySelector('#mix-audio').dataset.positionMs) >= 35000);
+  await wave.press('+');
+  assert.equal(await page.locator('[data-wave-zoom="60000"]').getAttribute('aria-pressed'), 'true');
+  await wave.press('0');
+  assert.equal(await page.locator('[data-wave-zoom="0"]').getAttribute('aria-pressed'), 'true');
+  await wave.press('Shift+ArrowRight');
+  await wave.press('s');
+  await page.locator('#mix-split-confirm').waitFor();
+  await page.locator('[phx-click=cancel_split]').click();
+  const typing = target.locator('[data-seg-name]');
+  await typing.fill('');
+  await typing.press('v');
+  assert.equal(await typing.inputValue(), 'v');
+  await typing.fill('');
+
   await target.locator('[data-seg-play]').click();
   await page.waitForFunction(() => {
     const player = document.getElementById('mix-audio');
-    return !player.paused && player.currentTime >= 35 && player.currentTime < 40;
+    return !player.paused && (Number(player.dataset.positionMs) / 1000) >= 35 && (Number(player.dataset.positionMs) / 1000) < 40;
   });
   await audio.evaluate(player => player.pause());
-  const time = await audio.evaluate(player => player.currentTime);
+  const time = await audio.evaluate(player => (Number(player.dataset.positionMs) / 1000));
   // Naming is one line in the row. Focusing it leaves the paused player alone.
   const field = target.locator('[data-seg-name]');
   await field.focus();
   await page.waitForFunction(() => document.getElementById('mix-review-progress').textContent === 'revisando 1 de 2');
   assert.ok(await audio.evaluate(player => player.paused));
-  assert.ok(Math.abs(time - await audio.evaluate(player => player.currentTime)) < 0.2);
+  assert.ok(Math.abs(time - await audio.evaluate(player => (Number(player.dataset.positionMs) / 1000))) < 0.2);
   if (evidence) await page.screenshot({ path: join(evidence, name + '-review.png') });
 
   // Enter saves and takes focus and the paused player to the next untitled track.
@@ -151,7 +169,7 @@ async function review(page, name) {
   await page.waitForFunction(() => /Sem título\s+1/.test(document.getElementById('mix-filter-sem_titulo').innerText));
   assert.ok(await focused(rows.nth(20).locator('[data-seg-name]')));
   assert.equal(await cues.nth(20).evaluate(el => el.tabIndex === 0 && el.getAttribute('aria-current') === 'location'), true);
-  assert.ok(await audio.evaluate(player => player.paused && Math.abs(player.currentTime - 100) < 0.5));
+  assert.ok(await audio.evaluate(player => player.paused && Math.abs((Number(player.dataset.positionMs) / 1000) - 100) < 0.5));
   await page.reload();
   await page.locator('[data-phx-main].phx-connected').waitFor();
   assert.match(await target.locator('summary').innerText(), /Resfulego/);

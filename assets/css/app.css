@@ -46,6 +46,7 @@
 @import "./set_tape.css";
 @import "./passage_score.css";
 @import "./curation_workspaces.css";
+@import "./recording_wave.css";
 @import "./track_workspace.css";
 @import "./booth_stage.css";
 @import "./booth_night.css";
@@ -375,7 +376,6 @@ body[data-playing="true"] .now-playing-disc { animation-play-state: running; }
 .camelot-wedge { transition: opacity 0.14s ease, stroke 0.14s ease; }
 
 .seg-playing {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary, #8b7bf0) 60%, transparent);
   background-color: color-mix(in srgb, var(--color-primary, #8b7bf0) 10%, transparent);
 }
 .camelot-wedge:hover { opacity: 1; }

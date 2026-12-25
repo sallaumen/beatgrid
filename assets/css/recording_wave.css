@@ -1,0 +1,99 @@
+.recording-controls, .recording-keys, .recording-actions, .recording-zoom, .recording-help {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  min-width: 0;
+}
+
+.recording-controls {
+  gap: .75rem;
+  flex-wrap: wrap;
+  margin-bottom: .375rem;
+  font-size: var(--text-body);
+}
+
+.recording-controls button:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  min-height: 2rem;
+  padding: 0 .5rem;
+  border-radius: var(--radius-sm);
+  color: var(--color-ink-secondary);
+  white-space: nowrap;
+}
+
+.recording-controls button:disabled { opacity: .55; }
+.recording-controls button:enabled:hover { background: var(--color-surface-2); color: var(--color-ink); }
+#mix-timeline :is(button, canvas):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.recording-keys [data-mix-toggle]:enabled { background: var(--color-ink); color: var(--color-base); border-radius: 50%; width: 2.25rem; height: 2.25rem; }
+.recording-keys [data-mix-toggle]:hover { background: var(--color-white); }
+.recording-current { flex: 1 1 8rem; }
+.recording-current [data-state=untitled], .recording-actions [data-wave-untitled]:enabled { color: var(--color-amber); }
+.recording-actions button { border: 1px solid rgb(255 255 255 / 10%); }
+.recording-zoom { gap: 0; }
+.recording-zoom button { font-family: var(--font-mono); font-size: var(--text-body-sm); }
+.recording-zoom [aria-pressed=true]:enabled { background: var(--color-surface-2); color: var(--color-ink); }
+
+.recording-trace { position: relative; }
+.recording-trace canvas { display: block; width: 100%; height: clamp(7.625rem, 17vh, 11.875rem); cursor: crosshair; }
+.recording-trace p:not([hidden]) {
+  position: absolute;
+  inset: 30% 0 auto;
+  text-align: center;
+  font-size: var(--text-body);
+  color: var(--color-ink-secondary);
+  pointer-events: none;
+}
+.recording-trace button { pointer-events: auto; }
+.recording-trace.map-only canvas { height: 2.75rem; }
+[data-wave-window] {
+  position: absolute;
+  inset-block: 0;
+  border: 1px solid var(--color-ink);
+  background: rgb(255 255 255 / 10%);
+  box-shadow: 0 0 0 100vw rgb(0 0 0 / 48%);
+  cursor: grab;
+  touch-action: none;
+}
+[data-wave-window]:active { cursor: grabbing; }
+.recording-help { justify-content: space-between; margin-top: .25rem; font-size: var(--text-body-sm); color: var(--color-ink-muted); }
+
+@media (min-width: 64rem) and (min-height: 36rem) {
+  #mix-study-overview { grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; align-items: center; }
+  #mix-study-overview > :is(a, #mix-study-transport) { grid-column: 1 / -1; }
+  #mix-study-overview > dl { margin: 0; border: none; gap: .75rem; }
+  #mix-study-overview header > div:first-child { flex-wrap: nowrap; align-items: center; }
+  #mix-study-overview header span { flex-shrink: 0; }
+  #mix-study-overview h1 { font-size: var(--text-heading); }
+  @media (max-height: 48rem) {
+    #mix-study-overview h1 { -webkit-line-clamp: 1; }
+    #mix-study-transport { margin-top: .25rem; }
+    #mix-study-workspace { padding-top: .375rem; }
+  }
+}
+@media (max-width: 72rem) {
+  .recording-controls { gap: .375rem; }
+  .recording-zoom button:not([hidden]) { padding-inline: .375rem; }
+}
+@media (max-width: 52rem) {
+  .recording-controls { justify-content: space-between; }
+  .recording-current { flex: 1 1 25%; }
+  .recording-controls button:not([hidden]) { min-height: 2.75rem; min-width: 2.75rem; }
+  .recording-actions { flex-wrap: wrap; }
+  .recording-trace canvas { height: 7.5rem; }
+  #recording-keys { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+}
+
+@media (min-width: 64rem) and (min-height: 36rem) {
+  #mix-track-toolbar section > * { margin-block: 0; }
+  #mix-track-toolbar { padding-bottom: .25rem; border: none; }
+  #mix-review-keys { display: none; }
+  [data-mix-study]:has([data-seg-name]:focus) #mix-review-keys { display: flex; }
+  [data-mix-study]:has([data-seg-name]:focus) #recording-keys { visibility: hidden; }
+  #mix-study-tools details > summary { padding-block: .375rem; }
+  #mix-study-tools details { border: none; }
+  #mix-segments { margin-top: 0; }
+  #mix-segments li[aria-hidden] { padding-block: .25rem; }
+}
