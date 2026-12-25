@@ -71,6 +71,7 @@ export function mountRecordingPlayer(root, confirmSplit) {
   return {
     update() {
       connect()
+      if (audio) audio.dataset.positionMs = String(position())
       wave.update()
       playState(transport?.active())
     },
