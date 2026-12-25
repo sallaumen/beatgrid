@@ -14,12 +14,12 @@ defmodule Beatgrid.Rescue do
 
   alias Beatgrid.Audio.IntegrityChecker
   alias Beatgrid.Library
-  alias Beatgrid.Library.{FileInfo, GenreFolders, Health, Track, Tracks}
+  alias Beatgrid.Library.{FileInfo, GenreFolders, Health, Marker, Track, Tracks}
   alias Beatgrid.Loudness
   alias Beatgrid.Operations
   alias Beatgrid.Operations.Operation
   alias Beatgrid.Playback.QuietMode
-  alias Beatgrid.Rescue.{RescueQuery, SameTake}
+  alias Beatgrid.Rescue.{RescueQuery, SameTake, Transfer}
   alias Beatgrid.Sets
 
   alias Beatgrid.Workers.{
@@ -98,7 +98,7 @@ defmodule Beatgrid.Rescue do
   @type candidate :: %{
           optional(:take) => SameTake.verdict(),
           optional(:blocked) =>
-            :in_set | :different_take | :format_mismatch | :unverified_copy | nil,
+            :in_set | :different_take | :format_mismatch | :unverified_copy | :late_mark | nil,
           source: :quarantine | :folder | :library,
           rel: String.t(),
           track: Track.t() | nil,
@@ -190,10 +190,18 @@ defmodule Beatgrid.Rescue do
     cond do
       not same_format?(ghost, copy) -> :format_mismatch
       not match?({:same, _}, take) -> :different_take
+      late_mark?(ghost, copy.duration_ms) -> :late_mark
       copy.id in assigned -> :in_set
       copy.content_sha256 in [nil, ""] -> :unverified_copy
       true -> nil
     end
+  end
+
+  defp late_mark?(ghost, duration) do
+    Enum.any?(ghost.cue_points || [], fn cue ->
+      is_integer(cue["ms"]) and cue["ms"] >= duration and
+        (not Marker.auto?(cue) or not is_nil(Marker.vocal_label(cue)))
+    end)
   end
 
   defp same_format?(ghost, copy) do
@@ -243,24 +251,45 @@ defmodule Beatgrid.Rescue do
          do: adopt_copy(ghost, candidate)
   end
 
+  @doc "Binds the locked copy to the row, path and digest the DJ compared."
+  @spec adopt_compared(Track.t(), Ecto.UUID.t(), String.t(), String.t() | nil) ::
+          {:ok, Track.t()} | {:error, term()}
+  def adopt_compared(%Track{} = ghost, id, rel, sha) do
+    # Never resolve this ID again into a new candidate after the preview.
+    # retire_copy rechecks this exact snapshot and the measured bytes under lock.
+    with :ok <- quiet_for_swap(),
+         %Track{status: :present, rel_path: ^rel, content_sha256: ^sha} = copy <- Tracks.get(id) do
+      adopt_copy(ghost, %{source: :library, rel: rel, track: copy})
+    else
+      {:error, _} = error -> error
+      _ -> {:error, :copy_changed}
+    end
+  end
+
   defp adopt_copy(_ghost, %{blocked: reason}) when not is_nil(reason), do: {:error, reason}
 
   defp adopt_copy(ghost, %{source: :library} = candidate) do
     path = abs_path(candidate.rel)
 
-    with :ok <- decodes(path),
+    with :ok <- Transfer.check_parents(candidate.rel),
+         :ok <- Transfer.check_parents(ghost.rel_path),
+         {:ok, %{type: :regular}} <- File.lstat(path),
+         :ok <- decodes(path),
          {:ok, %Track{} = adopted} <- scan_and_publish(ghost, candidate, path) do
       broadcast({:integrity_checked, adopted.id})
       {:ok, adopted}
     else
       {:ok, :gone} -> {:error, :source_missing}
+      {:ok, _} -> {:error, :copy_changed}
       {:error, _reason} = error -> error
     end
   end
 
   defp adopt_copy(ghost, candidate) do
-    facts = FileInfo.audio_facts(abs_path(candidate.rel))
-    with {:ok, adopted} <- publish_adoption(ghost, candidate, facts), do: recheck(adopted)
+    with :ok <- Transfer.check_parents(candidate.rel),
+         facts = FileInfo.audio_facts(abs_path(candidate.rel)),
+         {:ok, adopted} <- publish_adoption(ghost, candidate, facts),
+         do: recheck(adopted)
   end
 
   # Keep the source open through publication. The digest binds the timing
@@ -286,7 +315,7 @@ defmodule Beatgrid.Rescue do
     end
   end
 
-  # The rename comes last: every catalogue failure rolls back before a file moves.
+  # The transfer comes last: every catalogue failure rolls back before a file moves.
   defp publish_adoption(ghost, candidate, facts) do
     Library.transact_publication(fn ->
       with %Track{status: :present} = current <- Tracks.lock_at_path(ghost.id, ghost.rel_path),
@@ -322,7 +351,8 @@ defmodule Beatgrid.Rescue do
          nil <- blocked(ghost, copy, take, RescueQuery.assigned_ids([copy.id])) do
       Tracks.update(copy, %{status: :missing})
     else
-      reason when reason in [:different_take, :format_mismatch, :in_set, :unverified_copy] ->
+      reason
+      when reason in [:different_take, :format_mismatch, :in_set, :unverified_copy, :late_mark] ->
         {:error, reason}
 
       _ ->
@@ -353,19 +383,7 @@ defmodule Beatgrid.Rescue do
   end
 
   defp transfer(from, to, version) do
-    src = abs_path(from)
-    dest = abs_path(to)
-
-    with :ok <- File.mkdir_p(Path.dirname(dest)),
-         :ok <- quiet_for_swap(),
-         {:ok, %{type: :regular}} <- File.lstat(src),
-         true <- is_nil(version) or FileInfo.scan_version(src, version) == {:ok, :current},
-         :ok <- vacant(dest) do
-      File.rename(src, dest)
-    else
-      {:error, _reason} = error -> error
-      _ -> {:error, :copy_changed}
-    end
+    with :ok <- quiet_for_swap(), do: Transfer.move(from, to, version)
   end
 
   defp return_twin(rel, current) do
@@ -416,6 +434,8 @@ defmodule Beatgrid.Rescue do
     Library.transact_publication(fn ->
       with %Track{status: :present} = current <- Tracks.lock_at_path(track.id, track.rel_path),
            :ok <- quiet_for_swap(),
+           :ok <- Transfer.check_parents(track.rel_path),
+           :ok <- Transfer.check_parents(dest_rel),
            :ok <- vacant(abs_path(dest_rel)),
            {:ok, version} <- File.lstat(abs_path(track.rel_path), time: :posix),
            {:ok, _copy} <- return_twin(dest_rel, current),

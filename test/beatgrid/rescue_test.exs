@@ -628,6 +628,46 @@ defmodule Beatgrid.RescueTest do
       assert Operations.list_by(track_id: ctx.ghost.id, kind: :adopt) == []
     end
 
+    test "the transfer itself refuses an occupied destination after the vacancy check", ctx do
+      {:ok, stat} = File.lstat(ctx.path, time: :posix)
+      write_file(ctx.ghost.rel_path, "new arrival")
+
+      assert {:error, :path_occupied} =
+               Rescue.Transfer.move(ctx.copy.rel_path, ctx.ghost.rel_path, stat)
+
+      assert File.read!(ctx.dest) == "new arrival"
+      assert File.read!(ctx.path) == "fresh copy"
+    end
+
+    test "a destination folder redirected outside the library cannot receive a copy", ctx do
+      # Both roots stay inside ExUnit's temporary directory.
+      outside = Path.join(ctx.tmp_dir, "outside")
+      File.mkdir_p!(outside)
+      Application.put_env(:beatgrid, :library_root, Path.join(ctx.tmp_dir, "records"))
+      source = write_file(ctx.copy.rel_path, "fresh copy")
+      File.ln_s!(outside, Path.join(root(), "Raiz"))
+
+      assert {:error, :unsafe_folder} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      assert File.ls!(outside) == []
+      assert File.read!(source) == "fresh copy"
+      assert Library.Tracks.get(ctx.copy.id).status == :present
+      assert Library.Tracks.get(ctx.ghost.id).integrity_status == :missing_file
+      assert Operations.list_by(track_id: ctx.ghost.id, kind: :adopt) == []
+    end
+
+    test "a matching grid cannot carry a manual cue past the end of a shorter copy", ctx do
+      cues = [%{"ms" => 179_000, "type" => "cue", "label" => "Saída"}]
+      {:ok, ghost} = Library.Tracks.update(ctx.ghost, %{cue_points: cues})
+      {:ok, _} = Library.Tracks.update(ctx.copy, %{duration_ms: 178_000})
+      stub(AudioMock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 178_000}} end)
+
+      assert {:error, :late_mark} = Rescue.adopt(ghost, :library, ctx.copy.id)
+      assert [%{blocked: :late_mark}] = Rescue.candidates(ghost)
+      assert Library.Tracks.get(ghost.id).cue_points == cues
+      assert File.read!(ctx.path) == "fresh copy"
+      refute File.exists?(ctx.dest)
+    end
+
     test "a stale ghost cannot authorize a swap with an old beat grid", ctx do
       {:ok, _} = Library.Tracks.update(ctx.ghost, %{beat_times_ms: [200, 700, 1200]})
       assert {:error, :different_take} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
