@@ -246,7 +246,7 @@ defmodule BeatgridWeb.TrackLiveBenchTest do
       assert has_element?(view, "#track-health-file", "Íntegro")
       assert has_element?(view, "#track-health-quality", "Sem pendências")
       assert has_element?(view, "#track-health-volume", "+7.6 dB aplicado")
-      assert has_element?(view, "#track-health-lyrics", "1 linhas")
+      assert has_element?(view, "#track-health-lyrics", ~r{1 linha\b})
       assert has_element?(view, "#track-health-markers", "Conferidos")
       refute has_element?(view, "#track-health button")
       refute view |> element("#track-health") |> render() =~ @secret

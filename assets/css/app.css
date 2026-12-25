@@ -337,6 +337,8 @@ body:has(#player-bar:not(.hidden)) #workspace-content {
   overflow: hidden;
 }
 .lib-tags > span { line-height: 1rem; }
+/* "com defeito" is a warning, not a label: it always shows whole. */
+.lib-tags:has(> [data-defect]) { min-width: 4.25rem; }
 
 /* Duration tells two takes of one song apart, so it shows from desk width up.
    The album waits for 1920px, where a full release column fits. */

@@ -41,6 +41,9 @@ export function segmentAt(segments, ms) {
   return segments.find(segment => segment.start <= ms && ms < segment.end)
 }
 
+// Up, Down, Home, End and Enter still belong to the page until the wave has the focus.
+export const restingKey = key => /^([ sv0+=-]|arrow(left|right))$/i.test(key)
+
 export function waveCommand(event, at, segments, duration) {
   const {key, target} = event
   if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
@@ -98,6 +101,7 @@ const untitled = s => s.state === "untitled"
 
 export function mountRecordingWave(root, {seek, split, position, toggle}) {
   const win = root.ownerDocument.defaultView
+  const page = win.document
   const study = root.closest("[data-mix-study]") || root
   const find = selector => root.querySelector(selector)
   const canvas = find("[data-recording-wave]")
@@ -208,10 +212,14 @@ export function mountRecordingWave(root, {seek, split, position, toggle}) {
 
   function key(event) {
     const row = event.target.matches?.("[data-seg]")
-    if (event.target !== canvas && !row) return
+    // The page opens with nothing focused: the keys it names go to the wave, which keeps them.
+    const resting = event.currentTarget === page
+    if (resting ? event.target !== page.body || !restingKey(event.key) || page.querySelector("dialog[open]")
+      : event.target !== canvas && !row) return
     const cmd = waveCommand(event, at, segments, duration)
     if (!cmd) return
     event.preventDefault()
+    if (resting) canvas.focus({preventScroll: true})
     if (cmd.edit) {
       const current = row ? event.target : selected
       const field = current?.querySelector("[data-seg-name]") || current?.querySelector("summary")
@@ -227,6 +235,7 @@ export function mountRecordingWave(root, {seek, split, position, toggle}) {
     }
   }
   on(study, "keydown", key, {capture: true})
+  on(page, "keydown", key)
   on(root, "click", event => {
     const button = event.target.closest("[data-wave-zoom], [data-wave-untitled]")
     if (!button || button.disabled) return

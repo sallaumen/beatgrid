@@ -267,8 +267,15 @@ function render() {
   const W = stage.clientWidth, H = stage.clientHeight
   if (!W || !H) return
   const wide = W > 2200, big = H / W < .6 && H > 1000
-  const labels = big ? 44 : 36
-  L = layout(W, H, { left: (wide ? 112 : 76) + (sets ? 74 : 0), right: wide ? 88 : 52, labels, pad: big ? 14 : 6, breath: wide ? 32 : 14 })
+  const labels = big ? 44 : 36, second = big ? 18 : 15
+  const place = labels => layout(W, H, { left: (wide ? 112 : 76) + (sets ? 74 : 0), right: wide ? 88 : 52, labels, pad: big ? 14 : 6, breath: wide ? 32 : 14 })
+  L = place(labels)
+  // A name that does not fit under its record takes a second line where the lines are tall enough.
+  const pen = land.getContext('2d')
+  pen.font = `500 ${big ? 13 : 11}px ${SANS}`
+  const wrap = W >= 560 && L.lineH >= SHORT + second && L.recs.some(r => pen.measureText(r.t.title).width > r.w - 7)
+  if (wrap) L = place(labels + second)
+  recs.dataset.wrap = wrap
   // shortcut: 9 MP ceiling keeps the backing store sane on a 2x ultrawide; raise it if the drawing looks soft there.
   px = Math.min(devicePixelRatio || 1, Math.sqrt(9e6 / (W * H)))
   if (px > .98 && px < 1) px = 1

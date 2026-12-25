@@ -47,6 +47,7 @@ svg{display:block;flex:none}
 .rec span{position:absolute;left:0;right:6px;bottom:var(--pad);height:calc(var(--labels) - var(--pad));overflow:hidden;line-height:1.35}
 .rec b,.rec small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rec b{font-size:var(--fs);font-weight:500;color:var(--color-ink-secondary)}
+[data-wrap=true] .rec b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
 .rec small{font-size:var(--fs2);color:var(--color-ink-faint)}
 .rec small em{font-style:normal;color:var(--color-ink-muted)}
 .rec:hover b,.rec:focus-visible b,.rec.on b{color:var(--color-ink)}

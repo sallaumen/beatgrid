@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {recordingTrace, waveView, waveCommand, segmentAt} from "../../assets/js/recording_wave.js"
+import {recordingTrace, restingKey, waveView, waveCommand, segmentAt} from "../../assets/js/recording_wave.js"
 
 test("bars average decoded quarter seconds and do not stretch the last level into a gap", () => {
   const trace = recordingTrace(Uint8Array.of(200, 0, 0, 100))
@@ -54,6 +54,11 @@ test("V visits only untitled segments and wraps, while typing and modified short
   assert.equal(waveCommand({key: "v", target: {tagName: "INPUT"}}, 0, segments, 700_000), null)
   assert.equal(waveCommand({key: "s", ctrlKey: true}, 0, segments, 700_000), null)
   assert.equal(waveCommand({key: " ", repeat: true}, 0, segments, 700_000), null)
+})
+
+test("only the keys the page names act before the wave has the focus", () => {
+  for (const key of [" ", "s", "V", "0", "+", "-", "=", "ArrowLeft", "ArrowRight"]) assert.ok(restingKey(key), key)
+  for (const key of ["ArrowUp", "ArrowDown", "Home", "End", "Enter", "Tab", "c"]) assert.ok(!restingKey(key), key)
 })
 
 test("the mounted slider routes absolute seeks through the player, updates selection and detaches", async t => {
