@@ -1,0 +1,38 @@
+name: Station upgrade
+on:
+  pull_request:
+    paths: ['bin/atualizar-cabine', 'test/update/**', '.github/workflows/station.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  station:
+    name: Upgrade and roll back a disposable library
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash .github/scripts/test-postgres.sh
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-${{ runner.arch }}-mix-${{ hashFiles('.tool-versions') }}-${{ hashFiles('mix.lock') }}
+      - name: Prepare the target with the locked dependencies
+        run: |
+          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
+          env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 MIX_ENV=test mix deps.get --check-locked
+          env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 MIX_ENV=test mix assets.setup
+          env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 MIX_ENV=test mix assets.build
+      - name: Migrate from the previous schema and interrupt each step
+        run: python3 test/update/station.py
