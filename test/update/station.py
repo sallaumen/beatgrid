@@ -77,6 +77,8 @@ class UpdateTest(unittest.TestCase):
           VALUES ('00000000-0000-4000-8000-000000000001','Ação.wav','Ação.wav','wav',
             ARRAY['{"ms":0,"type":"intro"}','{"ms":1250,"type":"manual"}']::jsonb[], now(), now(), now()),
             (gen_random_uuid(),'B.wav','B.wav','wav','{}', now(), now(), now());
+          INSERT INTO mixes(id,source,source_url,title,status,inserted_at,updated_at)
+            VALUES (gen_random_uuid(),'youtube','https://recording.invalid/1','Set gravado','ready',now(),now());
           INSERT INTO rec_sets(id,name,inserted_at,updated_at) VALUES
             ('00000000-0000-4000-8000-000000000002','Ordem',now(),now());
           INSERT INTO rec_set_tracks(id,rec_set_id,track_id,position,inserted_at,updated_at)
@@ -155,6 +157,8 @@ class UpdateTest(unittest.TestCase):
             self.assertTrue((app.run_dir / "ready.live").is_file())
             self.assertIn("20261224180000", app.versions)
             self.assertIn("20261224220000", app.versions)
+            self.assertIn("20261225003000", app.versions)
+            self.assertEqual(app.query(app.database, "SELECT title FROM mixes WHERE wave IS NULL"), "Set gravado")
             print("HEALTHY 2 tracks, 1 set, 2 markers and original database retained", flush=True)
         finally:
             app.stop()
