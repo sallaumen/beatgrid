@@ -246,3 +246,17 @@ jobs:
         run: mix run --no-start test/browser/notebook_viewports.exs
         env:
           BEATGRID_BROWSER: webkit
+
+      - name: Replay combined booth regressions on both audio paths
+        env:
+          JSDOM_MODULE: ${{ github.workspace }}/../jsdom/node_modules/jsdom
+        run: |
+          ENGINE_SEED=245176 node --test test/js/dj_engine_sessions.test.mjs
+          ENGINE_SEED=245594 node --test test/js/dj_engine_sessions.test.mjs
+          BOOTH_SEED=5000 BOOTH_SESSIONS=100 mix test test/beatgrid_web/live/booth_sessions_test.exs
+          for seed in 5078 7243 245156; do
+            BOOTH_SEED=$seed BOOTH_SESSIONS=1 mix test --only whole_booth test/beatgrid_web/live/whole_booth_test.exs
+          done
+
+      - name: Verify the recording workflow in both browsers
+        run: mix run --no-start test/browser/recording_review.exs

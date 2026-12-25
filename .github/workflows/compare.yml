@@ -31,7 +31,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: test/rigs/engine_diff.sh "$OLD" "$FIRST" 400
+      - if: github.event_name == 'workflow_dispatch'
+        run: test/rigs/engine_diff.sh "$OLD" "$FIRST" 400
+      # Each trace shares its audio context with the next. Isolate the one
+      # deliberate change so that it cannot renumber later nodes.
+      - name: Compare the 399 unchanged nights to main
+        if: github.event_name == 'pull_request'
+        run: |
+          test/rigs/engine_diff.sh "$OLD" 1 313
+          test/rigs/engine_diff.sh "$OLD" 315 86
+      - name: Compare 314 to main up to the fault and to the isolated fix throughout
+        if: github.event_name == 'pull_request'
+        env:
+          LANDING: 083e0a21db0dd8254e971bc0fe823e47ca26e54e
+        run: |
+          work=$(mktemp -d)
+          for part in before together landing; do
+            mkdir -p "$work/$part"
+            case "$part" in
+              before) rev="$OLD" ;;
+              together) rev=HEAD ;;
+              landing) rev="$LANDING" ;;
+            esac
+            git archive "$rev" assets/js test/js | tar -x -C "$work/$part"
+            ROOT="$work/$part" OUT="$work/$part" FIRST=314 COUNT=1 node --test test/rigs/engine_trace.mjs
+          done
+          node test/rigs/landing_314.mjs "$work/before/314.txt" "$work/together/314.txt" "$work/landing/314.txt"
 
   server:
     name: server (120 sessions)
@@ -61,3 +86,11 @@ jobs:
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-mix-${{ hashFiles('.tool-versions') }}-
       - run: mix deps.get --check-locked && mix compile
       - run: test/rigs/booth_diff.sh "$OLD" "$FIRST" 120
+      - name: Show page changes for the first divergent session
+        if: failure()
+        run: |
+          KEEP="$RUNNER_TEMP/trace" test/rigs/booth_diff.sh "$OLD" "$FIRST" 1 || {
+            cd "$RUNNER_TEMP/trace"
+            diff -u "old/$FIRST-1.html" "new/$FIRST-1.html" | head -80
+            exit 1
+          }

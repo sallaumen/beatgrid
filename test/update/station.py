@@ -323,13 +323,22 @@ class UpdateTest(unittest.TestCase):
             self.assertEqual(app.query(app.database, "SELECT count(integrity_checked_at) FROM tracks"), "0")
             versions = app.query(app.database, "SELECT version FROM schema_migrations").splitlines()
             self.assertEqual(sorted(versions), sorted(app.versions))
-            if "20261225003000" in versions:
-                self.assertEqual(app.query(app.database, "SELECT title FROM mixes WHERE wave IS NULL"), "Set gravado")
             app.health()
             self.assertTrue(app.archive.is_file())
             self.assertTrue((app.run_dir / "ready.live").is_file())
             self.assertIn("20261224180000", app.versions)
             self.assertIn("20261224220000", app.versions)
+            self.assertIn("20261225003000", versions)
+            self.assertIn("20261225031000", versions)
+            # Both legacy moves must keep their unknown identity and order.
+            self.assertEqual(app.query(app.database, """
+                SELECT count(*), count(recording_sha256), count(source_sha256), count(recorded_order)
+                FROM operations WHERE kind='move'"""), "2|0|0|0")
+            self.assertEqual(app.query(app.database, """
+                SELECT pg_typeof(recording_sha256), pg_typeof(source_sha256), pg_typeof(recorded_order),
+                       pg_get_serial_sequence('operations', 'recorded_order') IS NOT NULL
+                FROM operations LIMIT 1"""), "text|text|bigint|t")
+            self.assertEqual(app.query(app.database, "SELECT title FROM mixes WHERE wave IS NULL"), "Set gravado")
             print("HEALTHY 2 tracks, 1 set, 2 markers and original database retained", flush=True)
         finally:
             app.stop()
