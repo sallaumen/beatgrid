@@ -87,6 +87,61 @@ defmodule BeatgridWeb.LibraryLiveTest do
       assert has_element?(c.view, "#library-track-#{c.relative.id}", "relativo")
     end
 
+    test "70 and 140 mix in both directions and each fader uses the closest pulse", c do
+      slow = insert(:track, tag_title: "Lenta", bpm_manual: 70.0, camelot_manual: "8A")
+      fast = insert(:track, tag_title: "Rápida", bpm_manual: 140.0, camelot_manual: "8A")
+      lower = insert(:track, bpm_manual: 67.9, camelot_manual: "9A")
+      higher = insert(:track, bpm_manual: 144.2, camelot_manual: "8B")
+      outside = insert(:track, bpm_manual: 148.5, camelot_manual: "8A")
+      other_key = insert(:track, bpm_manual: 140.0, camelot_manual: "3B")
+
+      render_hook(c.view, "refer", %{"id" => slow.id})
+      assert has_element?(c.view, "#library-track-#{fast.id} .lib-fader[style='--at:0.0']", "BPM")
+      assert has_element?(c.view, "#library-track-#{fast.id} .lib-tempo", "2×")
+
+      assert has_element?(
+               c.view,
+               "#library-track-#{higher.id} .lib-fader[style='--at:0.5']",
+               "+4"
+             )
+
+      refute has_element?(c.view, "#library-track-#{outside.id}")
+      refute has_element?(c.view, "#library-track-#{other_key.id}")
+
+      c.view |> element("#library-reference button", "±10%") |> render_click()
+      assert has_element?(c.view, "#library-track-#{outside.id}")
+      refute has_element?(c.view, "#library-track-#{other_key.id}")
+      c.view |> element("#library-reference button", "Qualquer tom") |> render_click()
+      assert has_element?(c.view, "#library-track-#{other_key.id}", "fora do tom")
+
+      render_hook(c.view, "refer", %{"id" => fast.id})
+      c.view |> element("#library-reference button", "±6%") |> render_click()
+      assert has_element?(c.view, "#library-track-#{slow.id} .lib-fader[style='--at:0.0']", "BPM")
+      assert has_element?(c.view, "#library-track-#{slow.id} .lib-tempo", "½")
+
+      assert has_element?(
+               c.view,
+               "#library-track-#{lower.id} .lib-fader[style='--at:-0.5']",
+               "−2"
+             )
+
+      refute has_element?(c.view, "#library-track-#{c.ref.id}")
+    end
+
+    test "the reference temporarily replaces a manual BPM range and select all follows it", c do
+      double = insert(:track, bpm_manual: 200.0, camelot_manual: "8A")
+      c.view |> element("#library-filter-section-mix") |> render_click()
+      c.view |> form("#library-filters", %{bpm_min: "95", bpm_max: "105"}) |> render_change()
+      refute has_element?(c.view, "#library-track-#{double.id}")
+      render_hook(c.view, "refer", %{"id" => c.ref.id})
+      assert has_element?(c.view, "#library-track-#{double.id}")
+      render_hook(c.view, "select_all", %{})
+      assert render(c.view) =~ "4 selecionadas"
+      c.view |> element("#library-reference button", "Soltar") |> render_click()
+      refute has_element?(c.view, "#library-track-#{double.id}")
+      assert has_element?(c.view, "#library-track-#{c.far_key.id}")
+    end
+
     test "widens the pitch and lets go of the key, then of the reference", c do
       render_hook(c.view, "refer", %{"id" => c.ref.id})
       c.view |> element("#library-reference button", "±16%") |> render_click()
