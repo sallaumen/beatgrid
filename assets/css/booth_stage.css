@@ -144,7 +144,7 @@
     position: relative;
     isolation: isolate;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, 1fr);
     align-items: stretch;
     padding: 2px;
     border: 1px solid var(--border-strong);
@@ -156,11 +156,12 @@
     position: absolute;
     z-index: -1;
     inset: 2px auto 2px 2px;
-    width: calc(50% - 2px);
+    width: calc((100% - 4px) / 3);
     background: var(--surface-pill);
     border-radius: var(--radius-xs);
   }
   .dj-booth[data-source-focus="true"] .dj-view-switch::before { transform: translateX(100%); }
+  .dj-booth[data-source-focus="night"] .dj-view-switch::before { transform: translateX(200%); }
   .dj-view-switch button {
     display: inline-flex;
     align-items: center;
@@ -177,23 +178,23 @@
   .dj-view-switch button[aria-pressed="true"] { color: var(--text-primary); }
   .dj-view-switch button[aria-pressed="true"] > span { color: var(--primary-soft); }
   .dj-session-source { min-width: 0; flex-basis: 9rem; }
-  .dj-booth[data-source-focus="true"] .dj-stage-layout {
+  .dj-booth:is([data-source-focus="true"],[data-source-focus="night"]) .dj-stage-layout {
     grid-template:
       "instruments" auto
       "waves" auto
       "dock" minmax(0, 1fr) / minmax(0, 1fr);
     gap: .5rem;
   }
-  .dj-booth[data-source-focus="true"] #dj-waves { display: grid; grid-template-columns: 1fr 1fr; }
-  .dj-booth[data-source-focus="true"] .dj-wave-lane + .dj-wave-lane { border-top: 0; border-left: 1px solid var(--border-soft); }
-  .dj-booth[data-source-focus="true"] .dj-wave-canvas { height: clamp(1.75rem, 4dvh, 3rem); }
+  .dj-booth:is([data-source-focus="true"],[data-source-focus="night"]) #dj-waves { display: grid; grid-template-columns: 1fr 1fr; }
+  .dj-booth:is([data-source-focus="true"],[data-source-focus="night"]) .dj-wave-lane + .dj-wave-lane { border-top: 0; border-left: 1px solid var(--border-soft); }
+  .dj-booth:is([data-source-focus="true"],[data-source-focus="night"]) .dj-wave-canvas { height: clamp(1.75rem, 4dvh, 3rem); }
   .dj-booth[data-source-focus="true"] #dj-workspace-dock { display: flex; }
   .dj-booth[data-source-focus="true"] .dj-source-layout {
     display: grid;
     grid-template: "queue library" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.1fr);
     column-gap: .75rem;
   }
-  .dj-booth[data-source-focus="true"] :is(#dj-tools, #dj-workspace-expand, #dj-workspace-collapse) { display: none; }
+  .dj-booth:is([data-source-focus="true"],[data-source-focus="night"]) :is(#dj-tools, #dj-workspace-expand, #dj-workspace-collapse) { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .dj-view-switch::before { transition: transform var(--motion-disclosure) var(--motion-out); }
@@ -313,8 +314,8 @@
   .dj-booth-stage #dj-tools :is(.dj-fire-key, .dj-scratch-pat) { min-height: 1.75rem; }
   .dj-booth-stage #dj-tools .dj-fire-banks { gap: .625rem; margin-block: .5rem; }
   .dj-booth-stage #dj-tools .dj-rehearsal-slot { padding-top: .625rem; }
-  .dj-booth[data-source-focus="true"] .dj-booth-stage { grid-template-rows: auto; }
-  .dj-booth[data-source-focus="true"] .booth-pads { display: none; }
+  .dj-booth:is([data-source-focus="true"],[data-source-focus="night"]) .dj-booth-stage { grid-template-rows: auto; }
+  .dj-booth:is([data-source-focus="true"],[data-source-focus="night"]) .booth-pads { display: none; }
   /* A short notebook window: the pads keep their labels. */
   @container booth (max-width: 63.999rem) {
     /* The mixer keeps room for both channel captions beside the six knobs. */

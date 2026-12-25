@@ -210,3 +210,34 @@ test("the server learns AUTO is off before the natural rest releases the record"
   assert.deepEqual(sent, [["set_auto", {on: false}], ["track_ended", {track_id: "one"}]])
   assert.equal(engine.snapshot().auto, false)
 })
+
+test("repeat remembers each click for this page when the browser refuses storage", () => {
+  const sent = [], history = [], {hook} = booth()
+  const refused = () => { throw new Error("storage disabled") }
+  Object.assign(hook, {loopStorage: {getItem: refused, setItem: refused},
+    log: msg => history.push(msg), pushEvent: (...message) => sent.push(message)})
+  hook.actLoop()
+  assert.equal(hook.storedLoop(), false)
+  hook.online = false
+  hook.actLoop()
+  assert.equal(hook.storedLoop(), false)
+  hook.online = true
+  hook.actLoop()
+  assert.equal(hook.storedLoop(), true)
+  assert.deepEqual(sent, [["set_loop", {on: false}], ["set_loop", {on: true}]])
+  assert.deepEqual(history, ["repetir set desligado", "repetir set ligado"])
+})
+
+test("the first repeat click inverts the value this page reported, even if another tab wrote since", () => {
+  const {hook} = booth(), sent = []
+  let saved = "on"
+  Object.assign(hook, {
+    loopStorage: {getItem: () => saved, setItem: (_, value) => { saved = value }},
+    log() {}, pushEvent: (...event) => sent.push(event),
+  })
+  assert.equal(hook.storedLoop(), true)
+  saved = "off"
+  hook.actLoop()
+  assert.deepEqual(sent, [["set_loop", {on: false}]])
+  assert.equal(saved, "off")
+})

@@ -19,9 +19,6 @@ defmodule Beatgrid.Review do
   alias Beatgrid.Soundcharts
   alias Beatgrid.Tagging
 
-  # A classification confidence at/above this is considered "high".
-  @high_confidence 0.8
-
   # Batch size for the AI re-evaluation (mirrors AI classification batching).
   @reevaluate_batch 15
 
@@ -84,23 +81,6 @@ defmodule Beatgrid.Review do
 
   defp set_status(%RenameSuggestion{} = s, status), do: NameSync.set_status(s, status)
   defp set_status(%MoveSuggestion{} = s, status), do: Organization.set_status(s, status)
-
-  @doc "Approves every pending high-confidence suggestion in the given tab."
-  @spec approve_high_confidence(:renames | :classifications) :: :ok
-  def approve_high_confidence(:renames) do
-    [status: :pending, confidence: :high]
-    |> NameSync.list_by()
-    |> Enum.each(&approve/1)
-  end
-
-  def approve_high_confidence(:classifications) do
-    [status: :pending, source: :claude]
-    |> Organization.list_by()
-    |> Enum.filter(&high_confidence?/1)
-    |> Enum.each(&approve/1)
-  end
-
-  defp high_confidence?(%MoveSuggestion{confidence: c}), do: is_float(c) and c >= @high_confidence
 
   # ---- audit-tab actions ----
 

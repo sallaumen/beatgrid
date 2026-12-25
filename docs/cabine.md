@@ -21,6 +21,8 @@ A regra que evita quase todo defeito: cada fato tem um dono, e o outro lado só 
 
 Ao apertar A ou clicar em AUTO, o navegador avisa o servidor com `set_auto` e muda o motor sem esperar resposta. Desligar AUTO no respiro de um fim natural pode encerrar a faixa no mesmo instante. Por isso o aviso vai antes de `track_ended`. Sem conexão, a escolha segue no relato da volta.
 
+Cada aba lê a preferência de **Repetir set** ao abrir. Com conexão, o clique inverte o valor dessa aba, guarda a preferência quando possível e manda `set_loop`. Sem conexão, o botão não altera a escolha. Ao voltar, a aba informa o valor que manteve.
+
 O navegador **conta** o que houve (`deck_started`, `transition_started`, `deck_error`). O servidor **responde** com uma ordem (`dj_hint` arma a próxima, `dj_load` carrega, `dj_stop` para).
 
 ## De uma música para a outra

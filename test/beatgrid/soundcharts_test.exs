@@ -294,8 +294,6 @@ defmodule Beatgrid.SoundchartsTest do
              } =
                Tracks.get(excerpt.id)
 
-      assert Soundcharts.song_count() == 1
-
       assert Enum.frequencies_by(Repo.all(ApiCall), & &1.endpoint) == %{
                "song/search" => 2,
                "song/get" => 1

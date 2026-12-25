@@ -19,7 +19,7 @@ defmodule Beatgrid.Sets.SetTrack do
     # Incoming transition from the previous track — the DECISION only:
     # %{"enabled","type","reason"}, plus optional "learned_from_ms" (where the
     # DJ actually fired this pair — Sets.learn_fire_point). Fire timing is
-    # otherwise derived from current markers at hint time (Sets.entry_after).
+    # otherwise derived from current markers when building the live hint.
     # "vocal_from_track_id" binds a suggested phrase substitution to its pair;
     # legacy rows may still carry stale from_ms/to_ms keys, which every reader
     # ignores.

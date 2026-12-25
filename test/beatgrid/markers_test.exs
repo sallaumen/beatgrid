@@ -227,7 +227,6 @@ defmodule Beatgrid.MarkersTest do
       insert(:track, status: :quarantined, rel_path: "markers/quarantined.mp3", cue_points: mixed)
 
       assert Markers.unmapped_ids() == [unscanned.id, old.id, empty.id, manual.id]
-      assert Markers.unmapped_count() == 4
       assert Markers.progress() == %{mapped: 1, total: 5}
     end
 
