@@ -896,6 +896,46 @@ defmodule Beatgrid.RescueTest do
       refute File.exists?(ctx.conflict)
     end
 
+    # Every permutation runs, in the order picked by the ExUnit seed. The JS
+    # client may keep the original rows for either Undo across every step.
+    steps = [:rescan, :external, :undo_adoption, :undo_gain]
+
+    for first <- steps, second <- steps -- [first], third <- steps -- [first, second] do
+      order = [first, second, third] ++ (steps -- [first, second, third])
+
+      @tag order: order
+      test "recordings survive #{inspect(order)}", ctx do
+        judge_files()
+        stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+
+        stub(Beatgrid.Audio.GainApplierMock, :apply, fn path, _ ->
+          File.write(path, "levelled")
+        end)
+
+        rel = Path.relative_to(ctx.conflict, root())
+        assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :folder, rel)
+        [adoption] = Operations.list_by(track_id: adopted.id, kind: :adopt)
+        assert {:ok, _} = Beatgrid.Loudness.apply_gain(adopted)
+        [gain] = Operations.list_by(track_id: adopted.id, kind: :gain)
+        path = Path.join(root(), adopted.rel_path)
+
+        Enum.reduce(ctx.order, ["conflict-audio", "the-real-audio"], fn step, expected ->
+          case step do
+            :rescan -> assert {:ok, %{failed: []}} = Library.Scanner.scan(root())
+            :undo_adoption -> Operations.undo_operation(adoption)
+            :undo_gain -> Operations.undo_operation(gain)
+            :external -> File.write!(path, "external-audio")
+          end
+
+          retained = if step == :external, do: ["external-audio" | expected], else: expected
+          audio = root() |> Path.join("**/*.mp3") |> Path.wildcard() |> Enum.map(&File.read!/1)
+          assert retained -- audio == [], "lost a recording at #{step} in #{inspect(ctx.order)}"
+          if File.exists?(ctx.conflict), do: assert(File.read!(ctx.conflict) == "conflict-audio")
+          retained
+        end)
+      end
+    end
+
     test "the adopted copy gets its own volume, not the lost file's", ctx do
       gain_backup!(ctx.ghost, "lost-original")
 

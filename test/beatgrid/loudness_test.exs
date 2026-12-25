@@ -941,6 +941,40 @@ defmodule Beatgrid.LoudnessTest do
     end
 
     @tag :tmp_dir
+    test "a lower random suffix does not prune the newest backup", %{tmp_dir: root} do
+      track = insert(:track, rel_path: "_Inbox/repeated.mp3")
+      write_library_file(root, track.rel_path, "original")
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+
+      for suffix <- [3, 2, 1] do
+        batch = "019b76da-a800-7000-8000-00000000000#{suffix}"
+        expect(GainApplierMock, :apply, fn path, _ -> File.write(path, "gain #{suffix}") end)
+        assert {:ok, _} = Loudness.apply_gain(track, batch_id: batch)
+      end
+
+      [newest] = Operations.list_by(batch_id: "019b76da-a800-7000-8000-000000000001")
+      assert File.read(Path.join(root, newest.to)) == {:ok, "gain 2"}
+      assert :undone = Operations.undo_operation(newest)
+      assert File.read!(Path.join(root, track.rel_path)) == "gain 2"
+    end
+
+    @tag :tmp_dir
+    test "a new recording at the same path starts its own retention chain", %{tmp_dir: root} do
+      track = insert(:track, rel_path: "_Inbox/replaced.mp3")
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+
+      for source <- ["one", "two", "three"] do
+        write_library_file(root, track.rel_path, source)
+        expect(GainApplierMock, :apply, fn path, _ -> File.write(path, "gain " <> source) end)
+        assert {:ok, _} = Loudness.apply_gain(track)
+      end
+
+      backups = Operations.list_by(track_id: track.id, kind: :gain)
+      payloads = Enum.map(backups, &File.read(Path.join(root, &1.to)))
+      assert Enum.sort(payloads) == [ok: "one", ok: "three", ok: "two"]
+    end
+
+    @tag :tmp_dir
     test "prunes old backup batches beyond the retention cap", %{tmp_dir: root} do
       prev = Application.get_env(:beatgrid, Beatgrid.Loudness)
 
