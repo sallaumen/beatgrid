@@ -438,9 +438,23 @@ defmodule BeatgridWeb.RecSetLive do
   # harmony + style only. The first slot defaults to opening energy.
   defp assign_candidates(socket) do
     set = socket.assigns.set
-    candidates = if set, do: Sets.next_candidates(set, console_opts(socket.assigns)), else: []
+
+    candidates =
+      if set && MapSet.member?(socket.assigns.open_panels, "candidates"),
+        do: Sets.next_candidates(set, console_opts(socket.assigns)),
+        else: []
 
     assign(socket, candidates: candidates)
+  end
+
+  # Score only on the visibility edge, using the latest order and filters.
+  defp show_panels(socket, panels) do
+    changed =
+      MapSet.member?(socket.assigns.open_panels, "candidates") !=
+        MapSet.member?(panels, "candidates")
+
+    socket = assign(socket, open_panels: panels)
+    if changed, do: assign_candidates(socket), else: socket
   end
 
   defp console_opts(%{
@@ -1155,7 +1169,7 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_event("open_wide_catalog", %{"panels" => panels}, socket) when is_list(panels) do
     requested = MapSet.new(Enum.filter(~w(search candidates), &(&1 in panels)))
-    {:noreply, update(socket, :open_panels, &MapSet.union(&1, requested))}
+    {:noreply, show_panels(socket, MapSet.union(socket.assigns.open_panels, requested))}
   end
 
   # Apply what the DJ saw, even if the wide catalog opened while the click was in flight.
@@ -1164,7 +1178,7 @@ defmodule BeatgridWeb.RecSetLive do
     panels = socket.assigns.open_panels
     panels = if open == "true", do: MapSet.put(panels, key), else: MapSet.delete(panels, key)
 
-    {:noreply, assign(socket, open_panels: panels, focus_search?: false)}
+    {:noreply, socket |> assign(focus_search?: false) |> show_panels(panels)}
   end
 
   def handle_event("toggle_panel", _params, socket), do: {:noreply, socket}
