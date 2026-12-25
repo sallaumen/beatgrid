@@ -89,8 +89,9 @@
 @media (min-width: 64rem) and (min-height: 36rem) {
   #mix-track-toolbar section > * { margin-block: 0; }
   #mix-track-toolbar { padding-bottom: .25rem; border: none; }
-  #mix-review-keys { display: none; }
-  [data-mix-study]:has([data-seg-name]:focus) #mix-review-keys { display: flex; }
+  /* Keep its place. A row that moves as the field loses focus takes the click with it. */
+  #mix-review-keys { visibility: hidden; }
+  [data-mix-study]:has([data-seg-name]:focus) #mix-review-keys { visibility: visible; }
   [data-mix-study]:has([data-seg-name]:focus) #recording-keys { visibility: hidden; }
   #mix-study-tools details > summary { padding-block: .375rem; }
   #mix-study-tools details { border: none; }
