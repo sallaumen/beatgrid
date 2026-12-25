@@ -59,20 +59,19 @@ defmodule Beatgrid.Operations do
   @doc "The last adoption, including a failed or superseded one. Never fall back to an older copy."
   @spec latest_adoption(Ecto.UUID.t()) :: Operation.t() | nil
   def latest_adoption(track_id) do
-    list_by(track_id: track_id, kind: :adopt, order_by: [desc: :inserted_at, desc: :id], limit: 1)
+    list_by(track_id: track_id, kind: :adopt, limit: 1)
     |> List.first()
   end
 
   @doc "Retire the return path when restoring an older recording under the track lock."
   @spec supersede_adoption(Operation.t()) :: :ok | {:error, Ecto.Changeset.t()}
   def supersede_adoption(%Operation{kind: :gain} = gain) do
-    case latest_adoption(gain.track_id) do
-      %Operation{status: :applied, id: id} = op when id > gain.id ->
-        changes = Operation.changeset(op, %{status: :failed, error: "recording_replaced"})
-        with {:ok, _} <- Repo.update(changes), do: :ok
-
-      _ ->
-        :ok
+    with %Operation{status: :applied} = op <- latest_adoption(gain.track_id),
+         true <- adopted_since?(gain) do
+      changes = Operation.changeset(op, %{status: :failed, error: "recording_replaced"})
+      with {:ok, _} <- Repo.update(changes), do: :ok
+    else
+      _ -> :ok
     end
   end
 
@@ -118,12 +117,12 @@ defmodule Beatgrid.Operations do
   """
   @spec gain_batches() :: [gain_batch()]
   def gain_batches do
-    OperationQuery.gain_history()
-    |> Enum.group_by(& &1.batch_id)
-    |> Enum.map(fn {batch_id, ops} -> gain_batch([batch_id], ops) end)
-    # Two batches in the same second: the UUID v7 key decides, like the stable sort keeps it.
-    |> Enum.sort_by(& &1.key, :desc)
-    |> Enum.sort_by(& &1.at, {:desc, DateTime})
+    history = OperationQuery.gain_history()
+    batches = Enum.group_by(history, & &1.batch_id)
+
+    history
+    |> Enum.uniq_by(& &1.batch_id)
+    |> Enum.map(fn op -> gain_batch([op.batch_id], Map.fetch!(batches, op.batch_id)) end)
     |> Enum.chunk_while(nil, &chunk_singles/2, &{:cont, &1, nil})
     |> Enum.reject(&is_nil/1)
   end

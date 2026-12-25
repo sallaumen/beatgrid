@@ -918,15 +918,17 @@ defmodule Beatgrid.LoudnessTest do
       write_library_file(root, track.rel_path, "original")
       stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
 
-      [oldest, middle, newest] =
-        for version <- ["first gain", "second gain", "third gain"] do
+      [original, expired, middle, newest] =
+        for version <- ["gain A", "first gain", "second gain", "third gain"] do
           batch_id = Uniq.UUID.uuid7()
           expect(GainApplierMock, :apply, fn path, 6.0 -> File.write(path, version) end)
           assert {:ok, _} = Loudness.apply_gain(track, batch_id: batch_id)
           batch_id
         end
 
-      [pruned] = Operations.list_by(batch_id: oldest, kind: :gain)
+      [anchor] = Operations.list_by(batch_id: original, kind: :gain)
+      assert File.read!(Path.join(root, anchor.to)) == "original"
+      [pruned] = Operations.list_by(batch_id: expired, kind: :gain)
       refute File.exists?(Path.join(root, pruned.to))
       assert {:ok, %{undone: 1}} = Operations.undo_batch(newest)
       assert File.read!(Path.join(root, track.rel_path)) == "second gain"
@@ -989,7 +991,7 @@ defmodule Beatgrid.LoudnessTest do
     end
 
     @tag :tmp_dir
-    test "prunes old backup batches beyond the retention cap", %{tmp_dir: root} do
+    test "prunes only a derived backup beyond the retention cap", %{tmp_dir: root} do
       prev = Application.get_env(:beatgrid, Beatgrid.Loudness)
 
       Application.put_env(
@@ -1012,16 +1014,22 @@ defmodule Beatgrid.LoudnessTest do
           loudness_attempted_at: ~U[2026-01-01 00:00:00Z]
         )
 
-      expect(GainApplierMock, :apply, 2, fn _path, _gain -> :ok end)
+      for version <- ["one", "two", "three"] do
+        expect(GainApplierMock, :apply, fn path, _gain -> File.write(path, version) end)
+      end
 
-      expect(LoudnessMock, :measure, 4, fn _path ->
+      expect(LoudnessMock, :measure, 6, fn _path ->
         {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}}
       end)
 
       assert {:ok, updated} = Loudness.apply_gain(track)
-      assert {:ok, _} = Loudness.apply_gain(updated)
+      assert {:ok, second} = Loudness.apply_gain(updated)
+      assert {:ok, _} = Loudness.apply_gain(second)
 
-      assert [_only_newest_batch] = File.ls!(Path.join([root, "_Backups", "Gain", track.id]))
+      [newest, expired, original] = Operations.list_by(track_id: track.id, kind: :gain)
+      assert File.read!(Path.join(root, newest.to)) == "two"
+      refute File.exists?(Path.join(root, expired.to))
+      assert File.read!(Path.join(root, original.to)) == "original-audio"
     end
   end
 

@@ -334,6 +334,7 @@ defmodule Beatgrid.Rescue do
              Operations.record(%{
                track_id: current.id,
                kind: :adopt,
+               recording_sha256: facts.content_sha256,
                from: candidate.rel,
                to: current.rel_path,
                batch_id: Uniq.UUID.uuid7()
@@ -425,8 +426,8 @@ defmodule Beatgrid.Rescue do
   end
 
   # The last scan may predate a replacement made outside the app.
-  defp check_adopted_file(%Track{content_sha256: sha, rel_path: rel}) do
-    if is_binary(sha) and sha == FileInfo.sha256(abs_path(rel)),
+  defp check_adopted_file(%Track{content_sha256: sha, rel_path: rel}, original) do
+    if is_binary(original) and original == sha and original == FileInfo.sha256(abs_path(rel)),
       do: :ok,
       else: {:error, :copy_changed}
   end
@@ -459,7 +460,13 @@ defmodule Beatgrid.Rescue do
 
     Library.transact_publication(fn ->
       with %Track{status: :present} = current <- Tracks.lock_at_path(track.id, track.rel_path),
-           %Operation{id: ^id, from: ^dest_rel, to: target, status: :applied}
+           %Operation{
+             id: ^id,
+             from: ^dest_rel,
+             to: target,
+             status: :applied,
+             recording_sha256: original
+           }
            when target == current.rel_path <- Operations.latest_adoption(current.id),
            :ok <- quiet_for_swap(),
            :ok <- Transfer.check_parents(track.rel_path),
@@ -467,7 +474,7 @@ defmodule Beatgrid.Rescue do
            :ok <- vacant(abs_path(dest_rel)),
            {:ok, %{type: :regular} = version} <-
              File.lstat(abs_path(track.rel_path), time: :posix),
-           :ok <- check_adopted_file(current),
+           :ok <- check_adopted_file(current, original),
            {:ok, _copy} <- return_twin(dest_rel, current),
            {:ok, ghost} <- Tracks.replace_recording(current, missing),
            :ok <- transfer(track.rel_path, dest_rel, version) do

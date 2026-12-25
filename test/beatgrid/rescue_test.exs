@@ -858,9 +858,7 @@ defmodule Beatgrid.RescueTest do
       assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :folder, rel)
       [op] = Operations.list_by(track_id: adopted.id, kind: :adopt)
 
-      if Map.has_key?(op, :recording_sha256) do
-        op |> Ecto.Changeset.change(recording_sha256: nil, recorded_order: nil) |> Repo.update!()
-      end
+      op |> Ecto.Changeset.change(recording_sha256: nil, recorded_order: nil) |> Repo.update!()
 
       assert :failed = Operations.undo_operation(op)
       assert File.read!(Path.join(root(), adopted.rel_path)) == "conflict-audio"

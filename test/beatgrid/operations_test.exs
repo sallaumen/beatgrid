@@ -169,7 +169,7 @@ defmodule Beatgrid.OperationsTest do
       refute only.undoable?
     end
 
-    test "same-second batches fall back to the time-ordered batch_id" do
+    test "legacy same-second batches fall back to the original batch_id order" do
       track = insert(:track)
       # Hand-picked v7-shaped ids where byte order is unambiguous.
       low = "01900000-0000-7000-8000-000000000001"
@@ -179,7 +179,13 @@ defmodule Beatgrid.OperationsTest do
         {:ok, _} = Operations.record(%{track_id: track.id, kind: :rename, batch_id: batch})
       end
 
-      # Same inserted_at second for both — only the id can order them.
+      import Ecto.Query
+
+      # A row predating the sequence has no trustworthy order within a second.
+      Repo.update_all(from(o in Operations.Operation, where: o.track_id == ^track.id),
+        set: [recorded_order: nil, inserted_at: ~U[2026-01-01 00:00:00Z]]
+      )
+
       assert [first, second] = Operations.recent_batches(limit: 5)
       assert first.batch_id == high
       assert second.batch_id == low
