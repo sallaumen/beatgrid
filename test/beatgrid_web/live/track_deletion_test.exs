@@ -47,13 +47,14 @@ defmodule BeatgridWeb.TrackDeletionTest do
       view |> element(confirm) |> render_click()
 
       assert {File.read(path), Tracks.get(track.id) != nil} == {{:ok, "BBBB"}, true}
-      assert render(view) =~ "Confira o arquivo antes de apagar."
+      assert render(view) =~ "Nada foi apagado"
 
       # A retry must not turn the stale title into consent for the replacement.
       view |> element(prepare) |> render_click()
       refute has_element?(view, "[role=alertdialog]")
-      assert render(view) =~ "Confira o arquivo antes de apagar."
+      assert render(view) =~ "Nada foi apagado"
       assert render(view) =~ "Ler este arquivo de novo"
+      assert render(view) =~ "mova a faixa para a quarentena"
       assert File.read!(path) == "BBBB"
       assert Tracks.get(track.id)
     end

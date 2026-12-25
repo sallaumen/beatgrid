@@ -18,7 +18,8 @@ BrowserFixture.run(fn url ->
       Factory.insert(:track,
         rel_path: file,
         filename: file,
-        tag_title: "Xote do ensaio #{n}",
+        tag_title:
+          if(n == 5, do: "Suíte do ensaio em dois movimentos", else: "Xote do ensaio #{n}"),
         tag_artist: "Trio do ensaio",
         duration_ms: 30_000,
         bpm_manual: 90.0 + n,

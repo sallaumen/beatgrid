@@ -116,6 +116,25 @@ async function reorderFromRow(page) {
   await page.locator('#set-undo-remove').click();
   await page.locator('#set-track-' + track + '[data-position="1"]').waitFor();
   assert.deepEqual(await order(), before);
+
+  // The notice that offers to undo never covers the record that just landed.
+  for (const place of ['End', '20']) {
+    await position.press('m');
+    await aimed.waitFor();
+    if (place === 'End') await page.keyboard.press('End');
+    else { await page.keyboard.type(place); await page.keyboard.press('Enter'); }
+    const target = await aimed.getAttribute('data-place');
+    await page.keyboard.press('Enter');
+    await page.locator('#set-undo-remove').waitFor();
+    await page.waitForFunction(id => document.activeElement?.id === 'set-position-' + id, track);
+    assert.equal(await row.getAttribute('data-position'), target);
+    assert(await row.locator('[data-set-row]').evaluate(el => {
+      const {x, width, top, bottom} = el.getBoundingClientRect();
+      return [top + 3, bottom - 3].every(y => el.contains(document.elementFromPoint(x + width / 2, y)));
+    }), 'The whole row must be in view after landing on ' + target);
+    await page.locator('#set-undo-remove').click();
+    await page.locator('#set-track-' + track + '[data-position="1"]').waitFor();
+  }
   await position.focus();
 
   await page.keyboard.press('Alt+ArrowDown');

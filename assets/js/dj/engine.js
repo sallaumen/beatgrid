@@ -709,6 +709,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // scratching (the DJ toggles it). Transitions IGNORE this and always ramp
   // equal-power — a fired blend stays smooth regardless of the toggle.
   const xfadeGains = (pos) => (xfade.curve === "sharp" ? cutCurve(pos) : equalPower(pos))
+  const shut = deck => xfadeGains(returnPosition())[deck.id] < 0.1
 
   // Audio owns the destination. A gesture sets both fields immediately, while
   // a scheduled landing can be several frames ahead of the display. Every
@@ -1311,7 +1312,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     deck.playRefused = () => {
       deck.pause()
       const other = decks[otherId(deck.id)]
-      if (state.activeDeck === deck.id && other.audible() && !other.cueState) startOnFloor(other)
+      if (state.activeDeck === deck.id && other.audible() && !other.cueState) {
+        // In an overlap the fade that got here still means to stop the other record.
+        const fading = ownsOutgoing(other, state.transitionToken) && !state.rescue.done
+        if (!fading || !undoTransition(state.faderVersion !== faderVersion && !shut(other)).ok) startOnFloor(other)
+      }
       emit("playRefused", {deck: deck.id})
       deck.recordStopped()
     }
@@ -1369,11 +1374,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // A landed receiver failed during the overlap. Revoke the old fade and
       // release before reporting the rewind: the callback can reload this deck.
       const outgoing = decks[otherId(deck.id)]
-      if (roomAvailable && state.activeDeck === deck.id && deck.wantsPlayback && !deck.playPending &&
-          !state.cancelEntry && !state.breatherGap && !deckHeld(deck.id) && !deckHeld(outgoing.id) &&
+      if (roomAvailable && state.activeDeck === deck.id && (deck.wantsPlayback || deckHeld(deck.id)) && !deck.playPending &&
+          !state.cancelEntry && !state.breatherGap && !deckHeld(outgoing.id) &&
           ownsOutgoing(outgoing, state.transitionToken) && !state.rescue.done && outgoing.audible()) {
         passage.fail()
-        undoTransition(state.faderVersion !== faderVersion, deck.trackId)
+        // The hand's fader stays only where the record coming back can be heard.
+        undoTransition(state.faderVersion !== faderVersion && !shut(outgoing), deck.trackId)
         return
       }
       // Capture transport intent before pause() clears it. A media failure on
@@ -1385,8 +1391,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // make the server load a replacement over the record that is still playing.
       const other = decks[otherId(deck.id)]
       const opening = deck.playPending || deck.startingPlatter === deck.playToken
-      if (opening && state.activeDeck === deck.id && other.audible() && !other.cueState) {
+      // In a hand mix the old record may still run behind the fader. It is what the room has left,
+      // and a replacement cannot load over it.
+      const behind = roomAvailable && deck.wantsPlayback && shut(other)
+      if ((opening || behind) && state.activeDeck === deck.id && other.audible() && !other.cueState) {
         startOnFloor(other)
+        if (!opening) setCrossfader(sideOf(other.id))
       }
       const wasPlaying = state.activeDeck === deck.id && Boolean(deck.wantsPlayback || sessionDeck() === deck.id)
       deck.pause()

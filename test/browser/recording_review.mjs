@@ -102,6 +102,14 @@ async function review(page, name) {
 
   assert.match(await pending.innerText(), /Sem título\s+2/);
   assert.equal(await cues.count(), 24);
+
+  // The keys the page names work on arrival, before anything has the focus.
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'BODY');
+  await page.keyboard.press('+');
+  assert.equal(await page.locator('[data-wave-zoom="0"]').getAttribute('aria-pressed'), 'false');
+  assert.ok(await focused(page.locator('[data-recording-wave]')));
+  await page.keyboard.press('0');
+  assert.equal(await page.locator('[data-wave-zoom="0"]').getAttribute('aria-pressed'), 'true');
   assert.equal(await cues.evaluateAll(items => items.filter(el => el.tabIndex === 0).length), 1);
   await cues.first().focus();
   await page.keyboard.press('End');
