@@ -568,15 +568,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
   def handle_event("set_loop", %{"on" => loop}, socket) when is_boolean(loop),
     do: {:noreply, set_loop(socket, loop)}
 
-  def handle_event("stop_all", _params, socket) do
-    Playback.release_now_playing()
-    Playback.deactivate_quiet_mode()
-
-    {:noreply,
-     socket
-     |> assign_silence()
-     |> push_event("dj_stop", %{})}
-  end
+  def handle_event("stop_all", _params, socket),
+    do: {:noreply, socket |> go_silent() |> push_event("dj_stop", %{})}
 
   # ── protocolo do console (o cliente reporta, o servidor adota a realidade) ──
 
@@ -645,12 +638,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
       when not is_nil(on_air) and on_air != id,
       do: {:noreply, socket}
 
-  def handle_event("track_ended", %{"track_id" => id}, socket) do
-    Playback.set_now_playing(%{track_id: Session.recording_id(id), set_id: nil})
-    Playback.deactivate_quiet_mode()
-
-    {:noreply, assign_silence(socket)}
-  end
+  def handle_event("track_ended", %{"track_id" => id}, socket),
+    do: {:noreply, go_silent(socket, id)}
 
   # Erro de mídia: a faixa é PULADA, nunca derruba o som (regra nunca-mais).
   def handle_event("deck_error", %{"deck" => deck, "track_id" => id} = params, socket)
@@ -803,14 +792,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
        do: put_flash(socket, :error, "Erro ao carregar a faixa preparada.")
 
   defp failed_active_deck(socket, _deck, _id, false) do
-    Playback.release_now_playing()
-    Playback.deactivate_quiet_mode()
-
     socket
     |> put_flash(:error, "Erro na faixa pausada — escolha a próxima antes de tocar.")
     |> arm(nil)
     |> update(:place, &Place.vacate/1)
-    |> assign_silence()
+    |> go_silent()
   end
 
   defp failed_active_deck(socket, deck, id, true) do
@@ -819,10 +805,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     if next = next_after_failed(socket, id) do
       start_on_free_deck(socket, deck, next)
     else
-      Playback.set_now_playing(%{track_id: Session.recording_id(id), set_id: nil})
-      Playback.deactivate_quiet_mode()
-
-      assign_silence(socket)
+      go_silent(socket, id)
     end
   end
 
@@ -943,10 +926,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
          deck,
          replacement
        )
-       when id != replacement do
-    Playback.release_now_playing()
-    socket |> arm(nil) |> update(:place, &Place.vacate/1) |> assign_silence()
-  end
+       when id != replacement,
+       do: socket |> arm(nil) |> update(:place, &Place.vacate/1) |> go_silent()
 
   defp release_replaced_pause(socket, _deck, _replacement), do: socket
 
@@ -970,8 +951,15 @@ defmodule BeatgridWeb.DiscotecagemLive do
     |> arm(nil)
   end
 
-  # Nothing sounds: no deck is on air and nothing is armed.
-  defp assign_silence(socket) do
+  # Nothing sounds: no deck is on air, nothing is armed, and the work that waited for the
+  # room goes on. `last` is a record that played to its end: other screens still show it.
+  defp go_silent(socket, last \\ nil) do
+    if last,
+      do: Playback.set_now_playing(%{track_id: Session.recording_id(last), set_id: nil}),
+      else: Playback.release_now_playing()
+
+    Playback.deactivate_quiet_mode()
+
     socket
     |> update(:place, &Place.silent/1)
     |> assign(playing?: false, active_deck: nil)
