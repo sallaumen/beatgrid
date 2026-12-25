@@ -1445,6 +1445,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     {a_id, b_id, c_id} = {a.id, b.id, c.id}
     view = open_console(conn, set)
     render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_load", %{deck: "a", track: %{id: ^a_id}})
     assert_push_event(view, "dj_hint", %{track: %{id: ^b_id}})
 
     render_hook(view, "transition_started", %{
