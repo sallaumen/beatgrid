@@ -3721,6 +3721,23 @@ test("the next playing notification cannot undo a manual takeover during decoder
   assert.equal(engine.snapshot().xfadePos, 0.4)
 })
 
+test("a stopped record reads its new place even while WebKit holds back the seek", async t => {
+  const {engine, a} = booth(t)
+  const at = () => engine.snapshot().a.posMs
+  a.at(12)
+  engine.playPause("a")
+  assert.equal(at(), 12_000)
+  a.readyState = 2 // what a seek on a paused element can leave behind, with no canplay to follow
+  engine.cueTo("a", 30_000)
+  assert.equal(at(), 30_000, "the marker the DJ clicked")
+  engine.cueTo("a", 500)
+  assert.equal(at(), 500)
+
+  a.ready()
+  assert.equal(a.currentTime, .5)
+  assert.equal(at(), 500, "and the same once the media follows")
+})
+
 test("CUE past the rehearsed exit leaves the record paused at its cue and the saved passage missed", async t => {
   const rig = booth(t)
   const {engine, a, b, tick, advances} = rig
