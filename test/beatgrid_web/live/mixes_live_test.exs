@@ -191,11 +191,70 @@ defmodule BeatgridWeb.MixesLiveTest do
 
     assert has_element?(view, "#wanted-#{typed.id}", "manual")
     refute has_element?(view, "#wanted-#{typed.id} a", "Recortar")
+    refute has_element?(view, "#wanted-#{typed.id} a", "Ouvir no set")
+    assert has_element?(view, "#wanted-#{typed.id}[tabindex='-1']")
+    assert has_element?(view, "#wanted-mix-#{purged.id}", "Sem áudio")
+    assert has_element?(view, "#wanted-mix-#{purged.id} a", "Abrir gravação")
 
     Beatgrid.Mixes.link_segment_to_track(wanted, track.id)
     send(view.pid, {:mix_progress, %{mix_id: with_audio.id}})
     refute has_element?(view, row)
     assert has_element?(view, "#recordings-wanted-tab", "1")
+  end
+
+  test "searching for a missing song keeps the recording, the offset and a route back", %{
+    conn: conn
+  } do
+    mix =
+      insert(:mix,
+        title: "Baile do Cais",
+        dj: "Ana",
+        audio_path: "synthetic.mp3",
+        duration_ms: 300_000
+      )
+
+    wanted =
+      insert(:mix_segment,
+        mix: mix,
+        title: "Forró na feira",
+        artist: "Trio do Norte",
+        position: 0,
+        start_ms: 60_000,
+        end_ms: 120_000
+      )
+
+    other =
+      insert(:mix_segment,
+        mix: mix,
+        title: "Outra",
+        position: 1,
+        start_ms: 120_000,
+        end_ms: 180_000
+      )
+
+    {:ok, view, _} = live(conn, ~p"/sets-online?aba=buscar")
+    query = "norte forro cais"
+    view |> form("#mix-search", query: query) |> render_change()
+    path = ~p"/sets-online?aba=buscar&q=#{query}"
+    assert_patch(view, path)
+    assert has_element?(view, "#wanted-#{wanted.id}", "Forró na feira")
+    refute has_element?(view, "#wanted-#{other.id}")
+    assert has_element?(view, "#recordings-toolbar", "1 de 2 faixas")
+    assert has_element?(view, "#wanted-#{wanted.id} [data-interval]")
+    listen = ~p"/sets-online/#{mix.id}?q=#{query}&t=60000"
+    assert has_element?(view, ~s|#wanted-#{wanted.id} a[href="#{listen}"]|, "Ouvir no set")
+    {:ok, detail, _} = live(recycle(conn), listen)
+    assert has_element?(detail, ~s|#mix-back-recordings[href="#{path}"]|)
+    detail |> element("#mix-filter-fora") |> render_click()
+    filtered = assert_patch(detail)
+    {:ok, reloaded, _} = live(recycle(conn), filtered)
+    assert has_element?(reloaded, ~s|#mix-back-recordings[href="#{path}"]|)
+    {:ok, again, _} = live(recycle(conn), path)
+    assert has_element?(again, "#mix-query[value='norte forro cais']")
+    refute has_element?(again, "#wanted-#{other.id}")
+    again |> element("#mix-search-clear") |> render_click()
+    assert_patch(again, ~p"/sets-online?aba=buscar")
+    assert has_element?(again, "#wanted-#{other.id}")
   end
 
   test "recording index and detail preserve status, source, clock and coverage contracts", %{

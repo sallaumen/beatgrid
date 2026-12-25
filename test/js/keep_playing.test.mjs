@@ -50,6 +50,19 @@ for (const id of ["dj-audio-a", "dj-audio-b", "player-audio"]) {
   })
 }
 
+test("a breather, or a record on its decoded copy, is still a set on the floor", t => {
+  const {socket, calls, nodes, leave} = page(t)
+  let deck = "a"
+  window.__djEngine = {sessionDeck: () => deck}
+  assert.equal(boothSounding(), false, "an engine left behind by another page says nothing")
+  nodes["dj-audio-a"] = nodes["dj-audio-b"] = {paused: true, ended: false}
+  socket.reloadWithJitter({})
+  assert.deepEqual(calls, ["disconnect"])
+  assert.equal(leave(), true)
+  deck = null
+  assert.equal(leave(), false)
+})
+
 test("a silent page still reloads", t => {
   const {socket, calls, nodes} = page(t)
   nodes["dj-audio-a"] = {paused: true, ended: false}

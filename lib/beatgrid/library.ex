@@ -6,7 +6,7 @@ defmodule Beatgrid.Library do
   reflects and edits it. It owns library initialization and the file-moving
   primitives (relocate, quarantine) that back the organization workflow.
   """
-  alias Beatgrid.{Gold, Operations, Repo, Tagging}
+  alias Beatgrid.{BoothQueue, Gold, Operations, Repo, Tagging}
   alias Beatgrid.Imports.PlaylistMatches
 
   alias Beatgrid.Library.{
@@ -343,13 +343,14 @@ defmodule Beatgrid.Library do
   """
   @spec hard_delete(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def hard_delete(%Track{} = track) do
-    Repo.transact(fn ->
-      with {:ok, current} <- lock_source(track),
-           {:ok, deleted} <- Tracks.delete(current),
-           :ok <- remove_file(current) do
-        {:ok, deleted}
-      end
-    end)
+    BoothQueue.record_leaves(track, fn -> Repo.transact(fn -> delete_locked(track) end) end)
+  end
+
+  defp delete_locked(track) do
+    with {:ok, current} <- lock_source(track),
+         {:ok, deleted} <- Tracks.delete(current),
+         :ok <- remove_file(current),
+         do: {:ok, deleted}
   end
 
   defp remove_file(track) do
@@ -569,13 +570,17 @@ defmodule Beatgrid.Library do
   @spec quarantine(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def quarantine(%Track{status: :quarantined}), do: {:error, :already_quarantined}
 
-  def quarantine(track), do: with_source(track, &quarantine_locked(&1, nil))
+  def quarantine(track),
+    do: BoothQueue.record_leaves(track, fn -> with_source(track, &quarantine_locked(&1, nil)) end)
 
   @doc "Quarantines a track the DJ chose and records its folder, so Resgate can send it back."
   @spec quarantine_by_hand(Track.t(), Ecto.UUID.t()) :: {:ok, Track.t()} | {:error, term()}
   def quarantine_by_hand(%Track{status: :quarantined}, _batch), do: {:error, :already_quarantined}
 
-  def quarantine_by_hand(track, batch_id) do
+  def quarantine_by_hand(track, batch_id),
+    do: BoothQueue.record_leaves(track, fn -> set_aside_by_hand(track, batch_id) end)
+
+  defp set_aside_by_hand(track, batch_id) do
     with_source(track, fn %{rel_path: from} = current ->
       # Moving the file comes last: nothing after it may roll the catalogue back.
       to = ensure_unique(Path.join("_Quarantine", current.filename))

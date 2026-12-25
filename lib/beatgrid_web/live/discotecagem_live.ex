@@ -91,6 +91,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
        played: MapSet.new(),
        hint: nil,
        hint_deck: nil,
+       reserve: [],
+       reserve_timer: nil,
        preflight: nil,
        rail_tab: nil,
        crate: BoothLibrary.search(%BoothLibrary{}, %{}),
@@ -200,7 +202,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
            if(match?(%Session{}, set), do: "Fila vazia.", else: "Este set está vazio.")
          )}
 
-      [first | _] = entries ->
+      entries ->
+        first = Place.opener(entries)
         Playback.set_now_playing(%{track_id: first.track.id, set_id: set.id})
         Playback.activate_quiet_mode()
 
@@ -485,7 +488,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
           %{delivery_id: ^previous} = hint ->
             hint = hint |> replace_hint_track(track) |> read_pair_evidence()
-            {:noreply, assign(socket, hint: hint, hint_deck: deck)}
+            {:noreply, socket |> assign(hint: hint, hint_deck: deck) |> plan_reserve()}
 
           _ ->
             {:noreply, socket}
@@ -689,7 +692,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
         {:noreply, restore_playing_session(socket, deck, id, params)}
 
       %{"paused_deck" => deck} when deck in ["a", "b"] and is_map(decks) ->
-        {:noreply, restore_paused_session(socket, deck, decks, params["manual_hint"])}
+        {:noreply, restore_paused_session(socket, deck, decks, params)}
+
+      # The set ran dry while there was no server, with Auto on: it goes on from there.
+      %{"ended" => %{"deck" => deck, "track_id" => id}} when deck in ["a", "b"] ->
+        {:noreply, socket |> restore_loaded_decks(decks) |> go_on_after(deck, id)}
 
       _ ->
         {:noreply, restore_loaded_decks(socket, decks)}
@@ -772,16 +779,21 @@ defmodule BeatgridWeb.DiscotecagemLive do
       when event in [:group_changed, :group_sessions_changed] and not is_nil(picker),
       do: {:noreply, browse_groups(socket)}
 
+  def handle_info(:plan_reserve, socket), do: {:noreply, start_plan(socket)}
   def handle_info(_msg, socket), do: {:noreply, socket}
 
-  # Saiu da página com a mesa no ar: o áudio morre junto (elementos locais),
-  # então anuncia "nada tocando" para as outras telas. Se a mesa estava parada,
-  # o player global pode estar tocando — não tocamos no ponteiro dele.
   @impl true
-  def terminate(_reason, %{assigns: %{playing?: true}}) do
-    Playback.release_now_playing()
-    Playback.deactivate_quiet_mode()
-  end
+  def handle_async(:reserve, {:ok, {plan, hints}}, socket),
+    do: {:noreply, socket |> assign(reserve: plan) |> push_event("dj_reserve", %{hints: hints})}
+
+  # The plan is the same, or this one failed and the browser keeps the last.
+  def handle_async(:reserve, _result, socket), do: {:noreply, socket}
+
+  # Saiu da página com a mesa no ar: anuncia "nada tocando" para as outras telas. Se a
+  # mesa estava parada, o player global pode estar tocando e o ponteiro é dele. O modo
+  # quieto não é solto aqui: se só a conexão caiu, a música segue no navegador.
+  @impl true
+  def terminate(_reason, %{assigns: %{playing?: true}}), do: Playback.release_now_playing()
 
   def terminate(_reason, _socket), do: :ok
 
@@ -809,14 +821,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     socket = put_flash(socket, :error, "Erro ao tocar a faixa.")
 
     if next = next_after_failed(socket, id) do
-      # The client queues the load if the other deck is still releasing a ramp.
-      push_event(socket, "dj_load", %{
-        deck: other_deck(deck),
-        track: track_payload(next.track),
-        autoplay: true,
-        set_id: socket.assigns.set.id,
-        at_ms: transition_to_ms(next.transition, next.track)
-      })
+      start_on_free_deck(socket, deck, next)
     else
       Playback.set_now_playing(%{track_id: Session.recording_id(id), set_id: nil})
       Playback.deactivate_quiet_mode()
@@ -854,15 +859,41 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp next_after_failed(socket, id),
     do: Place.instead_of(socket.assigns.place, id, queue_entries(socket), active_track(socket))
 
-  defp restore_paused_session(socket, deck, decks, manual) do
+  defp go_on_after(socket, deck, id) do
+    entries = socket.assigns.entries
+
+    with %{} = ended <- get_track(id),
+         place = Place.start(socket.assigns.place, id, {:back_from, nil}, entries, ended),
+         %{} = next <- Place.next(place, entries, ended) do
+      socket |> assign(place: place) |> start_on_free_deck(deck, next)
+    else
+      _ -> socket
+    end
+  end
+
+  # The client queues the load if the other deck is still releasing a ramp.
+  defp start_on_free_deck(socket, deck, next) do
+    push_event(socket, "dj_load", %{
+      deck: other_deck(deck),
+      track: track_payload(next.track),
+      autoplay: true,
+      set_id: socket.assigns.set.id,
+      at_ms: transition_to_ms(next.transition, next.track)
+    })
+  end
+
+  defp restore_paused_session(socket, deck, decks, params) do
     socket = restore_loaded_decks(socket, decks)
     track = if deck == "a", do: socket.assigns.deck_a, else: socket.assigns.deck_b
 
     if track do
-      place = %{socket.assigns.place | on_air: playback_id(track)}
-      hint = Place.next(%{place | predecessors: nil}, socket.assigns.entries, track)
+      id = playback_id(track)
+      {socket, armed} = recall_armed(socket, id, params["armed"])
+      %{place: place, entries: entries} = socket.assigns
+      place = Place.start(place, id, {:back_from, armed}, entries, track)
+      hint = Place.next(place, entries, track)
       socket = assign(socket, active_deck: deck, place: place, playing?: false)
-      restore_resynced_hint(socket, hint, manual, true)
+      restore_resynced_hint(socket, hint, params["manual_hint"], true)
     else
       socket
     end
@@ -1298,8 +1329,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp restore_loaded_decks(socket, %{"a" => a, "b" => b}) do
     a = get_track(a)
     b = get_track(b)
-    socket = socket |> assign_deck("a", a) |> assign_deck("b", b) |> push_markers(a)
-    if a == b, do: socket, else: push_markers(socket, b)
+    socket = socket |> assign_deck("a", a) |> assign_deck("b", b) |> refresh_record(a)
+    if a == b, do: socket, else: refresh_record(socket, b)
   end
 
   defp restore_loaded_decks(socket, _decks), do: socket
@@ -1340,6 +1371,23 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
     keys = for %{id: ^id} = track <- tracks, do: playback_id(track)
     Enum.uniq([id | keys])
+  end
+
+  # What may have been written about a loaded record while its booth had no server.
+  defp refresh_record(socket, nil), do: socket
+
+  defp refresh_record(socket, track) do
+    socket
+    |> push_markers(track)
+    |> push_event(
+      "dj_lyrics",
+      Map.put(transcript_payload(track.id), :track_id, playback_id(track))
+    )
+    |> push_event("dj_grid", %{
+      recording_id: track.id,
+      bpm: Library.effective(track).bpm,
+      beats: track.beat_times_ms
+    })
   end
 
   defp push_markers(socket, nil), do: socket
@@ -1437,7 +1485,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp push_hint(socket, planned) do
     planned = identify_hint(socket, planned)
-    hint = preserve_manual_hint(socket.assigns.hint, planned)
+    hint = preserve_manual_hint(socket.assigns.hint, planned, socket.assigns.entries)
     push_effective_hint(socket, hint)
   end
 
@@ -1450,16 +1498,75 @@ defmodule BeatgridWeb.DiscotecagemLive do
       socket
       # hint_deck volta quando o cliente confirmar onde armou (hint_armed)
       |> assign(hint: hint, hint_deck: nil)
-      |> push_event("dj_hint", %{
-        track: track_payload(hint.track),
-        transition: hint.transition,
-        transition_label: transition_label(hint.transition && hint.transition["type"]),
-        position: hint.position,
-        planned_track_id: hint.planned_track_id,
-        source_track_id: hint.source_track_id,
-        set_id: hint.set_id
-      })
+      |> push_event("dj_hint", hint_payload(hint))
     end
+    |> plan_reserve()
+  end
+
+  defp hint_payload(hint) do
+    %{
+      track: track_payload(hint.track),
+      transition: hint.transition,
+      transition_label: transition_label(hint.transition && hint.transition["type"]),
+      position: hint.position,
+      planned_track_id: hint.planned_track_id,
+      source_track_id: hint.source_track_id,
+      set_id: hint.set_id
+    }
+  end
+
+  # The passages the booth can play on its own if this process, the server or the
+  # database goes away: about twenty minutes of forró. See assets/js/dj/reserve.js.
+  @reserve 6
+  @reserve_after_ms 500
+
+  # The next record is urgent and this plan is not: it waits for the queue to settle and is
+  # made outside this process, so it never keeps the DJ's next command waiting.
+  defp plan_reserve(socket) do
+    if timer = socket.assigns.reserve_timer, do: Process.cancel_timer(timer)
+    assign(socket, reserve_timer: Process.send_after(self(), :plan_reserve, @reserve_after_ms))
+  end
+
+  defp start_plan(socket) do
+    assigns =
+      Map.take(
+        socket.assigns,
+        ~w(hint place entries active_deck deck_a deck_b reserve)a
+      )
+
+    start_async(socket, :reserve, fn ->
+      hints = reserve(assigns)
+
+      plan =
+        Enum.map(hints, &{&1.source_track_id, &1.delivery_id, &1.transition, &1.track.updated_at})
+
+      if plan != assigns.reserve, do: {plan, Enum.map(hints, &hint_payload/1)}
+    end)
+  end
+
+  defp reserve(%{hint: nil}), do: []
+
+  defp reserve(%{hint: %{delivery_id: key} = hint, place: place, entries: entries} = assigns) do
+    # A record from outside the queue in the armed deck takes no turn: the planned one follows it.
+    arrived =
+      if key in place.order,
+        do:
+          Place.start(
+            place,
+            key,
+            {:from, place.on_air},
+            entries,
+            active_track(%{assigns: assigns})
+          ),
+        else: %{place | on_air: key, predecessors: [place.on_air | place.predecessors || []]}
+
+    following =
+      for %{track: track} = next <- Place.ahead(arrived, entries, hint.track, @reserve - 1) do
+        id = playback_id(track)
+        Map.merge(next, %{planned_track_id: id, delivery_id: id, set_id: hint.set_id})
+      end
+
+    [hint | following]
   end
 
   # Read on the server at arming time and when either record's lyrics change:
@@ -1478,7 +1585,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   defp clear_client_hint(socket),
-    do: socket |> assign(hint: nil, hint_deck: nil) |> push_event("dj_hint_clear", %{})
+    do:
+      socket
+      |> assign(hint: nil, hint_deck: nil)
+      |> push_event("dj_hint_clear", %{})
+      |> plan_reserve()
 
   defp identify_hint(socket, hint) do
     Map.merge(hint, %{
@@ -1491,15 +1602,24 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp preserve_manual_hint(
          %{delivery_id: actual, track: track, planned_track_id: planned} = current,
-         hint
+         hint,
+         entries
        )
        when actual != planned do
-    if hint_boundary(current) == hint_boundary(hint),
+    same_place? =
+      Map.take(current, [:source_track_id, :set_id]) ==
+        Map.take(hint, [:source_track_id, :set_id])
+
+    # The record it stands in for may leave the queue: the DJ's own choice stays on the deck.
+    waiting? =
+      Enum.any?(entries, &(playback_id(&1.track) == planned and &1.track.status == :present))
+
+    if same_place? and (hint.planned_track_id == planned or not waiting?),
       do: replace_hint_track(hint, track),
       else: hint
   end
 
-  defp preserve_manual_hint(_current, planned), do: planned
+  defp preserve_manual_hint(_current, planned, _entries), do: planned
 
   defp replace_hint_track(hint, track),
     do: %{
@@ -1828,6 +1948,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 <.icon name="hero-clipboard-document-check" class="dj-preflight-icon size-4" />
                 Conferir
               </button>
+              <%!-- reserve.js: what the booth can still play if the server goes away. --%>
+              <span
+                id="dj-reserve"
+                phx-update="ignore"
+                title="Músicas da fila já guardadas neste navegador. Se o servidor cair, a cabine segue tocando por esse tempo."
+                class="shrink-0 px-1 text-caption tabular-nums text-ink-muted empty:hidden data-[offline=true]:font-semibold data-[offline=true]:text-coral-soft"
+              ></span>
             </div>
             <div
               role="group"
@@ -2251,7 +2378,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             <header class="booth-trip-header">
               <h2 class="text-heading font-semibold text-ink-secondary">
                 Modo viagem
-                <span class="booth-trip-offline text-coral-soft">· Sem conexão, a música continua</span>
+                <span class="booth-trip-offline text-coral-soft">· Sem conexão, a música segue pela reserva</span>
               </h2>
               <div class="booth-trip-feedback">
                 <div

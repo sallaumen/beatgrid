@@ -1,0 +1,160 @@
+// Random nights on the REAL engine: nine short records in order, AUTO on, the next one armed
+// whenever a record takes the floor, and a DJ who fires, regrets, jogs, jumps and loads at any
+// moment. Two rules hold whatever the hands do: the room is never silent for longer than the
+// longest pause a set asks for, and a record that has settled on air plays at rest.
+// ENGINE_SESSIONS=300 node --test test/js/dj_engine_sessions.test.mjs plays more of them;
+// ENGINE_SEED=65 replays one and prints what the DJ did.
+import assert from "node:assert/strict"
+import test from "node:test"
+import {engineRig} from "./support/sim_rig.mjs"
+
+const LENGTH_S = 30, GAP_MS = 3_000, TICK_MS = 10
+const SESSIONS = Number(process.env.ENGINE_SESSIONS) || 120
+const FIRST = Number(process.env.ENGINE_FIRST) || 1
+const SEEDS = process.env.ENGINE_SEED ? [Number(process.env.ENGINE_SEED)] : Array.from({length: SESSIONS}, (_, i) => FIRST + i)
+const TYPES = ["cut", "fade", "crossfade", "echo", "filter", "bass_swap", "brake", "lowpass", "spinback", "transform"]
+
+function dice(seed) {
+  let x = Math.imul(seed, 0x9e3779b9) >>> 0 || 1
+  const next = () => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) / 2 ** 32 }
+  return {next, pick: list => list[Math.floor(next() * list.length)]}
+}
+
+async function night(t, seed) {
+  const {next, pick} = dice(seed), said = [], plans = {}, waiting = []
+  let engine, armed = null, over = false, pendingLoad = null
+  const record = n => ({id: `r${n}`, src: `r${n}`, title: `r${n}`, duration_ms: LENGTH_S * 1000, bpm: 90 + n * 5, markers: []})
+  const after = id => Number(id.slice(1)) % 9 + 1
+  const plan = () => {
+    const type = pick(TYPES), late = LENGTH_S * 1000
+    return pick([
+      {type, enabled: true, from_ms: late - pick([8_000, 12_000]), to_ms: pick([0, 1_200, 4_000]), reason: "tempo"},
+      {type: pick(["echo", "fade", "cut"]), enabled: true, breather: true, from_ms: late - 6_000, to_ms: 0, gap_ms: GAP_MS},
+      null,
+    ])
+  }
+  // What console.js does with a hint: a busy deck keeps it waiting for the next tick.
+  const arm = hint => { armed = engine.armHint(hint) === false ? hint : null }
+  const follow = id => waiting.push({at: Date.now() + 30, hint: {track: record(after(id)), transition: plans[id] ??= plan(), source_track_id: id}})
+  const rig = await engineRig(t, {
+    deckStarted: e => follow(e.trackId),
+    transitionStarted: e => follow(e.toTrackId),
+    transitionCancelled: e => follow(e.trackId),
+    trackEnded: () => { over = true },
+    // The server skips a file that does not open: the next record starts on the other deck,
+    // or is armed in its place.
+    deckError: e => {
+      const instead = record(after(e.trackId))
+      if (e.wasPlaying) pendingLoad = {deck: e.deck === "a" ? "b" : "a", track: instead}
+      else if (live().trackId) waiting.push({at: Date.now() + 30, hint: {track: instead, transition: null, source_track_id: live().trackId}})
+    },
+    deckFreed: () => armed && arm(armed),
+  })
+  engine = rig.engine
+  let frame = null // the page paints: the crossfader's mirror follows its glide
+  globalThis.requestAnimationFrame = fn => { frame = fn; return 1 }
+  globalThis.cancelAnimationFrame = () => { frame = null }
+  for (const el of [rig.a, rig.b]) {
+    el.duration = LENGTH_S
+    // As in the HTML spec: PLAY on an element that reached its end starts it over.
+    const play = el.play
+    el.play = () => { if (el.currentTime >= el.duration) el.currentTime = 0; return play.call(el) }
+  }
+
+  let silent = 0, settled = 0, settledOn = null, hand = false, broken = null
+  const live = () => engine.decks[engine.snapshot().activeDeck], idle = () => engine.decks[live().id === "a" ? "b" : "a"]
+  const check = () => {
+    const snap = engine.snapshot(), deck = live(), heard = engine.programDeck()
+    silent = heard || hand || over ? 0 : silent + 100
+    if (silent > 2 * GAP_MS) return `the room has been silent for ${silent / 1000} s`
+    if (settledOn !== (settledOn = deck.trackId)) settled = 0
+    settled = heard === deck.id && !hand && !snap.transitioning && !snap.breather ? settled + 100 : 0
+    if (settled < 9_000) return null
+    const off = [["level", deck.gain.gain.value, 1], ["dry", deck.dry.gain.value, 1], ["echo send", deck.echoSend.gain.value, 0],
+      ["bass", deck.bass.gain.value, 0], ["high-pass", deck.hpf.frequency.value / 20_000, 10 / 20_000], ["low-pass", deck.lpf.frequency.value / 20_000, 1]]
+      .filter(([, value, rest]) => Math.abs(value - rest) > .03)
+    return off.length ? `${deck.trackId} has been alone on air for 9 s with ${off.map(([name, value]) => `${name} ${value.toFixed(2)}`)}` : null
+  }
+  const run = async ms => {
+    for (let at = 0; at < ms && !broken; at += TICK_MS) {
+      for (const el of [rig.a, rig.b]) {
+        if (el.paused || el.ended) continue
+        el.currentTime = Math.min(el.currentTime + el.playbackRate * TICK_MS / 1000, LENGTH_S)
+        if (el.currentTime < LENGTH_S) continue
+        el.ended = el.paused = true
+        el.dispatchEvent(new Event("ended"))
+      }
+      rig.ctx.advance(TICK_MS / 1000)
+      t.mock.timers.tick(TICK_MS)
+      for (let i = 0; i < 6; i++) await null
+      if (at % 100) continue
+      const paint = frame
+      frame = null
+      paint?.(performance.now())
+      for (const el of [rig.a, rig.b]) if (!el.paused) el.dispatchEvent(new Event("timeupdate"))
+      if (armed) arm(armed)
+      if (pendingLoad && engine.loadDeck(pendingLoad.deck, pendingLoad.track, {autoplay: true})) pendingLoad = null
+      while (waiting[0]?.at <= Date.now()) arm(waiting.shift().hint)
+      broken = check()
+    }
+  }
+
+  // The booth said the set ran out (nothing could be armed in time): the DJ starts the next.
+  const resume = () => {
+    over = false
+    engine.loadDeck(idle().id, record(after(live().trackId)), {autoplay: true})
+  }
+
+  // Each hand does one thing; the ones that hold something return how to let go.
+  const HANDS = {
+    wait: () => {}, listen: () => {},
+    fire: () => { engine.fireManual(pick(TYPES)) },
+    fireAgain: () => { engine.fireManual(pick(TYPES)) },
+    now: () => { engine.fireHint() },
+    cancel: () => { engine.cancelTransition() },
+    later: () => { const {breather, breatherTail} = engine.snapshot(); if (!breather && !breatherTail) engine.postponeFire(10_000) }, // in the pause, W asks for silence
+    jump: () => { engine.cueTo(live().id, pick([2, 8, 15, 20]) * 1000) },
+    jogLive: () => { const {id} = live(); engine.jogTouch(id, true); engine.jogTurn(id, .2); return () => engine.jogTouch(id, false) },
+    jogIdle: () => { const {id} = idle(); engine.jogTouch(id, true); engine.jogTurn(id, .2); return () => engine.jogTouch(id, false) },
+    cueIdle: () => { const {id} = idle(); engine.cueButton(id, true); return () => engine.cueButton(id, false) },
+    sync: () => { engine.sync(pick(["a", "b"])) },
+    curve: () => { engine.setCrossfaderCurve(pick(["smooth", "sharp"])) },
+    length: () => { engine.setTransitionLength(pick([2, 5, 8, 12])) },
+    load: () => { engine.loadDeck(idle().id, record(1 + Math.floor(next() * 9))) },
+    playOther: () => {
+      const {id, trackId} = idle()
+      if (!trackId || engine.decks[id].audible()) return
+      engine.playPause(id)
+      const other = id === "a" ? "b" : "a"
+      return () => { engine.setCrossfader(id === "a" ? 0 : 1); if (live().id === id && engine.decks[other].audible()) engine.playPause(other) }
+    },
+    pause: () => { const {id} = live(); if (!engine.decks[id].audible()) return; engine.playPause(id); return () => { if (!engine.decks[live().id].audible() && !engine.snapshot().breather) engine.playPause(live().id) } },
+    unplug: () => { engine.setRoomOutputAvailable(false); return () => engine.setRoomOutputAvailable(true) },
+    autoOff: () => { engine.setAuto(false); return () => engine.setAuto(true) },
+    eject: () => { engine.eject(idle().id) },
+    broken: () => { const {el, trackId} = pick([live(), idle()]); if (!trackId) return; el.error = {code: 3}; el.dispatchEvent(new Event("error")); el.error = null },
+    loop: () => { const {id} = live(); engine.beatLoop(id, pick([1, 2, 4])); return () => engine.loopState(id).on && engine.loopControl(id, "toggle") },
+  }
+  engine.setAuto(true)
+  engine.loadDeck("a", record(1), {autoplay: true})
+  await run(300)
+  for (let step = 0; step < 45 && !broken; step++) {
+    if (over) resume()
+    const name = pick(Object.keys(HANDS)), deck = live()
+    said.push(`${(Date.now() / 1000 - 1).toFixed(1)}s ${name} · ${deck.id}:${deck.trackId}@${(deck.positionMs() / 1000).toFixed(1)}`)
+    const release = HANDS[name]()
+    hand = Boolean(release)
+    await run(pick([100, 300, 900, 2_500]))
+    release?.()
+    hand = false
+    await run(pick([200, 1_000, 4_000, 9_000]))
+  }
+  engine.setCrossfaderCurve("smooth")
+  return broken && `${broken}\n  ${said.slice(-8).join("\n  ")}`
+}
+
+for (const seed of SEEDS) {
+  test(`random night ${seed} on the engine never goes silent and settles at rest`, async t => {
+    assert.equal(await night(t, seed), null)
+  })
+}

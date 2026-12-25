@@ -143,7 +143,7 @@ case "$assigned/" in "$primary/"*) echo "Inside the DJ checkout" >&2; exit 1 ;; 
   a batch has priority 1. The single track gets the next free slot ahead of
   waiting batch tracks. Downloads already executing can finish.
   `Beatgrid.Playback.QuietMode` pauses dispatch on the following queues until
-  the last player releases its claim. Loading a track can proceed while its
+  a minute after the last player releases its claim. Loading a track can proceed while its
   measurements are pending. Keep all track preparation running, including
   batches. A local import of up to 20 files runs on `imports` (1 slot), which also
   keeps running. Playback must neither pause nor interrupt integrity, BPM/key or
@@ -242,6 +242,8 @@ mocks — those two files are the ground truth). The current ports:
 - `mix test path/to/file_test.exs:LINE` — the inner-loop scope.
 - `BOOTH_SESSIONS=100 mix test test/beatgrid_web/live/booth_sessions_test.exs`: random booth
   sessions, about two minutes. Run it after changing how the booth picks or arms the next record.
+- `ENGINE_SESSIONS=600 node --test test/js/dj_engine_sessions.test.mjs`: random nights on the real
+  audio engine, about a minute. Run it after changing transitions, breathers or deck ownership.
 - `docker compose up -d db` — start Postgres for dev/test.
 - `mix setup` — deps.get + ecto.setup + assets.
 
