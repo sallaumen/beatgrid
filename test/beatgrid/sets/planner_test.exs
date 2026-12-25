@@ -549,6 +549,20 @@ defmodule Beatgrid.Sets.PlannerTest do
     assert MapSet.disjoint?(planned, other_ids)
   end
 
+  test "another recording of a song from an excluded set is the same song", %{set: set} do
+    {:ok, other} = Sets.create("Bloco 1")
+    seated = track(tag_artist: "Gonzaga", tag_title: "Asa Branca")
+    track(tag_artist: "Gonzaga", tag_title: "Asa Branca (Ao Vivo)")
+    {:ok, _} = Sets.append(other, seated)
+
+    {:ok, _} =
+      plan(set, %{"mode" => "tracks", "track_count" => "60", "exclude_set_ids" => [other.id]})
+
+    planned = Sets.tracks(set)
+    assert length(planned) == 30
+    refute Enum.any?(planned, &(&1.tag_title =~ "Asa Branca"))
+  end
+
   test "allow_styles pins the pool to the whitelisted folders", %{set: set} do
     track(tag_artist: "MPB One", genre_folder: "mpb")
 
