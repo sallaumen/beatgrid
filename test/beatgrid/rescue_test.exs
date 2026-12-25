@@ -595,6 +595,17 @@ defmodule Beatgrid.RescueTest do
       refute File.exists?(ctx.dest)
     end
 
+    test "adoption uses the longer decoded duration that cleared the library copy", ctx do
+      stub(AudioMock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 170_000}} end)
+      stub(IntegrityCheckerMock, :check, fn _ -> {:ok, 180_000} end)
+
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
+      assert adopted.duration_ms == 180_000
+      assert File.read!(ctx.dest) == "fresh copy"
+      assert {:ok, _} = Rescue.undo_adoption(adopted)
+      assert File.read!(ctx.path) == "fresh copy"
+    end
+
     test "checks decoding again even after a healthy census", ctx do
       stub(IntegrityCheckerMock, :check, fn _ -> {:error, {:corrupt, "bad frame"}} end)
       assert {:error, :copy_corrupt} = Rescue.adopt(ctx.ghost, :library, ctx.copy.id)
