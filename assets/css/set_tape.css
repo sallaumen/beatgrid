@@ -63,3 +63,128 @@
     #set-passage-strip { height: 1.75rem; }
   }
 }
+
+/* Carry. Each gap replaces a passage. The title and the original number
+   stay in the list until the server accepts a new order. */
+.set-place:empty, #set-carry-map:empty,
+#set-carry-map:not(:empty) + #set-passage-map,
+[data-carry] :is([data-passage-controls], #set-list-actions, .set-order > li > p),
+.set-place :is(strong, small, canvas, .set-place-tempo),
+.set-carry-keys, #set-carry-bar kbd { display: none; }
+[data-carry] [data-drop] { box-shadow: none; }
+[data-held] [data-set-row] { outline: 1px dashed var(--primary-soft); outline-offset: -1px; }
+[data-held] [data-set-row]:not(.ring-1) { opacity: .65; }
+#set-carry-map:not(:empty) {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 2px;
+  height: 3.5rem;
+  padding: 0 1rem;
+  border-block: 1px solid var(--border-soft);
+}
+#set-carry-map::before { content: "Lugares"; margin-right: .75rem; font-size: var(--text-body-sm); font-weight: 600; }
+#set-carry-map span { position: relative; flex: 1; height: 2rem; cursor: pointer; }
+#set-carry-map span::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 6px;
+  height: 2px;
+  background: var(--text-disabled);
+}
+#set-carry-map [data-fit="near"]::before { height: 9px; border-top: 2px solid var(--green); }
+#set-carry-map [data-fit="good"]::before { height: 18px; background: var(--green); }
+#set-carry-map [data-best]::before { outline: 1px solid var(--primary-soft); outline-offset: 1px; }
+#set-carry-map [data-aim]::before, #set-carry-map span:hover::before { background: var(--text-primary); height: 22px; }
+
+.set-place button {
+  display: grid;
+  grid-template-columns: 1rem 2rem 1fr;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  gap: .5rem;
+  padding: .25rem .625rem;
+  font-size: var(--text-body-sm);
+  text-align: left;
+  color: var(--text-muted);
+  border-radius: var(--radius-md);
+}
+.set-place b { font: 600 var(--text-body)/1.5 var(--font-mono); text-align: center; }
+.set-place i { justify-self: center; width: .55rem; aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--text-disabled); }
+.set-place [data-fit="near"] i { border: 2px solid var(--green); }
+.set-place [data-fit="good"] i { border-color: var(--green); background: var(--green); }
+.set-place [data-fit="good"] .set-place-copy > span { color: var(--green); font-weight: 600; }
+.set-place [data-fit="near"] .set-place-copy > span { color: var(--text-secondary); }
+.set-place [data-best] .set-place-copy > span { font-weight: 600; }
+.set-place button:hover { background: var(--surface-2); }
+.set-place [data-aim] {
+  background: color-mix(in srgb, var(--primary) 12%, var(--bg-base));
+  outline: 1px solid var(--primary);
+  outline-offset: -1px;
+  color: var(--text-secondary);
+}
+.set-place [data-aim] b { background: var(--primary-deep); color: white; border-radius: var(--radius-xs); }
+[data-carry="keys"] .set-place [data-aim] { min-height: 3.75rem; }
+[data-carry="keys"] .set-place [data-aim] strong {
+  display: block;
+  font-size: var(--text-body);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+[data-carry="keys"] .set-place [data-aim] small { display: inline; font-size: inherit; }
+.set-place-copy span:not(:empty) + small:not(:empty)::before { content: " · "; }
+#set-carry-bar:not([hidden]) {
+  position: fixed;
+  bottom: 0;
+  inset-inline: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .5rem .75rem;
+  background: var(--bg-rail);
+  border-top: 1px solid var(--border-soft);
+  font-size: var(--text-body-sm);
+  color: var(--text-secondary);
+}
+#set-carry-bar strong { color: var(--text-primary); }
+#set-carry-bar button { flex-shrink: 0; min-height: 44px; color: var(--primary-soft); font-weight: 600; }
+#set-track-scroll:not([data-carry]) #set-carry-bar :is(.set-carry-description, button, .set-carry-keys) { display: none; }
+[data-carry] #set-carry-bar [role="status"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+@media (min-width: 64rem) and (min-height: 36rem) {
+  #set-carry-bar:not([hidden]) { position: sticky; bottom: 0; }
+  #set-track-scroll[data-carry] { scroll-padding-bottom: 4rem; }
+}
+@container (min-width: 46rem) {
+  #set-place-end { --tape: clamp(10rem, 27cqw, 28rem); --facts: 11.5rem; position: relative; }
+  .set-place button { min-height: 1.5rem; padding-block: .125rem; grid-template-columns: 2rem 2rem minmax(0, 1fr) var(--tape) var(--facts); }
+  .set-place [data-aim] canvas { display: block; pointer-events: none; position: absolute; right: var(--facts); top: 2px; height: calc(100% - 4px); width: var(--tape); }
+  .set-place [data-aim] .set-place-tempo { display: block; grid-column: 5; text-align: right; font: 500 var(--text-body) var(--font-mono); color: var(--primary-soft); }
+  .set-place [data-aim] { position: relative; }
+  .set-tape-ticks [data-held-tempo] { padding-inline: .25rem; background: var(--primary-deep); color: white; border-radius: var(--radius-xs); }
+  #set-carry-bar button { min-height: 2rem; }
+  #set-carry-bar kbd { display: inline; color: var(--text-primary); font-family: var(--font-mono); }
+  .set-carry-keys { display: flex; flex-wrap: wrap; justify-content: end; gap: .25rem .75rem; min-width: 16rem; margin-left: auto; color: var(--text-muted); }
+  .set-carry-keys span { white-space: nowrap; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-aim="-1"] .set-place-copy { --arrival: 10px; }
+  [data-aim="1"] .set-place-copy { --arrival: -10px; }
+  [data-carry="keys"] :is([data-aim="-1"], [data-aim="1"]) .set-place-copy { animation: carry-arrive 110ms ease-out; }
+  @keyframes carry-arrive { from { transform: translateY(var(--arrival)); } }
+}
+.set-order [data-health] { flex-wrap: wrap; }
+.set-order [data-health] [data-problem] { white-space: normal; overflow-wrap: anywhere; }
+.set-place-copy em { font: 600 var(--text-body-sm) var(--font-mono); color: var(--primary-soft); }
+.set-place-copy[data-jump] small { color: var(--amber); }
+.set-place-tempo span { display: block; margin-top: .25rem; font: 400 var(--text-caption) var(--font-sans); color: var(--text-muted); }
+@container (min-width: 46rem) {
+  .set-place-mobile { display: none; }
+  .set-place button { grid-template-columns: 2rem 2rem minmax(0, 1fr) var(--tape) calc(var(--facts) - 2rem); }
+}
+.set-place-mobile { white-space: nowrap; }
+@container (width < 46rem) {
+  [data-carry] .set-carry-description::after { content: " Toque no lugar para soltar."; color: var(--text-primary); }
+}

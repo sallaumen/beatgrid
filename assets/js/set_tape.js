@@ -23,8 +23,20 @@ export function mountSetTape(scroll) {
   const audio = document.getElementById("player-audio")
   const life = new AbortController()
   const canvases = new Map()
-  const reader = mountWaveReader(scroll, el => draw(el))
-  let scale = null
+  const reader = mountWaveReader(scroll, el => {
+    if (visible.has(el)) draw(el)
+    if (hand?.aim && el.closest("li")?.dataset.track === hand.ids[0]) drawAim()
+  })
+  let scale = null, hand = null
+  const visible = new Set()
+  const sight = new IntersectionObserver(entries => {
+    for (const {target, isIntersecting} of entries) {
+      if (isIntersecting) {
+        visible.add(target)
+        draw(target)
+      } else visible.delete(target)
+    }
+  }, {root: scroll, rootMargin: "150px"})
 
   const tapes = () => [...scroll.querySelectorAll(".set-tape")]
   const bpmOf = el => Number(el.dataset.bpm) || null
@@ -49,7 +61,30 @@ export function mountSetTape(scroll) {
     const x = place(bpmOf(el) || (scale.low + scale.high) / 2, w)
     const before = item.previousElementSibling
     const from = before && !before.hidden && bpmOf(before.querySelector(".set-tape"))
-    if (from && bpmOf(el) && !clear) seam(place(from, w), top)
+    if (hand?.bpm) {
+      pen.fillStyle = paint("--primary-soft")
+      pen.globalAlpha = .65
+      pen.fillRect(Math.round(place(hand.bpm, w)), 0, 1, h)
+      pen.globalAlpha = 1
+      const gap = hand.byAnchor.get(item.dataset.track)
+      if (gap && !gap.origin) {
+        const held = place(hand.bpm, w)
+        join(gap.from_bpm, gap.enters, 0, held)
+        join(gap.to_bpm, gap.leaves, item.querySelector(".set-place").offsetHeight, held)
+      }
+    } else if (!hand && from && bpmOf(el) && !clear) seam(place(from, w), top)
+
+    function join(tempo, kind, at, held) {
+      if (!tempo || !kind) return
+      pen.lineWidth = kind === "jump" ? 2 : 1.5
+      pen.setLineDash(kind === "rest" ? [2, 4] : [])
+      pen.strokeStyle = paint(kind === "jump" ? "--amber" : "--green")
+      pen.beginPath()
+      pen.moveTo(place(tempo, w), at > 0 ? top : 0)
+      pen.lineTo(held, at > 0 ? at : 4)
+      pen.stroke()
+      pen.setLineDash([])
+    }
 
     const levels = levelsOf(el)
     pen.fillStyle = bpmOf(el) ? style.color : paint("--text-faint")
@@ -64,7 +99,7 @@ export function mountSetTape(scroll) {
       const slice = levels.length / tall
       for (let n = 0; n < tall; n++) {
         const half = Math.max(.5, loudness(levels, n * slice, (n + 1) * slice) * HALF)
-        pen.globalAlpha = n < heard ? 1 : .62
+        pen.globalAlpha = n < heard ? 1 : hand && !plays(el) ? .22 : .62
         pen.fillRect(x - half, top + n, half * 2, 1)
       }
       if (heard) {
@@ -97,12 +132,37 @@ export function mountSetTape(scroll) {
     }
   }
 
+  // Only the held recording changes place on an arrow. Its wave comes from
+  // the same cached levels as the tape, with no new decoded audio or player.
+  function drawAim() {
+    const canvas = scroll.querySelector(".set-place [data-aim] canvas")
+    if (!canvas || !canvas.clientWidth || !scale || !hand?.bpm) return
+    const source = document.getElementById("set-tape-" + hand.ids[0])
+    if (!source) return
+    const levels = levelsOf(source)
+    const ratio = devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight
+    canvas.width = w * ratio
+    canvas.height = h * ratio
+    const pen = canvas.getContext("2d"), style = getComputedStyle(canvas)
+    pen.scale(ratio, ratio)
+    const x = place(hand.bpm, w)
+    pen.fillStyle = style.getPropertyValue(levels === null ? "--coral" : "--primary-soft")
+    for (let i = 0; i < h; i++) {
+      if (levels === null && i % 7 > 3) continue
+      const r = levels?.length ? Math.max(.5, loudness(levels, i * levels.length / h, (i + 1) * levels.length / h) * HALF) : 1
+      pen.fillRect(x - r, i, 2 * r, 1)
+    }
+  }
+
   function ruler() {
     const ticks = scroll.querySelector(".set-tape-ticks")
     if (!ticks || !scale) return
     const width = ticks.clientWidth
-    ticks.replaceChildren(...scale.ticks.map(bpm => {
+    const held = hand?.bpm
+    const marks = held ? [...scale.ticks.filter(b => Math.abs(place(b, width) - place(held, width)) > 25), held] : scale.ticks
+    ticks.replaceChildren(...marks.map(bpm => {
       const tick = document.createElement("span")
+      if (bpm === held) tick.dataset.heldTempo = ""
       tick.textContent = bpm
       tick.style.left = `${place(bpm, width)}px`
       return tick
@@ -110,7 +170,11 @@ export function mountSetTape(scroll) {
   }
 
   const size = new ResizeObserver(entries => {
-    for (const {target} of entries) canvases.has(target) ? draw(target) : ruler()
+    for (const {target} of entries) {
+      if (!canvases.has(target)) ruler()
+      else if (visible.has(target)) draw(target)
+    }
+    if (hand?.aim) drawAim()
   })
 
   function refresh() {
@@ -118,13 +182,16 @@ export function mountSetTape(scroll) {
     scale = tempoScale(all.map(bpmOf).filter(Boolean))
     for (const el of canvases.keys()) if (!el.isConnected) {
       reader.forget(el)
+      sight.unobserve(el)
+      visible.delete(el)
       size.unobserve(el)
       canvases.delete(el)
     }
     for (const el of all) {
-      if (canvases.has(el)) draw(el)
+      if (canvases.has(el)) { if (visible.has(el)) draw(el) }
       else {
         canvases.set(el, el.appendChild(document.createElement("canvas")))
+        sight.observe(el)
         reader.watch(el)
         size.observe(el)
       }
@@ -166,6 +233,17 @@ export function mountSetTape(scroll) {
 
   refresh()
   return {
+    carry(current) {
+      hand = current
+      if (hand) hand.byAnchor = new Map(hand.gaps.filter(gap => !gap.after).map(gap => [gap.anchor, gap]))
+      ruler()
+      for (const el of visible) draw(el)
+    },
+    aim(button) {
+      if (!hand?.bpm) return
+      if (!button.querySelector("canvas")) button.append(document.createElement("canvas"))
+      drawAim()
+    },
     remember() { was = places() },
     // The hand already carried this record to its place: nothing left to show.
     dropped() { carried = performance.now() },
@@ -178,6 +256,7 @@ export function mountSetTape(scroll) {
       life.abort()
       reader.destroy()
       size.disconnect()
+      sight.disconnect()
     },
   }
 }
@@ -194,8 +273,9 @@ export function mountPlaceJump(scroll, go, signal) {
   }
   function jump() {
     const row = scroll.querySelector(`li[data-position="${Number(typed)}"]`)
+    const position = Number(typed)
     clear()
-    if (row && !row.hidden) go(row)
+    go(row, position)
   }
   window.addEventListener("keydown", event => {
     const {target, key} = event
@@ -208,7 +288,10 @@ export function mountPlaceJump(scroll, go, signal) {
       clearTimeout(timer)
       timer = setTimeout(jump, 600)
     } else if (typed && key === "Enter") jump()
-    else if (typed && key === "Escape") clear()
+    else if (typed && key === "Escape") {
+      clear()
+      if (scroll.hasAttribute("data-carry")) return
+    }
     else return
     event.preventDefault()
   }, {signal, capture: true})

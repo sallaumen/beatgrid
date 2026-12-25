@@ -94,6 +94,30 @@ async function reorderFromRow(page) {
   assert.equal(await page.evaluate(() => document.activeElement.id), 'set-position-' + track);
   assert.equal(await row.getAttribute('data-position'), '1');
 
+  // Previewing even a distant gap makes no write. Escape restores the source.
+  const aimed = page.locator('.set-place [data-aim]');
+  const order = () => page.locator('#set-track-scroll li[data-track]').evaluateAll(rows => rows.map(r => r.dataset.track));
+  const before = await order();
+  await position.press('m');
+  await aimed.waitFor();
+  await page.keyboard.press('End');
+  assert.equal(await aimed.getAttribute('data-place'), '38');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await order(), before);
+  assert(await position.evaluate(el => el === document.activeElement));
+
+  await position.press('m');
+  await aimed.waitFor();
+  await page.keyboard.press('Alt+ArrowDown');
+  assert.equal(await aimed.getAttribute('data-place'), '2');
+  await page.keyboard.press('Enter');
+  await page.locator('#set-undo-remove').waitFor();
+  assert.equal((await order())[1], track);
+  await page.locator('#set-undo-remove').click();
+  await page.locator('#set-track-' + track + '[data-position="1"]').waitFor();
+  assert.deepEqual(await order(), before);
+  await position.focus();
+
   await page.keyboard.press('Alt+ArrowDown');
   await page.waitForFunction(id => document.getElementById('set-track-' + id).dataset.position === '2', track);
   await page.waitForFunction(id => document.activeElement?.id === 'set-position-' + id, track);

@@ -6,6 +6,150 @@ defmodule BeatgridWeb.SetRunningOrderTest do
 
   alias Beatgrid.Sets
 
+  describe "carrying a recording" do
+    setup %{conn: conn} do
+      {:ok, set} = Sets.create("Noite de sábado")
+
+      ids =
+        for {title, bpm, key} <- [
+              {"Abre", 100.0, "8A"},
+              {"Fecha", 108.0, "9A"},
+              {"Luar", 104.0, "8A"}
+            ] do
+          track = insert(:track, tag_title: title, bpm_manual: bpm, camelot_manual: key)
+          {:ok, _} = Sets.append_quiet(set, track)
+          track.id
+        end
+
+      {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+      %{set: set, view: view, ids: ids, list: element(view, "#set-track-scroll")}
+    end
+
+    test "measures both sides without saving and ignores a different editor", %{
+      set: set,
+      view: view,
+      list: list,
+      ids: [_, _, track] = ids
+    } do
+      render_hook(list, "places", %{"set_id" => set.id, "track" => track})
+
+      assert_reply view, %{
+        title: "Luar",
+        ids: [^track],
+        bpm: 104.0,
+        summary: "1 lugar casa dos dois lados.",
+        places: [
+          %{
+            position: 2,
+            fit: :good,
+            best: true,
+            reason: "casa dos dois lados · melhor da noite",
+            detail: "entra +4 BPM, mesmo tom · sai +4 BPM, vizinho",
+            enters: :calm,
+            leaves: :calm,
+            from_bpm: 100.0,
+            to_bpm: 108.0
+          }
+        ]
+      }
+
+      render_hook(list, "places", %{"set_id" => Ecto.UUID.generate(), "track" => track})
+      assert_reply view, stale
+      assert stale == %{}
+      assert order(set) == ids
+      refute has_element?(view, "#set-undo-remove")
+    end
+
+    test "only an actual move offers to restore the original sequence", %{
+      set: set,
+      view: view,
+      list: list,
+      ids: [first, next, track] = ids
+    } do
+      drop = %{
+        "set_id" => set.id,
+        "track" => track,
+        "anchor" => next,
+        "after" => true,
+        "order" => ids,
+        "ids" => [track]
+      }
+
+      render_hook(list, "drop", drop)
+      refute has_element?(view, "#set-undo-remove")
+
+      render_hook(list, "drop", %{drop | "after" => false})
+      assert order(set) == [first, track, next]
+      assert has_element?(view, "#set-removed", "Luar foi da 3 para a 2.")
+      view |> element("#set-undo-remove", "Desfazer") |> render_click()
+      assert order(set) == ids
+      refute has_element?(view, "#set-removed")
+    end
+
+    test "undo preserves a new pause even when the order still matches", %{
+      set: set,
+      view: view,
+      list: list,
+      ids: [first, next, last]
+    } do
+      render_hook(list, "drop", %{
+        "set_id" => set.id,
+        "track" => last,
+        "anchor" => next,
+        "after" => false
+      })
+
+      [_, moved, _] = Sets.entries(set)
+      assert {:ok, _} = Sets.set_breather(set, moved.track, true)
+      html = view |> element("#set-undo-remove") |> render_click()
+      assert html =~ "Não foi possível desfazer"
+      assert order(set) == [first, last, next]
+      assert Enum.at(Sets.entries(set), 1).transition["breather"]
+    end
+
+    test "a drop cannot use a previous order or a selection the DJ has changed", %{
+      set: set,
+      view: view,
+      list: list,
+      ids: [first, next, track] = ids
+    } do
+      drop = %{
+        "set_id" => set.id,
+        "track" => track,
+        "anchor" => first,
+        "after" => false,
+        "order" => [next, first, track],
+        "ids" => [track]
+      }
+
+      assert render_hook(list, "drop", drop) =~ "O set mudou."
+      assert order(set) == ids
+      for id <- [track, next], do: view |> element("#set-select-#{id}") |> render_click()
+      assert render_hook(list, "drop", %{drop | "order" => ids}) =~ "A seleção mudou."
+      assert order(set) == ids
+      refute has_element?(view, "#set-undo-remove")
+    end
+
+    test "nonadjacent records follow set order and undo puts them back apart", %{
+      set: set,
+      view: view,
+      list: list,
+      ids: [first, middle, last] = ids
+    } do
+      for id <- [last, first], do: view |> element("#set-select-#{id}") |> render_click()
+      render_hook(list, "places", %{"set_id" => set.id, "track" => last})
+      assert_reply view, %{title: "2 faixas", ids: [^first, ^last], bpm: 100.0}
+
+      view |> form("#set-selection", %{position: "2"}) |> render_submit()
+      assert order(set) == [middle, first, last]
+      assert has_element?(view, "#set-removed", "2 faixas movidas a partir da posição 2.")
+      view |> element("#set-undo-remove") |> render_click()
+      assert order(set) == ids
+    end
+
+    defp order(set), do: Enum.map(Sets.entries(set), & &1.track.id)
+  end
+
   test "the outline distinguishes a measured trio, its saved intention and incomplete evidence",
        %{
          conn: conn

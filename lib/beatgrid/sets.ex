@@ -1096,7 +1096,24 @@ defmodule Beatgrid.Sets do
   @doc "A clearly better place in the set for one of its records, or nil. See `Beatgrid.Sets.Fit`."
   @spec better_place(RecSet.t(), Library.Track.t()) :: Fit.place() | nil
   def better_place(%RecSet{} = set, track) do
-    set |> entries() |> Enum.map(& &1.track) |> Fit.better_place(track.id, breather_every())
+    entries = entries(set)
+    Fit.better_place(Enum.map(entries, & &1.track), track.id, pause_rule(entries))
+  end
+
+  @doc "Possible new seats for a selection, using the set already loaded on screen."
+  @spec places([entry()], [Ecto.UUID.t()]) :: [Fit.destination()]
+  def places(entries, ids) do
+    Fit.places(Enum.map(entries, & &1.track), ids, pause_rule(entries))
+  end
+
+  # The transition travels with its incoming track, the cadence with the seat.
+  defp pause_rule(entries) do
+    every = breather_every()
+    decisions = Map.new(entries, &{&1.track.id, &1.transition})
+
+    fn id, position ->
+      breather?(%{position: position, transition: Map.fetch!(decisions, id)}, every)
+    end
   end
 
   @doc """
@@ -1181,6 +1198,16 @@ defmodule Beatgrid.Sets do
     with {:ok, _change} <- edit_block(id, track_ids, {:position, position}), do: {:ok, position}
   end
 
+  @doc """
+  Moves the entire selection only if the displayed order still holds. The undo
+  includes the resulting decisions so it cannot overwrite a later passage edit.
+  """
+  @spec move_block_for_undo(RecSet.t(), [Ecto.UUID.t()], integer(), [Ecto.UUID.t()]) ::
+          {:ok, :unchanged | rewrite()} | {:error, Error.t()}
+  def move_block_for_undo(%RecSet{id: id}, track_ids, position, expected_order) do
+    edit_block(id, track_ids, {:carry, position, expected_order, length(track_ids)})
+  end
+
   @doc "Removes several members in one locked transaction and one broadcast. Stale ids are ignored."
   @spec remove_block(RecSet.t(), [Ecto.UUID.t()]) :: :ok | {:error, Error.t()}
   def remove_block(%RecSet{id: id}, track_ids) do
@@ -1227,6 +1254,24 @@ defmodule Beatgrid.Sets do
 
     if match?({:ok, change} when change != :unchanged, result), do: broadcast_set_changed(set_id)
     result
+  end
+
+  defp apply_block_edit(rows, block, rest, {:carry, position, expected, count}) do
+    cond do
+      Enum.map(rows, & &1.track_id) != expected ->
+        {:error, Error.new(:stale_order, "The queue order has changed")}
+
+      length(block) != count ->
+        {:error, Error.new(:track_not_in_set, "Track is no longer in this set")}
+
+      true ->
+        with {:ok, :changed} <- apply_block_edit(rows, block, rest, {:position, position}) do
+          updated = RecSetQuery.rows(hd(rows).rec_set_id)
+
+          {:ok,
+           %{entries: rows, order: Enum.map(updated, & &1.track_id), snapshot: snapshot(updated)}}
+        end
+    end
   end
 
   defp apply_block_edit(_rows, [], _rest, _action),
@@ -1283,18 +1328,22 @@ defmodule Beatgrid.Sets do
     end
   end
 
-  @typedoc "The seats a plan or a remix replaced, as stored, and the order it left in their place."
-  @type rewrite :: %{entries: [SetTrack.t()], order: [Ecto.UUID.t()]}
+  @typedoc "The seats an edit replaced, as stored, and the order it left in their place."
+  @type rewrite :: %{
+          required(:entries) => [SetTrack.t()],
+          required(:order) => [Ecto.UUID.t()],
+          optional(:snapshot) => [map()]
+        }
 
   @doc """
-  Puts back the whole running order that a plan or a remix replaced, exactly as it
-  was stored: the undo of `plan/2` and `remix/1`. A newer order is never overwritten.
+  Puts back the whole running order before a plan, remix or move, exactly as it
+  was stored. A newer order is never overwritten.
   """
   @spec restore_all(RecSet.t(), rewrite()) :: :ok | {:error, term()}
-  def restore_all(%RecSet{id: id} = set, %{entries: seats, order: order}) do
+  def restore_all(%RecSet{id: id} = set, %{entries: seats} = edit) do
     result =
       with_locked_set(id, fn _set ->
-        if Enum.map(RecSetQuery.lock_rows(id), & &1.track_id) == order do
+        if current_edit?(RecSetQuery.lock_rows(id), edit) do
           clear_quiet(set)
           reseat(id, seats)
         else
@@ -1307,6 +1356,13 @@ defmodule Beatgrid.Sets do
       :ok
     end
   end
+
+  defp current_edit?(rows, edit) do
+    Enum.map(rows, & &1.track_id) == edit.order and
+      (not Map.has_key?(edit, :snapshot) or snapshot(rows) == edit.snapshot)
+  end
+
+  defp snapshot(rows), do: Enum.map(rows, &Map.take(&1, [:id, :position, :role, :transition]))
 
   defp reseat(id, seats) do
     Enum.reduce_while(seats, {:ok, :restored}, fn seat, done ->

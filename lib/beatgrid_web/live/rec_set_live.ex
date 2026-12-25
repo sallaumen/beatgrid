@@ -17,6 +17,7 @@ defmodule BeatgridWeb.RecSetLive do
   alias Beatgrid.Sets
   alias Beatgrid.Sets.VocalPreview
   alias Beatgrid.VocalReview
+  alias BeatgridWeb.SetCarry
   alias BeatgridWeb.SetChoices
   alias BeatgridWeb.SetEditor
   alias BeatgridWeb.SetPassages
@@ -263,7 +264,7 @@ defmodule BeatgridWeb.RecSetLive do
     |> assign(
       set: set,
       entries: entries,
-      removal: if(removal && removal.order == Enum.map(entries, & &1.track.id), do: removal),
+      removal: if(removal && removal.order == entry_ids(entries), do: removal),
       playback_opener: Enum.find(entries, &(&1.track.status == :present)),
       readiness: readiness,
       pending: pending_counts(entries, readiness),
@@ -646,7 +647,10 @@ defmodule BeatgridWeb.RecSetLive do
          socket
          |> assign(:removal, nil)
          |> reload()
-         |> put_flash(:error, "A ordem do set mudou. Não foi possível desfazer.")}
+         |> put_flash(
+           :error,
+           "A ordem do set mudou ou uma passagem foi editada. Não foi possível desfazer."
+         )}
 
       {:error, %Beatgrid.Error{code: :set_not_found}} ->
         {:noreply, missing_set(socket)}
@@ -715,6 +719,19 @@ defmodule BeatgridWeb.RecSetLive do
     do: {:noreply, assign(socket, :selected, MapSet.new())}
 
   def handle_event(
+        "places",
+        %{"set_id" => id, "track" => track},
+        %{assigns: %{set: %{id: id}, entries: [_, _ | _] = entries}} = socket
+      ) do
+    case carried_entries(socket.assigns, track) do
+      [] -> {:reply, %{}, socket}
+      block -> {:reply, SetCarry.preview(block, Sets.places(entries, entry_ids(block))), socket}
+    end
+  end
+
+  def handle_event("places", _params, socket), do: {:reply, %{}, socket}
+
+  def handle_event(
         "move_selected",
         %{"set_id" => id, "position" => value},
         %{assigns: %{set: %{id: id}}} = socket
@@ -722,7 +739,8 @@ defmodule BeatgridWeb.RecSetLive do
       when is_binary(value) do
     case Integer.parse(String.trim(value)) do
       {position, ""} ->
-        {:noreply, move_block(socket, MapSet.to_list(socket.assigns.selected), position)}
+        block = Enum.filter(socket.assigns.entries, &(&1.track.id in socket.assigns.selected))
+        {:noreply, move_block(socket, block, position)}
 
       _not_a_number ->
         {:noreply, put_flash(socket, :error, "Informe a posição com um número.")}
@@ -731,25 +749,29 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_event(
         "drop",
-        %{"set_id" => id, "track" => track, "anchor" => anchor, "after" => after?},
-        %{assigns: %{set: %{id: id}, entries: entries, selected: selected}} = socket
+        %{"set_id" => id, "track" => track, "anchor" => anchor, "after" => after?} = params,
+        %{assigns: %{set: %{id: id}, entries: entries}} = socket
       ) do
-    block = if MapSet.member?(selected, track), do: MapSet.to_list(selected), else: [track]
+    block = carried_entries(socket.assigns, track)
+    order = entry_ids(entries)
+    ids = entry_ids(block)
 
-    case Enum.find(entries, &(&1.track.id == anchor)) do
-      nil ->
-        {:noreply, stale_reference(socket)}
+    cond do
+      Map.get(params, "order", order) != order ->
+        {:noreply, stale_order(socket)}
 
-      %{position: line} ->
-        # The place the block takes once it has left the list: every other
-        # record above the drop line stays above it.
-        above =
-          Enum.count(entries, fn e ->
-            e.track.id not in block and
-              (e.position < line or (after? == true and e.position == line))
-          end)
+      Map.get(params, "ids", ids) != ids ->
+        {:noreply,
+         put_flash(socket, :error, "A seleção mudou. Confira as faixas e tente de novo.")}
 
-        {:noreply, move_block(socket, block, above + 1)}
+      true ->
+        case Enum.find(entries, &(&1.track.id == anchor)) do
+          nil ->
+            {:noreply, stale_reference(socket)}
+
+          entry ->
+            {:noreply, move_block(socket, block, drop_position(entries, ids, entry, after?))}
+        end
     end
   end
 
@@ -1239,6 +1261,13 @@ defmodule BeatgridWeb.RecSetLive do
     update(socket, :selected, &MapSet.union(&1, MapSet.new(ids)))
   end
 
+  defp entry_ids(entries), do: Enum.map(entries, & &1.track.id)
+
+  defp carried_entries(%{entries: entries, selected: selected}, track) do
+    ids = if MapSet.member?(selected, track), do: selected, else: [track]
+    Enum.filter(entries, &(&1.track.id in ids))
+  end
+
   defp remove_tracks(socket, ids) do
     tracks = for entry <- socket.assigns.entries, entry.track.id in ids, do: entry.track
 
@@ -1254,16 +1283,38 @@ defmodule BeatgridWeb.RecSetLive do
     end
   end
 
-  # A removal gives seats back; a plan or a remix gives the whole order back.
+  # Moves and plans restore a whole order. Keep the post-move decisions so an
+  # undo cannot replace a passage edited since then, even in the same order.
   defp undo_edit(set, %{notice: _} = rewrite),
-    do: Sets.restore_all(set, Map.take(rewrite, [:entries, :order]))
+    do: Sets.restore_all(set, Map.drop(rewrite, [:notice, :token]))
 
   defp undo_edit(set, removal), do: Sets.restore(set, removal.entries, removal.order)
 
-  defp move_block(socket, ids, position) do
-    case Sets.move_block(socket.assigns.set, ids, position) do
-      {:ok, _position} ->
-        reload(socket)
+  # Only unselected records above the drop line stay above the block.
+  defp drop_position(entries, ids, anchor, after?) do
+    boundary = if after? == true, do: anchor.position, else: anchor.position - 1
+    carried = MapSet.new(ids)
+    Enum.count(entries, &(&1.position <= boundary and &1.track.id not in carried)) + 1
+  end
+
+  defp stale_order(socket) do
+    socket |> reload() |> put_flash(:error, "O set mudou. Confira a ordem e tente de novo.")
+  end
+
+  defp move_block(socket, [], _position), do: stale_reference(socket)
+
+  defp move_block(socket, block, position) do
+    order = entry_ids(socket.assigns.entries)
+
+    case Sets.move_block_for_undo(socket.assigns.set, entry_ids(block), position, order) do
+      {:ok, :unchanged} ->
+        socket
+
+      {:ok, _rewrite} = result ->
+        socket |> offer_undo(SetCarry.moved(block, position), {:ok, result}) |> reload()
+
+      {:error, %Beatgrid.Error{code: :stale_order}} ->
+        stale_order(socket)
 
       {:error, %Beatgrid.Error{code: :invalid_position, details: %{max_position: max}}} ->
         put_flash(socket, :error, "Escolha uma posição de 1 a #{max}.")
@@ -2093,6 +2144,7 @@ defmodule BeatgridWeb.RecSetLive do
                 <kbd class="hidden font-mono text-caption text-ink-muted desk:inline">/</kbd>
               </button>
             </div>
+            <div id="set-carry-map" phx-update="ignore" aria-hidden="true" />
             <SetPassages.map
               :if={@entry_count > 1}
               entries={@entries}
@@ -2132,6 +2184,7 @@ defmodule BeatgridWeb.RecSetLive do
                   hidden={@shown && not MapSet.member?(@shown, e.track.id)}
                   class="group/entry space-y-0.5"
                 >
+                  <div id={"set-place-#{e.track.id}"} phx-update="ignore" class="set-place" />
                   <SetPassages.controls
                     :if={e.position > 1}
                     entry={e}
@@ -2262,6 +2315,7 @@ defmodule BeatgridWeb.RecSetLive do
                       <.row_menu
                         entry={e}
                         set_id={@set.id}
+                        movable?={@entry_count > 1}
                         last?={e.position == @entry_count}
                         missing_file?={:missing_file in @readiness[e.track.id]}
                       />
@@ -2296,6 +2350,22 @@ defmodule BeatgridWeb.RecSetLive do
                   />
                 </li>
               </ol>
+              <div id="set-place-end" phx-update="ignore" class="set-place" />
+              <div id="set-carry-bar" phx-update="ignore" hidden>
+                <div class="min-w-0 [overflow-wrap:anywhere]">
+                  <span class="set-carry-description">
+                    Levando <strong></strong>. <span data-summary></span>
+                  </span>
+                  <span role="status" aria-atomic="true"></span>
+                </div>
+                <span class="set-carry-keys">
+                  <span><kbd>↑ ↓</kbd> acesos</span>
+                  <span><kbd>Alt ↑ ↓</kbd> um a um</span>
+                  <span><kbd>M</kbd> melhor</span>
+                  <span><kbd>Enter</kbd> solta</span>
+                </span>
+                <button type="button"><kbd>Esc</kbd> Devolver</button>
+              </div>
               <.arc_chart series={@arc} />
               <div
                 :if={@removal || @selecting?}
@@ -2376,6 +2446,7 @@ defmodule BeatgridWeb.RecSetLive do
               </div>
               <script :type={Phoenix.LiveView.ColocatedHook} name=".SetSequenceFocus">
                 import {belowMiddle, mountOrderDrag} from "@/js/order_drag.js"
+                import {mountSetCarry} from "@/js/set_carry.js"
                 import {mountPlaceJump, mountSetTape} from "@/js/set_tape.js"
                 export default {
                   mounted() {
@@ -2394,11 +2465,15 @@ defmodule BeatgridWeb.RecSetLive do
                     this.editOrder();
                     this.keepPlace();
                     this.tape = mountSetTape(this.el);
-                    mountPlaceJump(this.el, row => {
+                    mountPlaceJump(this.el, (row, position) => {
+                      if (this.carry.jump(position) || !row || row.hidden) return;
                       this.focusControl(row.querySelector("button[id^='set-position-']"));
                       row.scrollIntoView({block: "center"});
                     }, this.orderEvents.signal);
+                    this.carry = mountSetCarry(this, this.orderEvents.signal);
                   },
+                  disconnected() { this.carry.offline(); },
+                  reconnected() { this.carry.updated(true); },
                   // A track opened from the set comes back to its row, by the page's link or by Back.
                   keepPlace() {
                     this.el.addEventListener("click", event => {
@@ -2472,12 +2547,9 @@ defmodule BeatgridWeb.RecSetLive do
                         const target = entry(event.target);
                         const row = target?.querySelector("[data-set-row]");
                         if (!row || row === drag.row) return;
-                        return {row, anchor: target.dataset.track, after: belowMiddle(event, row)};
+                        return this.carry.locate({row, anchor: target.dataset.track, after: belowMiddle(event, row)});
                       },
-                      commit: ({anchor, after}, {set, track}) => {
-                        this.tape.dropped();
-                        this.pushEvent("drop", {set_id: set, track, anchor, after});
-                      }
+                      commit: spot => this.carry.commit(spot)
                     });
                   },
                   beforeUpdate() {
@@ -2489,6 +2561,7 @@ defmodule BeatgridWeb.RecSetLive do
                       : null;
                   },
                   updated() {
+                    this.carry.updated();
                     this.tape.updated();
                     if (this.keptRow && document.activeElement === document.body) {
                       this.focusControl(document.getElementById(this.keptRow)?.querySelector("button[id^='set-position-']"));
@@ -2875,6 +2948,7 @@ defmodule BeatgridWeb.RecSetLive do
   attr :entry, :map, required: true
   attr :set_id, :string, required: true
   attr :last?, :boolean, required: true
+  attr :movable?, :boolean, required: true
   attr :missing_file?, :boolean, required: true
 
   defp row_menu(assigns) do
@@ -2910,6 +2984,18 @@ defmodule BeatgridWeb.RecSetLive do
         }
         class="absolute right-0 z-20 mt-1 hidden w-56 rounded-md border border-white/10 bg-pill p-1 text-body-sm text-ink-secondary"
       >
+        <button
+          :if={@movable?}
+          type="button"
+          data-take
+          phx-click={
+            JS.hide(to: "#set-row-menu-#{@id}")
+            |> JS.set_attribute({"aria-expanded", "false"}, to: "#set-row-menu-toggle-#{@id}")
+          }
+          class={@item}
+        >
+          Levar para outro lugar <kbd class="font-mono text-caption text-ink-muted">M</kbd>
+        </button>
         <button
           type="button"
           phx-click="move"
