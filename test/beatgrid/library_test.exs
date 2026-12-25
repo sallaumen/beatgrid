@@ -145,6 +145,27 @@ defmodule Beatgrid.LibraryTest do
 
   describe "a prepared deletion" do
     @tag :tmp_dir
+    test "a missing recording without a fingerprint cannot claim a newly arrived file", %{
+      tmp_dir: root
+    } do
+      path = Path.join(root, "returned.mp3")
+
+      track =
+        insert(:track,
+          rel_path: "returned.mp3",
+          content_sha256: nil,
+          integrity_status: :missing_file
+        )
+
+      version = Library.deletion_version(track)
+      assert {:ok, %{file: :absent}} = Library.prepare_deletion(track, version)
+      File.write!(path, "another recording")
+      assert {:error, :source_changed} = Library.prepare_deletion(track, version)
+      assert File.read!(path) == "another recording"
+      assert Tracks.get(track.id)
+    end
+
+    @tag :tmp_dir
     test "the first warning refuses bytes that no longer match the catalogue", %{tmp_dir: root} do
       path = Path.join(root, "take.mp3")
       File.write!(path, "AAAA")
