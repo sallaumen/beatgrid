@@ -1316,8 +1316,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert_push_event(view, "dj_hint", %{track: %{title: "Um"}, position: 1, transition: passage})
     assert passage["enabled"]
 
-    render_click(view, "toggle_loop", %{})
-    assert_push_event(view, "dj_loop", %{on: false})
+    render_hook(view, "set_loop", %{"on" => false})
     assert_push_event(view, "dj_hint_clear", %{})
     assert has_element?(view, "#dj-set-loop[aria-pressed=false]")
 

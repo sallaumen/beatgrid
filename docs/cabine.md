@@ -19,6 +19,8 @@ A regra que evita quase todo defeito: cada fato tem um dono, e o outro lado só 
 - **O navegador manda no que se ouve e no que a mão toca:** qual deck está no ar, o que está carregado, faders, AUTO, repetição do set, saída da sala.
 - **O servidor manda no set:** a ordem, a próxima música, quais arquivos falharam, o ponto de saída que o DJ ensinou.
 
+Cada aba lê a preferência de **Repetir set** ao abrir. Com conexão, o clique inverte o valor dessa aba, guarda a preferência quando possível e manda `set_loop`. Sem conexão, o botão não altera a escolha. Ao voltar, a aba informa o valor que manteve.
+
 O navegador **conta** o que houve (`deck_started`, `transition_started`, `deck_error`). O servidor **responde** com uma ordem (`dj_hint` arma a próxima, `dj_load` carrega, `dj_stop` para).
 
 ## De uma música para a outra

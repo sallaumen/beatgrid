@@ -104,7 +104,7 @@ defmodule BeatgridWeb.BoothSessionsTest do
       {"the editor removes #{row}", &editor_remove(&1, row)},
       {"the editor removes the record on air", &editor_remove(&1, SimulatedConsole.on_air(&1))},
       {"mark the exit of #{any}", &mark_exit(&1, any)},
-      {"repeat the set", &SimulatedConsole.report(&1, "toggle_loop", %{})},
+      {"repeat the set", &SimulatedConsole.toggle_loop/1},
       {"choose a set", &choose(&1, pick(session.queues))},
       {"load #{any} on #{idle}",
        &SimulatedConsole.report(&1, "load_deck", %{"deck" => idle, "track_id" => any})},
@@ -219,6 +219,7 @@ defmodule BeatgridWeb.BoothSessionsTest do
 
     [
       {"AUTO", console.auto?, server.auto?},
+      {"repeat", console.loop?, server.loop?},
       {"armed", armed, server.hint},
       {"decks", console.decks, server.decks},
       {"playing", console.playing?, server.playing?},
