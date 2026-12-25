@@ -1315,7 +1315,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (state.activeDeck === deck.id && other.audible() && !other.cueState) {
         // In an overlap the fade that got here still means to stop the other record.
         const fading = ownsOutgoing(other, state.transitionToken) && !state.rescue.done
-        if (!fading || !undoTransition(false).ok) startOnFloor(other)
+        if (!fading || !undoTransition(state.faderVersion !== faderVersion && !shut(other)).ok) startOnFloor(other)
       }
       emit("playRefused", {deck: deck.id})
       deck.recordStopped()
