@@ -364,6 +364,20 @@ defmodule Beatgrid.LibraryTest do
     end
 
     @tag :tmp_dir
+    test "a file put back after an undone adoption can be deleted once the app wrote to it", %{
+      tmp_dir: root
+    } do
+      path = Path.join(root, "back.mp3")
+      File.write!(path, "back from another disk")
+      track = insert(:track, rel_path: "back.mp3", content_sha256: nil)
+      assert {:error, :source_changed} = Library.hard_delete(track)
+
+      {:ok, written} = Tracks.update(track, %{written_sha256: Library.FileInfo.sha256(path)})
+      assert {:ok, _} = Library.hard_delete(written)
+      refute File.exists?(path)
+    end
+
+    @tag :tmp_dir
     test "a library folder that is a link to another disk can still delete its songs", %{
       tmp_dir: tmp
     } do
