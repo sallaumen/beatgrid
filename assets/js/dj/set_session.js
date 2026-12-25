@@ -16,6 +16,8 @@ export function createSetSession(id) {
     get lastPlayedId() { return lastPlayedId },
     get hint() { return hint },
     get pendingHint() { return pendingHint },
+    // What plays after the record on air. One that waits for its deck was said last.
+    get next() { return pendingHint || hint },
     get pendingLoad() { return pendingLoad },
 
     choose(id) {
@@ -59,7 +61,7 @@ export function createSetSession(id) {
       if (autoplay) return null
       if (activeDeck === deck && !onAir && track.id !== lastPlayedId) lastPlayedId = null
       const idle = activeDeck === "a" ? "b" : "a"
-      const next = pendingHint || hint, waited = !!pendingHint
+      const {next} = this, waited = !!pendingHint
       if (!next || deck !== idle || (!waited && next.deck !== deck)) return null
       // The entry was planned for the other record.
       hint = {...next, deck, track, transition: next.transition && {...next.transition, to_ms: null}}
@@ -81,7 +83,7 @@ export function createSetSession(id) {
       const paused = !onAir && lastPlayedId && snap[snap.activeDeck]?.trackId === lastPlayedId ? snap.activeDeck : null
       const byHand = (onAir || paused) && hint?.planned_track_id &&
         hint.track.id !== hint.planned_track_id && snap[hint.deck]?.trackId === hint.track.id
-      const next = hint || pendingHint
+      const held = hint || pendingHint
       return {
         paused_deck: paused,
         playing_track_id: snap.breather?.fromTrackId ?? (onAir ? snap[onAir].trackId : null),
@@ -89,8 +91,8 @@ export function createSetSession(id) {
           ? {deck: hint.deck, track_id: hint.track.id, planned_track_id: hint.planned_track_id,
              source_track_id: hint.source_track_id, set_id: hint.set_id}
           : null,
-        has_hint: !!next,
-        armed: next ? {source_track_id: next.source_track_id, planned_track_id: next.planned_track_id} : null,
+        has_hint: !!held,
+        armed: held ? {source_track_id: held.source_track_id, planned_track_id: held.planned_track_id} : null,
         set_id: setId,
         played: [...played],
         // As with a server: Auto goes on after an ending, and a failure on air is always covered.

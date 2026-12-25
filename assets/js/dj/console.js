@@ -553,7 +553,7 @@ export const DjConsole = {
       const handoff = this.handoff.active ? this.engine.snapshot() : null
       if (handoff && !handoff.transitioning) this.handoff.clear()
       this.paintCountdown(handoff)
-      this.trip.paint({tracks: this.tracks, hint: this.session.hint, waves: this.waves})
+      this.trip.paint({tracks: this.tracks, hint: this.session.next, waves: this.waves})
       this.paintTransitions()
       this.scratch.paint()
       this.retryPendingHint()
@@ -972,13 +972,13 @@ export const DjConsole = {
     for (const btn of this.fireBtns || []) {
       if (btn.disabled !== disabled) btn.disabled = disabled
     }
-    markPlanned(this.fireBtns || [], this.session.hint?.transition?.type)
+    markPlanned(this.fireBtns || [], this.session.next?.transition?.type)
   },
 
   // O mesmo texto vale pro card do mixer e pro overlay da viagem.
   paintCountdown(snapshot) {
     const {text, color, label, time} = boothCountdown({
-      hint: this.session.hint, engine: this.engine, roomMissing: this.outputs.roomMissing, snapshot,
+      hint: this.session.next, engine: this.engine, roomMissing: this.outputs.roomMissing, snapshot,
     })
     const clock = byId("dj-passage-clock")
     if (clock.hidden !== !time) clock.hidden = !time
