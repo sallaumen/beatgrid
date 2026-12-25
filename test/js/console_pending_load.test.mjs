@@ -179,3 +179,13 @@ test("the Próxima card names what the reserve armed, not what the server last w
   delete nodes["dj-next-card"]
   hook.nameNext("a", {track: {title: "Baião"}})
 })
+
+test("the A key without a server both logs and announces the new AUTO setting", () => {
+  const {hook, auto} = offline()
+  const history = [], notices = []
+  Object.assign(hook, {notice: DjConsole.notice, log: msg => history.push(msg), toast: msg => notices.push(msg)})
+  hook.actAuto()
+  assert.equal(auto(), false)
+  assert.deepEqual(history, ["AUTO desligado"])
+  assert.deepEqual(notices, history)
+})

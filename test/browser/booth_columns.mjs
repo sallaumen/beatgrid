@@ -225,13 +225,30 @@ try {
   // The AUTO note beside "Troca de faixa" follows the switch, though the banks are client-owned.
   const note = page.locator("#dj-details-trans .dj-fire-legend-note")
   assert.ok(await note.isVisible(), "AUTO starts on and the note shows")
-  await page.locator("button[phx-click=toggle_auto]").click()
+  const auto = page.locator("button[phx-click=toggle_auto]")
+  const lastLine = () => page.locator("#dj-log p").first().textContent()
+  const toast = page.locator("#dj-toast")
+  await auto.click()
   await note.waitFor({state: "hidden"})
-  await page.locator("button[phx-click=toggle_auto]").click()
+  assert.match(await lastLine(), /AUTO desligado/)
+  assert.notEqual(await toast.textContent(), "AUTO desligado", "online clicks only log")
+  await page.keyboard.press("a")
   await note.waitFor({state: "visible"})
+  assert.match(await lastLine(), /AUTO ligado/)
+  assert.equal(await toast.textContent(), "AUTO ligado")
 
   await checkFxNavigation(page)
   await checkKnobDrag(page)
+
+  // With no server both controls give immediate confirmation.
+  await page.evaluate(() => new Promise(done => window.liveSocket.disconnect(done)))
+  await page.waitForFunction(() => document.querySelector("#dj-log").textContent.includes("sem servidor"))
+  await auto.click()
+  assert.match(await lastLine(), /AUTO desligado/)
+  assert.equal(await toast.textContent(), "AUTO desligado")
+  await page.keyboard.press("a")
+  assert.match(await lastLine(), /AUTO ligado/)
+  assert.equal(await toast.textContent(), "AUTO ligado")
   assert.deepEqual(errors, [])
   console.log("booth columns: pad banks with tabs and Marcar; decks over their pads, mixer over the Passagem, crates behind Faixas on the notebook and open on the ultrawide, mixer and Passagem tabs whole at 1024")
 } catch (error) {
