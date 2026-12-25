@@ -13,6 +13,60 @@ Station, Refusal = module["Station"], module["Refusal"]
 
 
 class LauncherTest(unittest.TestCase):
+    def test_interrupt_before_migration_reenters_rollback_without_starting_an_update(self):
+        class Outage(BaseException):
+            pass
+
+        class Offline(Station):
+            def inspect(self):
+                self.run_dir.mkdir()
+                self.old, self.new, self.original_id = "a"*40, "b"*40, "123"
+
+            def query(self, *_):
+                return "789"
+
+            def idle(self):
+                pass
+
+            def git(self, *args):
+                if args[0] == "rev-parse":
+                    return "b"*40 if "HEAD" in args else str(self.root)
+                return "main" if args[0] == "branch" else ""
+
+            def oid(self, db):
+                return "123" if db == self.database else "124"
+
+            def restore(self):
+                self.candidate_id = "124"
+
+            def update_code(self):
+                (self.root / "deps").rename(self.run_dir / "deps")
+
+            def build(self):
+                (self.root / "deps").mkdir()
+                raise Outage()
+
+            def rollback(self):
+                self.undone = self.old, self.tag
+                self.restore_generated()
+
+            backup = check_origin = idle
+
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(tmp).resolve()
+            (root / "deps").mkdir()
+            (root / "deps/old").touch()
+            first = Offline(root)
+            with self.assertRaises(Outage):
+                first.update()
+            again = Offline(root)
+            again.inspect = Mock(side_effect=AssertionError("started another upgrade"))
+            self.assertIsNone(again.update())
+            again.inspect.assert_not_called()
+            self.assertEqual(again.undone, ("a"*40, first.tag))
+            self.assertTrue((root / "deps/old").exists())
+            self.assertFalse(again.pending.exists())
+
     def test_keep_documented_browser_origin(self):
         # The numeric probe address has separate localStorage from localhost.
         with tempfile.TemporaryDirectory() as tmp:

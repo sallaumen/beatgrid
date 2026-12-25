@@ -2,7 +2,9 @@
 """Update a stopped Beatgrid source installation. Never migrate the only copy."""
 import fcntl
 import http.client
+import json
 import os
+import shutil
 import re
 import secrets
 import signal
@@ -26,6 +28,7 @@ STEPS = {
 CHANGES = {
     "store_text_without_a_length_limit": "permite nomes, créditos e caminhos longos",
     "forget_when_files_were_checked": "a Vistoria vai conferir novamente os arquivos",
+    "bind_adopted_recordings": "confere a gravação antes de desfazer uma troca ou um ganho",
     "add_wave_to_mixes": "permite guardar a forma de onda de um set gravado",
 }
 
@@ -65,6 +68,16 @@ def terminate(process):
             process.wait(5)
 
 
+def sync(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+        if sys.platform == "darwin" and path.is_file():
+            fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
+    finally:
+        os.close(fd)
+
+
 class Station:
     mode = "dev"
     confirm = False
@@ -78,16 +91,88 @@ class Station:
         self.env["LANG"] = "en_US.UTF-8"
         self.base = Path(self.git("rev-parse", "--absolute-git-dir")) / "station-updates"
         self.base.mkdir(exist_ok=True, mode=0o700)
-        self.tag = secrets.token_hex(8)
-        self.run_dir = self.base / self.tag
-        self.archive = self.run_dir / "biblioteca.dump"
-        self.previous = "beatgrid_previous_" + self.tag
-        self.copy = "beatgrid_candidate_" + self.tag
+        self.paths(secrets.token_hex(8))
         self.server = None
         self.db_port = 5434
         self.stage = "inspect"
-        self.prepared = set()
+        self.candidate_id = None
+        self.committed = False
         self.changed = self.switching = False
+
+    def paths(self, tag):
+        self.tag = tag
+        self.run_dir = self.base / tag
+        self.pending = self.base / "pending.json"
+        self.archive = self.run_dir / "biblioteca.dump"
+        self.previous = "beatgrid_previous_" + tag
+        self.copy = "beatgrid_candidate_" + tag
+        self.ready = self.run_dir / "ready"
+
+    def cluster(self):
+        return self.query("postgres", "SELECT system_identifier FROM pg_control_system()")
+
+    def checkpoint(self, phase):
+        data = dict(phase=phase, tag=self.tag, database=self.database, port=self.db_port,
+                    cluster=self.cluster_id, old=self.old, new=self.new, existed=self.existed,
+                    original=self.original_id, candidate=self.candidate_id)
+        tmp = self.base / ("journal-" + secrets.token_hex(8))
+        with tmp.open("x", encoding="utf8") as output:
+            json.dump(data, output)
+        sync(tmp)
+        os.replace(tmp, self.pending)
+        sync(self.base)
+
+    def finish(self):
+        self.pending.rename(self.run_dir / "closed.json")
+        sync(self.base)
+
+    def resume(self):
+        try:
+            data = json.loads(self.pending.read_text())
+            require(re.fullmatch("[a-f0-9]{16}", data["tag"]), "Registro inválido.")
+            self.paths(data["tag"])
+            require(self.run_dir.is_dir() and not self.run_dir.is_symlink(), "Falta a pasta da cópia.")
+            phase = data["phase"]
+            require(phase in STEPS or phase == "committed", "Etapa desconhecida.")
+            self.old, self.new = data["old"], data["new"]
+            self.original_id, self.candidate_id = data["original"], data["candidate"]
+            self.existed = data["existed"]
+            require(all(re.fullmatch("[a-f0-9]{40}", sha) for sha in [self.old, self.new])
+                    and set(self.existed) <= set(self.generated) and self.original_id.isdigit()
+                    and (self.candidate_id is None or self.candidate_id.isdigit()), "Registro inválido.")
+            print("Atualização interrompida.", STEPS.get(phase, "Conferência concluída"), flush=True)
+            self.settings()
+            require((data["database"], data["port"], data["cluster"]) ==
+                    (self.database, self.db_port, self.cluster()), "O banco mudou.")
+            if phase == "committed":
+                # Jobs can be queued as soon as we release the first worker.
+                # Only another connection or server still excludes a restart.
+                self.stopped()
+            else:
+                self.idle()
+            require(self.git("rev-parse", "HEAD") in (self.old, self.new), "A versão mudou.")
+            current = self.oid(self.database)
+            swapped = current == self.candidate_id and self.oid(self.previous) == self.original_id
+            require(current == self.original_id or swapped, "Os bancos mudaram.")
+            if phase == "committed":
+                # A worker may already have written. Never undo after this boundary.
+                require(swapped and self.git("rev-parse", "HEAD") == self.new, "A versão mudou.")
+                self.ready = self.run_dir / ("resume-" + secrets.token_hex(8))
+                self.read_assets()
+                self.boot()
+                self.release()
+                self.finish()
+                return True
+            self.switching = swapped
+            self.changed = phase in ("update", "build", "migrate", "activate", "boot", "verify")
+            self.rollback()
+            self.finish()
+            print("Versão e banco anteriores mantidos. Para atualizar, repita o comando.")
+            return None
+        except (Exception, KeyboardInterrupt):
+            self.stop()
+            raise Refusal("Retorno incompleto. Não abra a cabine. Preserve os bancos e a pasta " +
+                          str(self.base) + " e peça ajuda.") from None
 
     def run(self, args, timeout=300, extra=None, start=False):
         process = subprocess.Popen(args, cwd=self.root, env=self.env | (extra or {}),
@@ -135,11 +220,9 @@ class Station:
             row = "to_jsonb(t)"
             if name == "tracks":
                 row = "(to_jsonb(t) - 'integrity_checked_at')"
-            elif name == "mixes":
-                # The optional waveform column expands old rows with NULL.
-                # Keep every stored waveform, including an empty binary.
-                row = """(CASE WHEN to_jsonb(t)->>'wave' IS NULL
-                              THEN to_jsonb(t) - 'wave' ELSE to_jsonb(t) END)"""
+            # Only the specified additive columns can be absent in old rows.
+            for column in {"mixes": ["wave"], "operations": ["recording_sha256", "source_sha256", "recorded_order"]}.get(name, []):
+                row = f"({row} - CASE WHEN to_jsonb(t)->>'{column}' IS NULL THEN '{column}' ELSE '' END::text)"
             checks.append(f"""SELECT '{name}', count(*), sum(hashtextextended({row}::text, 0))
                                FROM public."{name}" t""")
         return self.query(db, " UNION ALL ".join(checks) + " ORDER BY 1")
@@ -155,7 +238,7 @@ class Station:
     def require_same(self, db):
         require(self.snapshot(db) == self.before, "Músicas, sets ou marcas mudaram.")
 
-    def idle(self):
+    def stopped(self):
         with socket.socket() as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
@@ -164,18 +247,23 @@ class Station:
                 raise Refusal("A porta da cabine está ocupada. Feche o aplicativo.") from exc
         active = self.query(self.database, """
           SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname=current_database()
-                         AND pid<>pg_backend_pid() AND backend_type='client backend')
-          OR EXISTS (SELECT FROM oban_jobs WHERE state IN
+                         AND pid<>pg_backend_pid() AND backend_type='client backend')""")
+        require(active == "f", "Há uma conexão ativa. Feche o aplicativo.")
+
+    def idle(self):
+        self.stopped()
+        active = self.query(self.database, """
+          SELECT EXISTS (SELECT FROM oban_jobs WHERE state IN
                      ('available','scheduled','executing','retryable'))""")
-        require(active == "f", "Há uma conexão, download ou tarefa pendente. Aguarde a fila esvaziar.")
+        require(active == "f", "Há um download ou tarefa pendente. Aguarde a fila esvaziar.")
 
     def check_origin(self):
         url = self.git("remote", "get-url", "origin").removesuffix(".git")
         require(url in ("https://github.com/sallaumen/beatgrid", "git@github.com:sallaumen/beatgrid"),
                 "Confira a origem do projeto.")
 
-    def inspect(self):
-        require(Path(self.git("rev-parse", "--show-toplevel")) == self.root, "Entre na pasta do Beatgrid.")
+    def settings(self):
+        require(Path(self.git("rev-parse", "--show-toplevel")).samefile(self.root), "Entre na pasta do Beatgrid.")
         require(self.git("branch", "--show-current") == "main" and not self.git("status", "--porcelain", "-uno"),
                 "A pasta precisa estar na main e sem alterações locais.")
         self.check_origin()
@@ -186,6 +274,9 @@ class Station:
                     match = re.fullmatch(r"\s*BEATGRID_DB_PORT\s*=\s*([0-9]+)\s*", line)
                     require(match and 0 < int(match[1]) <= 65535, "Confira a porta do banco no arquivo de configuração.")
                     self.db_port = int(match[1])
+
+    def inspect(self):
+        self.settings()
         self.idle()
         self.old = self.git("rev-parse", "HEAD")
         self.git("fetch", "origin", "refs/heads/main:refs/remotes/origin/main")
@@ -227,7 +318,11 @@ class Station:
 
     def backup(self):
         self.idle()
+        # A lower bound, not an estimate of the space for a complete build.
+        require(shutil.disk_usage(self.run_dir).free >= 64 * 1024**2, "Libere espaço no disco.")
         self.pg("pg_dump", self.database, "-Fc", "-f", str(self.archive))
+        sync(self.archive)
+        sync(self.run_dir)
         require(self.archive.stat().st_size > 0, "A cópia está vazia.")
 
     def restore(self):
@@ -249,12 +344,16 @@ class Station:
             if folder.exists():
                 require(folder.is_dir(), "Esperava uma pasta de compilação.")
                 folder.rename(self.run_dir / folder.name)
-            self.prepared.add(rel)
+                sync(folder.parent)
+                sync(self.run_dir)
 
     def build(self):
         self.mix("deps.get", "--check-locked")
         self.mix("assets.setup")
         self.mix("assets.build")
+        self.read_assets()
+
+    def read_assets(self):
         self.assets = {}
         for path in ("/assets/js/app.js", "/assets/css/app.css"):
             data = (self.root / ("priv/static" + path)).read_bytes()
@@ -351,7 +450,7 @@ class Station:
           File.write!(ready <> ".live", "ok", [:exclusive])
           if backup?, do: Beatgrid.Backup.catch_up()
         """
-        ready = self.run_dir / "ready"
+        ready = self.ready
         self.server = self.mix("run", "--no-start", "--no-compile", "--no-halt", "-e", code,
                                "--", str(ready), start=True)
         deadline = time.monotonic() + 90
@@ -362,9 +461,9 @@ class Station:
         self.health()
 
     def release(self):
-        (self.run_dir / "ready.accept").touch(exist_ok=False)
+        Path(str(self.ready) + ".accept").touch(exist_ok=False)
         deadline = time.monotonic() + 10
-        while not (self.run_dir / "ready.live").exists():
+        while not Path(str(self.ready) + ".live").exists():
             require(self.server.poll() is None and time.monotonic() < deadline,
                     "Não consegui liberar as filas.")
             time.sleep(.1)
@@ -393,32 +492,62 @@ class Station:
                     "O código mudou durante a operação.")
             if current != self.old:
                 self.git("reset", "--keep", self.old)
-            for rel in self.generated:
-                saved = self.run_dir / Path(rel).name
-                dest = self.root / rel
-                if rel in self.prepared and dest.exists():
+            self.restore_generated()
+            require(self.git("rev-parse", "HEAD") == self.old, "A versão anterior não voltou.")
+
+    def restore_generated(self):
+        for rel in self.generated:
+            saved = self.run_dir / Path(rel).name
+            dest = self.root / rel
+            # If the saved directory has already been put back, leave it there.
+            if saved.is_dir() or rel not in self.existed:
+                require(not dest.is_symlink() and not saved.is_symlink(), "Pasta compartilhada.")
+                if dest.exists():
                     dest.rename(self.run_dir / ("failed-" + dest.name))
                 if saved.is_dir():
                     saved.rename(dest)
-            require(self.git("rev-parse", "HEAD") == self.old, "A versão anterior não voltou.")
+                if dest.parent.is_dir():
+                    sync(dest.parent)
+                sync(self.run_dir)
+            if rel in self.existed:
+                require(dest.is_dir(), "Falta uma pasta da versão anterior.")
 
     def completed(self, name):
         print("  OK", flush=True)
 
     def update(self):
+        if self.pending.exists():
+            return self.resume()
         try:
             for self.stage, label in STEPS.items():
                 print(label + "…", flush=True)
                 fn = self.update_code if self.stage == "update" else getattr(self, self.stage)
+                if self.stage != "inspect":
+                    self.checkpoint(self.stage)
                 fn()
+                if self.stage == "inspect":
+                    self.existed = [rel for rel in self.generated if (self.root / rel).exists()]
+                    self.cluster_id = self.cluster()
+                    self.checkpoint(self.stage)
                 self.completed(self.stage)
+            require(self.server.poll() is None, "O Beatgrid parou antes da liberação.")
+            self.checkpoint("committed")
+            self.committed = True
             self.release()
+            self.finish()
             return True
         except (Exception, KeyboardInterrupt) as error:
             reason = str(error) if isinstance(error, Refusal) else "Etapa interrompida."
             print("Falha ao " + STEPS[self.stage].lower() + ". " + reason, flush=True)
             try:
+                self.stop()
+                if self.committed or (self.pending.exists()
+                                      and json.loads(self.pending.read_text())["phase"] == "committed"):
+                    print("A versão nova foi conferida. Repita o comando para concluir a abertura.")
+                    return False
                 self.rollback()
+                if self.pending.exists():
+                    self.finish()
             except (Exception, KeyboardInterrupt):
                 print("ATENÇÃO. Retorno incompleto. Não abra o aplicativo. Preserve as duas versões e a cópia.",
                       "Banco anterior:", self.previous, "Pasta:", self.run_dir, flush=True)
@@ -443,7 +572,10 @@ def main():
             raise KeyboardInterrupt
         signal.signal(signal.SIGTERM, interrupt)
         signal.signal(signal.SIGHUP, interrupt)
-        if not station.update():
+        result = station.update()
+        if result is None:
+            return 0
+        if not result:
             return 1
         try:
             print(f"Atualização concluída. Abra http://localhost:{station.port}/")
