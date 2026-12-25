@@ -35,6 +35,18 @@ defmodule BeatgridWeb.RescueLiveTest do
     assert html =~ "Quarentena vazia"
   end
 
+  test "only a checked library is called whole", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/resgate")
+    assert has_element?(view, "#veredito", "Biblioteca vazia")
+
+    insert(:track, status: :present, rel_path: "ok.mp3", integrity_status: :ok)
+    insert(:track, status: :present, rel_path: "nova.mp3", integrity_status: :unchecked)
+    {:ok, view, _html} = live(conn, ~p"/resgate")
+    assert has_element?(view, "#veredito", "Nenhum defeito até agora")
+    assert has_element?(view, "#veredito", "sem verificação")
+    refute has_element?(view, "#veredito", "Biblioteca íntegra")
+  end
+
   test "damaged and quarantined rows offer their restores", %{conn: conn} do
     ghost =
       insert(:track,
