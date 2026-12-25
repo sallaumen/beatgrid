@@ -61,3 +61,11 @@ jobs:
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-mix-${{ hashFiles('.tool-versions') }}-
       - run: mix deps.get --check-locked && mix compile
       - run: test/rigs/booth_diff.sh "$OLD" "$FIRST" 120
+      - name: Show page changes for the first divergent session
+        if: failure()
+        run: |
+          KEEP="$RUNNER_TEMP/trace" test/rigs/booth_diff.sh "$OLD" "$FIRST" 1 || {
+            cd "$RUNNER_TEMP/trace"
+            diff -u "old/$FIRST-1.html" "new/$FIRST-1.html" | head -80
+            exit 1
+          }

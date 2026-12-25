@@ -392,6 +392,12 @@ defmodule BeatgridWeb.BoothTraceTest do
   # compared as a bag. The queue's order is in the dump.
   defp clean(html) do
     html
+    # No downloads in this rig. Only the empty sticky child mount and its
+    # empty hook may differ. Keep any actual receipt in the comparison.
+    |> String.replace(
+      ~r{<div (?=[^>]*id="arrival-view")[^>]*>\s*(?:<div (?=[^>]*id="arrival")[^>]*>\s*</div>\s*)?</div>},
+      ""
+    )
     |> String.replace(~s( phx-click="toggle_loop"), "")
     |> String.replace(~s(phx-click="toggle_auto"), ~s(data-dj-auto="true"))
     |> String.replace(~r{<option value="S[12]".*?</option>}s, "")
