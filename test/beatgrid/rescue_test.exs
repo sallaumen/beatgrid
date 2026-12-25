@@ -925,6 +925,21 @@ defmodule Beatgrid.RescueTest do
       refute File.exists?(ctx.conflict)
     end
 
+    test "undoing a later gain restores this adoption's own original and return path", ctx do
+      judge_files()
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+      stub(Beatgrid.Audio.GainApplierMock, :apply, fn path, _ -> File.write(path, "levelled") end)
+
+      rel = Path.relative_to(ctx.conflict, root())
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :folder, rel)
+      assert {:ok, _} = Beatgrid.Loudness.apply_gain(adopted)
+      assert :undone = Operations.undo_operation(Operations.latest_gain_operation(adopted.id))
+      assert {:ok, ghost} = Rescue.undo_adoption(adopted)
+      assert ghost.content_sha256 == nil
+      assert File.read!(ctx.conflict) == "conflict-audio"
+      refute File.exists?(Path.join(root(), adopted.rel_path))
+    end
+
     # Every permutation runs, in the order picked by the ExUnit seed. The JS
     # client may keep the original rows for either Undo across every step.
     steps = [:rescan, :external, :undo_adoption, :undo_gain]

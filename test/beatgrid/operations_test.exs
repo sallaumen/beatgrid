@@ -87,6 +87,27 @@ defmodule Beatgrid.OperationsTest do
       })
     end
 
+    test "status updates and caller-supplied order cannot rewrite the evidence" do
+      attrs = %{
+        track_id: insert(:track).id,
+        kind: :gain,
+        batch_id: @earlier,
+        source_sha256: String.duplicate("1", 64),
+        recording_sha256: String.duplicate("2", 64),
+        recorded_order: -1
+      }
+
+      assert {:ok, op} = Operations.record(attrs)
+      assert is_integer(op.recorded_order) and op.recorded_order > 0
+
+      edits = %{source_sha256: nil, recording_sha256: nil, recorded_order: -2, status: :undone}
+      row = op |> Operations.Operation.changeset(edits) |> Repo.update!() |> Repo.reload!()
+      assert row.status == :undone
+      assert row.source_sha256 == attrs.source_sha256
+      assert row.recording_sha256 == attrs.recording_sha256
+      assert row.recorded_order == op.recorded_order
+    end
+
     test "the backup and the panel select the last gain, not the greater random suffix" do
       track = insert(:track)
       first = record_at_tick(track, :gain, @earlier)
