@@ -374,7 +374,6 @@ class Station:
 
     def inspect(self):
         self.settings()
-        self.idle()
         self.old = self.git("rev-parse", "HEAD")
         self.git("fetch", "origin", "refs/heads/main:refs/remotes/origin/main")
         self.new = self.git("rev-parse", "origin/main")
@@ -390,6 +389,7 @@ class Station:
         pending = sorted(self.versions.keys() - done)
         if self.old == self.new and not pending:
             raise Current()
+        self.idle()
         self.original_id = self.oid(self.database)
         require(self.original_id.isdigit(), "Não encontrei o banco da biblioteca.")
         self.original = self.columns(self.database)
