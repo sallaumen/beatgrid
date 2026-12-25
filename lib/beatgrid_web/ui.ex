@@ -638,7 +638,15 @@ defmodule BeatgridWeb.UI do
         Ir para o conteúdo
       </a>
       <BeatgridWeb.Navigation.menu active={@active} blocked={@blocked} />
-      <main id="workspace-content" tabindex="-1" class="min-w-0 flex-1">
+      <main
+        id="workspace-content"
+        tabindex="-1"
+        phx-mounted={
+          if @active == :biblioteca,
+            do: JS.focus(to: "body:not(:has(:focus)) #library-empty a:first-of-type")
+        }
+        class="min-w-0 flex-1"
+      >
         {render_slot(@inner_block)}
       </main>
       {live_render(@socket, BeatgridWeb.PlayerLive, id: "player", sticky: true)}
