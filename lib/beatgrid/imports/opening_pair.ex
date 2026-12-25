@@ -27,7 +27,7 @@ defmodule Beatgrid.Imports.OpeningPair do
     tracks = Tracks.list_by(ids: [a, b], status: :present) |> Map.new(&{&1.id, &1})
 
     cond do
-      Playback.quiet_mode_active?() or not is_nil(Playback.now_playing().track_id) ->
+      Playback.sounding?() or not is_nil(Playback.now_playing().track_id) ->
         {:error,
          Error.new(
            :busy,

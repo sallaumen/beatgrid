@@ -1,6 +1,7 @@
 # MIX_ENV=test PLAYWRIGHT_MODULE=/path/to/playwright mix run --no-start test/browser/import_versions.exs
 alias Beatgrid.{Audio, BrowserFixture, Jobs, Spotify, YouTube}
 alias Beatgrid.Library.Tracks
+alias Beatgrid.Playback.QuietMode
 
 Application.ensure_all_started(:mox)
 Mox.set_mox_global()
@@ -115,7 +116,12 @@ end)
 
 # Exercise the empty library shortcut and actual copy worker. The files differ
 # in length, so exact-content dedup leaves two distinct playable recordings.
-BrowserFixture.run(fn url ->
+first_pair = fn url ->
+  # The app holds maintenance during the first minute, even with no player.
+  :ok = QuietMode.hold()
+  true = QuietMode.active?()
+  false = QuietMode.sounding?()
+
   source = Path.join(Beatgrid.Library.library_root(), "source")
   File.mkdir_p!(source)
 
@@ -149,6 +155,8 @@ BrowserFixture.run(fn url ->
   %{success: 1, failure: 0} =
     Enum.find_value(1..300, fn _ ->
       if Enum.any?(Jobs.list_recent(worker: "ImportWorker"), &(&1.state == "available")) do
+        true = QuietMode.active?()
+        false = QuietMode.sounding?()
         Oban.drain_queue(queue: :imports)
       else
         Process.sleep(100)
@@ -157,4 +165,13 @@ BrowserFixture.run(fn url ->
     end)
 
   {_, 0} = Task.await(browser, 60_000)
-end)
+end
+
+quiet_mode = Application.fetch_env!(:beatgrid, QuietMode)
+
+try do
+  Application.put_env(:beatgrid, QuietMode, Keyword.put(quiet_mode, :grace_ms, 60_000))
+  BrowserFixture.run(first_pair)
+after
+  Application.put_env(:beatgrid, QuietMode, quiet_mode)
+end

@@ -125,6 +125,33 @@ defmodule Beatgrid.Playback.QuietModeTest do
       refute QuietMode.active?(server)
     end
 
+    test "stopping a second player cannot clear a recent disconnect", %{server: server} do
+      :ok = QuietMode.activate(server)
+      assert_receive {:pause, :all}
+      lost = Task.async(fn -> QuietMode.activate(server) end)
+      assert Task.await(lost) == :ok
+
+      # Wait for the server to observe the exit before stopping the surviving player.
+      assert Enum.any?(1..50, fn _ ->
+               Process.sleep(2)
+               map_size(:sys.get_state(server).owners) == 1
+             end)
+
+      :ok = QuietMode.deactivate(server)
+      assert QuietMode.sounding?(server)
+      assert_receive {:resume, :all}, 1_000
+      refute QuietMode.sounding?(server)
+    end
+
+    test "a long-running second player does not extend an earlier disconnect", %{server: server} do
+      lost_player(server)
+      :ok = QuietMode.activate(server)
+      refute_receive {:resume, :all}, 250
+      :ok = QuietMode.deactivate(server)
+      assert QuietMode.active?(server)
+      refute QuietMode.sounding?(server)
+    end
+
     test "a pause between two records lets no maintenance out", %{server: server} do
       assert :ok = QuietMode.activate(server)
       assert_receive {:pause, :all}
