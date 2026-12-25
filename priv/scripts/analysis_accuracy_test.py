@@ -1,5 +1,6 @@
 """Deterministic signal probes in source time. Run with python priv/scripts/analysis_accuracy_test.py."""
 import os
+import shutil
 import tempfile
 import unittest
 import wave
@@ -46,6 +47,45 @@ class AnalysisAccuracyTest(unittest.TestCase):
         print(f"{label}: {hits}/{len(expected)} hits, p95={np.percentile(errors, 95):.1f} ms, "
               f"precision={precision:.1%}, recall={recall:.1%} at 35 ms")
         self.assertGreaterEqual(min(precision, recall), .95)
+
+    def test_variable_lead_in_and_background_with_the_longer_section_first(self):
+        rng = np.random.default_rng(1812)
+        cases = [((42, bpm),) for bpm in (78.5, 87, 102.4, 110.7, 135.5, 154.6, 170)]
+        cases += [((52, a), (36, b)) for a, b in [(87, 111), (124, 96), (110, 135), (135, 110)]]
+        for sections in cases:
+            start = rng.uniform(.45, 2.3)
+            signal, expected = pulses(*sections, start=start)
+            signal = signal * rng.uniform(.1, .8) + rng.uniform(-.00003, .00003, len(signal))
+            for name, (tempo, beats) in grids(signal):
+                with self.subTest(grid=name, sections=sections):
+                    cue = markers.intro_cue(signal[::2], beats)
+                    self.assertIsNotNone(cue)
+                    delta = cue - start * 1000
+                    print(f"{name} {sections}: BPM={tempo:.2f}, entry error={delta:+.1f} ms")
+                    self.assertLessEqual(abs(delta), 35)
+                    self.assertAlmostEqual(tempo, sections[0][1], delta=.6)
+                    self.check_grid(name, beats, expected)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires ffmpeg and ffprobe")
+    def test_one_wav_through_track_segment_and_marker_decoders(self):
+        from segment_analyze import analyze_window
+
+        for bpm in (74, 93.96, 117, 148, 150):
+            with self.subTest(bpm=bpm), tempfile.TemporaryDirectory() as folder:
+                path = os.path.join(folder, "- Ação [2] d'água.wav")
+                signal = np.clip(band(bpm, 40), -1, 1)
+                with wave.open(path, "wb") as out:
+                    out.setparams((1, 2, RATE, 0, "NONE", ""))
+                    out.writeframes((signal * 32000).astype("<i2").tobytes())
+
+                track = analyze(path)
+                segment_bpm, key, mode = analyze_window(path, 0, 40_000)
+                marker_bpm, _, _ = markers.beat_grid(markers.decode(path))
+                print(f"WAV {bpm}: track={track['bpm']}, segment={segment_bpm}, markers={marker_bpm}")
+                for value in (track["bpm"], segment_bpm, marker_bpm):
+                    self.assertIsNotNone(value)
+                    self.assertAlmostEqual(value, bpm, delta=.6)
+                self.assertEqual((track["key"], track["mode"], key, mode), (None,) * 4)
 
     def test_grid_follows_a_change_of_rate(self):
         for first, second in [(96, 128), (128, 96), (89, 144), (100, 114)]:

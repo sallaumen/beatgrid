@@ -235,6 +235,10 @@ mix test     # Elixir tests with a separate database and simulated providers
 mix lint     # format + credo --strict + sobelow + dialyzer
 ```
 
+To check the analysis without starting the app, use Python with the [audio dependencies](priv/scripts/requirements-audio.txt) and run `python3 priv/scripts/analysis_accuracy_test.py -v`. The test creates synthetic signals in memory and in a temporary directory. It does not read the library or use the database. With `ffmpeg` and `ffprobe` on PATH, it also compares BPM for the same WAV in track, set segment and marker analysis.
+
+A detected beat counts as a hit within 35 ms of its target. Precision measures the share of detections that were correct. Recall measures the share of expected beats found. Each tested section must reach at least 95% on both measures. The test also checks key, silent breaks and entry timing. Choosing an entry on a real recording still requires listening.
+
 CI runs `mix hex.audit` separately. If it reports dependency issues or the audit fails, GitHub shows a warning and continues with lint and tests. The local command keeps its original exit status.
 
 ### GitHub Releases
