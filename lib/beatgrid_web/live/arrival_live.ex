@@ -143,7 +143,7 @@ defmodule BeatgridWeb.ArrivalLive do
       socket
       |> clear_pending(data.job_id)
       |> assign(
-        waiting: waiting ++ [Map.put(data, :outcome, nil)],
+        waiting: waiting ++ [Map.merge(data, %{outcome: nil, title: title(data.track_id)})],
         failure: if(failure && failure.job_id != data.job_id, do: failure)
       )
 
@@ -158,6 +158,10 @@ defmodule BeatgridWeb.ArrivalLive do
       [] -> assign(socket, :card, nil)
       [next | rest] -> socket |> assign(card: next, waiting: rest) |> refresh_card(next.outcome)
     end
+  end
+
+  defp title(track_id) do
+    with %{tag_title: title, filename: name} <- Tracks.get(track_id), do: title || name
   end
 
   defp held?(cards, track_id), do: Enum.any?(cards, &(&1 && &1.track_id == track_id))
@@ -275,6 +279,7 @@ defmodule BeatgridWeb.ArrivalLive do
       data-title={@card && @card.title}
       data-wave={@card && @card.wave}
       data-missing={@card && to_string(@card.missing)}
+      data-waiting={@waiting != [] && List.last(@waiting).title}
     >
       <span :if={@card} class="sr-only" role="status" aria-atomic="true">
         Chegou {@card.title}
@@ -376,8 +381,8 @@ defmodule BeatgridWeb.ArrivalLive do
             <kbd>F</kbd><span>Ouvir</span>
           </button>
         </div>
-        <p :if={@waiting != []} class="arrival-more">
-          Mais {length(@waiting)} em <kbd>⌘K</kbd>
+        <p :if={@waiting != []} class="arrival-more" role="status">
+          Mais {length(@waiting)}<span> depois desta: {Enum.map_join(@waiting, ", ", & &1.title)}</span>
         </p>
         <div id="arrival-confirmation" phx-update="ignore" role="status"></div>
       </article>

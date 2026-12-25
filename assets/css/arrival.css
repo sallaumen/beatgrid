@@ -68,7 +68,7 @@
 
 @media (min-width: 48rem) {
   [data-nav="collapsed"] .arrival-card { padding-inline: .1875rem; }
-  [data-nav="collapsed"] .arrival-card :is(.arrival-artist,.arrival-relation,.arrival-duration,.arrival-facts span span,.arrival-no-set,.arrival-actions span,.arrival-more) { display: none; }
+  [data-nav="collapsed"] .arrival-card :is(.arrival-artist,.arrival-relation,.arrival-duration,.arrival-facts span span,.arrival-no-set,.arrival-actions span,.arrival-more span) { display: none; }
   [data-nav="collapsed"] .arrival-card header { flex-direction: column; gap: 0; margin-top: .375rem; text-align: center; }
   [data-nav="collapsed"] .arrival-title { font-size: var(--text-body-sm); text-align: center; }
   [data-nav="collapsed"] .arrival-actions button { min-width: 100%; font-size: var(--text-caption); }

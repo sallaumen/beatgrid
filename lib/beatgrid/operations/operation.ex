@@ -31,6 +31,8 @@ defmodule Beatgrid.Operations.Operation do
     field :recording_sha256, :string
     field :source_sha256, :string
     field :recorded_order, :integer, read_after_writes: true
+    # What had been measured on the recording an adoption replaced. Its file is gone.
+    field :replaced, :map
 
     belongs_to :track, Track, foreign_key: :track_id
 
@@ -49,7 +51,7 @@ defmodule Beatgrid.Operations.Operation do
 
   # Status updates must not rewrite the evidence captured on publication.
   defp castable(%__MODULE__{__meta__: %{state: :built}}),
-    do: [:source_sha256, :recording_sha256 | @castable]
+    do: [:source_sha256, :recording_sha256, :replaced | @castable]
 
   defp castable(_), do: @castable
 

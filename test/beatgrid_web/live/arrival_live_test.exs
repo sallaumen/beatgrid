@@ -70,7 +70,8 @@ defmodule BeatgridWeb.ArrivalLiveTest do
     send(view.pid, arrival(20, first))
     send(view.pid, arrival(21, next))
     assert has_element?(view, ".arrival-title", "Primeira")
-    assert has_element?(view, ".arrival-more", "Mais 1")
+    assert has_element?(view, ".arrival-more", "Mais 1 depois desta: Segunda")
+    assert has_element?(view, "#arrival[data-waiting='Segunda']")
 
     # The measurement of a waiting request ends before its card opens.
     send(view.pid, {:analysis_finished, next.id, 22, :failed})
@@ -195,6 +196,32 @@ defmodule BeatgridWeb.ArrivalLiveTest do
     refute has_element?(view, ".arrival-title")
     render_hook(element(view, "#arrival"), "recover", %{"since" => disconnected, "job" => job.id})
     assert has_element?(view, ".arrival-title", "Pedido antigo")
+  end
+
+  test "requests waiting behind the open card survive a remount, in order", %{conn: conn} do
+    arrive = fn id, title, opts ->
+      {:ok, job} = DownloadWorker.enqueue("https://youtu.be/" <> id, [title: title] ++ opts)
+
+      job =
+        job |> Ecto.Changeset.change(state: "executing", attempt: 1) |> Beatgrid.Repo.update!()
+
+      :ok = YouTube.track_arrived(job, recording(title).id, false)
+      job.id
+    end
+
+    arrive.("eeeeeeeeeee", "Já atendida", [])
+    open = arrive.("fffffffffff", "Primeira", [])
+    arrive.("hhhhhhhhhhh", "Do lote", bulk: true)
+    for n <- 1..9, do: arrive.("gggggggggg#{n}", "Pedido #{n}", [])
+
+    # Everything had arrived before the drop, with "Primeira" on the card.
+    dropped = System.system_time(:millisecond) + 1000
+    {:ok, page, _} = live(conn, ~p"/importados")
+    view = find_live_child(page, "arrival-view")
+    render_hook(element(view, "#arrival"), "recover", %{"since" => dropped, "job" => open})
+    assert has_element?(view, ".arrival-title", "Primeira")
+    assert has_element?(view, ".arrival-more", "Mais 9 depois desta: Pedido 1, Pedido 2")
+    refute has_element?(view, ".arrival-batch")
   end
 
   test "a fresh connection recovers a result missed while away, once", %{conn: conn} do
