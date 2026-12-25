@@ -14,7 +14,7 @@ import {mountRehearsal} from "./rehearsal_panel.js"
 import {mountController} from "./controller.js"
 import {mountSourceWorkspace} from "./source_workspace.js"
 import {mountQueueEdit} from "./queue_edit.js"
-import {mountBoothKeyboard} from "./booth_keyboard.js"
+import {mountBoothKeyboard, standbyStatus} from "./booth_keyboard.js"
 import {mountBoothKeys} from "./booth_keys.js"
 import {markPlanned, mountHandoff} from "./booth_tools.js"
 import {lyricStepDeck, needleMs, stepLine} from "./lyric_step.js"
@@ -973,6 +973,12 @@ export const DjConsole = {
     const from = this.engine.audibleDeck()
     const to = from ? (from === "a" ? "b" : "a") : null
     const ready = !!(from && this.tracks[to])
+    const manual = byId("dj-standby-status")
+    if (manual) {
+      const receiver = ready && !this.engine.passage() && this.engine.decks[to]
+      const status = receiver?.trackId && !receiver.audible() ? standbyStatus(receiver) : ""
+      if (manual.textContent !== status) manual.textContent = status
+    }
     const chip = byId("dj-tdir")
     const label = ready ? `${from.toUpperCase()} ▸ ${to.toUpperCase()}`
       : from ? `Carregue ${to.toUpperCase()}` : "Dê play"
