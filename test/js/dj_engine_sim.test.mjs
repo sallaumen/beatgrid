@@ -420,6 +420,25 @@ for (const curve of ["smooth", "sharp"]) {
   })
 }
 
+test("revoking a brake partway through a two-record blend preserves both levels", async t => {
+  const {engine, run} = await onAir(t)
+  let paint
+  t.mock.method(globalThis, "requestAnimationFrame", fn => { paint = fn; return 1 })
+  engine.setTransitionLength(8)
+  assert.ok(engine.fireManual("crossfade").ok)
+  await Promise.resolve()
+  run(5000)
+  paint(performance.now())
+  const mix = engine.snapshot().xfadePos
+  assert.ok(mix > 0 && mix < 1)
+  assert.ok(engine.fireManual("brake").ok)
+  await Promise.resolve()
+  assert.ok(engine.cancelTransition().ok)
+  run(500)
+  assert.ok(engine.decks.a.audible() && engine.decks.b.audible())
+  assert.equal(engine.snapshot().xfadePos, mix)
+})
+
 test("changing the crossfader curve during a blend lets the blend finish", async t => {
   const cancelled = []
   const {engine, run, a, b} = await onAir(t, 9, {transitionCancelled: e => cancelled.push(e)})
