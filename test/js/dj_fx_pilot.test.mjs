@@ -2271,6 +2271,26 @@ test("a vocal cue confirmed under a sounding band block takes it back", t => {
   assert.deepEqual(w.said(/antes do fim/), [`deck A · Auto encerrou ${FX_NAMES.queda} antes do fim: a voz entra neste trecho`])
 })
 
+// A verse room sounds over the voice by design: new timing ends it only with a chorus under it.
+const stanza = () => [line(14_400, 17_000, 1_200, "first image"), line(18_200, 22_000, 1_000, "second image"),
+  line(23_400, 27_900, 300, "third image"), line(28_200, 31_000, 1_000, "the refrain"), line(32_000, 35_000, 5_000, "the refrain")]
+const vocal = {type: "vocal", ms: 18_200}
+for (const [what, before, learn, left] of [
+  ["a cue marked elsewhere", [], w => { w.tracks.a.markers = [{type: "cue", source: "manual", ms: 90_000}] }, "done"],
+  ["a cue marked elsewhere, with a vocal cue already on the verse,", [vocal], w => { w.tracks.a.markers = [vocal, {type: "cue", source: "manual", ms: 90_000}] }, "done"],
+  ["the same lyrics sent again by a reconnect", [], w => { w.tracks.a.lyrics = stanza() }, "done"],
+  ["a chorus marked inside it", [], w => { w.tracks.a.markers = [{type: "cue", source: "manual", role: "chorus", ms: 24_000}] }, "hand"]]) {
+  test(`${what} ${left === "done" ? "leaves a sounding verse room to its last line" : "ends a sounding verse room"}`, t => {
+    const w = world(t, {lyrics: stanza(), markers: before, level: "media", seed: 13})
+    w.run(20_000)
+    assert.ok(w.sounded().some(e => e.moveId === "verso@0"), "the verse room sounds")
+    learn(w)
+    w.run(28_500)
+    assert.deepEqual(w.events.filter(e => e.moveId === "verso@0" && e.state === "off").map(e => e.reason), [left])
+    assert.equal(w.said(/antes do fim/).length, left === "done" ? 0 : 1)
+  })
+}
+
 // What a return may ring into is its rest: the measured pause, up to the next voice.
 for (const [learned, lyrics] of [
   ["a pickup transcribed inside the rest", first => [first, line(21_500, 23_500, 0, "a new pickup")]],
