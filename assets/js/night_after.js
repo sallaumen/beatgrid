@@ -58,7 +58,8 @@ export function mountAfterParty(el, signal) {
     const order = current.plan ? "Fila inicial → pista" : "Sem fila para comparar"
     summary = [label(current), count + " · " + order]
     if (limit) summary.push(limit)
-    $("count").textContent = count
+    // The native picker can truncate a long name on a phone.
+    $("count").replaceChildren(line("b", current.name), count)
     $("order").textContent = order
     $("limit").textContent = limit
     const changes = rows.filter((row, i) => row.position !== i + 1).length
