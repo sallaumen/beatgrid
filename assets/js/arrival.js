@@ -17,6 +17,7 @@ const booth = () => byId("dj-booth")
 const keyForRecovery = "beatgrid:arrival-since"
 
 const receiptKey = "beatgrid:arrival-receipt"
+const openKey = "beatgrid:arrival-open"
 
 // Only an acknowledged edit can bring Undo back. Never replay a command.
 function takeReceipt(since) {
@@ -118,6 +119,8 @@ export default {
     this.since ||= Date.now()
     try {
       sessionStorage.setItem(keyForRecovery, String(this.since))
+      // A card nobody answered comes back too, without a receipt.
+      if (this.el.dataset.job && !this.done && !this.restoring) sessionStorage.setItem(openKey, this.el.dataset.job)
       if (this.done && !this.pending) {
         const {job, track} = this.el.dataset
         sessionStorage.setItem(receiptKey, JSON.stringify({since: this.since, job, track, done: this.done}))
@@ -126,15 +129,18 @@ export default {
   },
 
   recover() {
-    let since = this.since
+    let since = this.since, open
     try {
+      open = Number(sessionStorage.getItem(openKey))
+      sessionStorage.removeItem(openKey)
       since ||= Number(sessionStorage.getItem(keyForRecovery))
       sessionStorage.removeItem(keyForRecovery)
     } catch {}
     if (since) {
       const saved = takeReceipt(since)
       if (!this.done && !this.pending) this.restoring = saved
-      this.pushEvent("recover", saved ? {since, job: Number(saved.job)} : {since})
+      const job = saved ? Number(saved.job) : open
+      this.pushEvent("recover", job ? {since, job} : {since})
     }
     this.since = null
   },

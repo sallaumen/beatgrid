@@ -2,7 +2,8 @@ defmodule BeatgridWeb.ArrivalLive do
   @moduledoc """
   The sticky request at the foot of the menu. Oban owns download progress and
   recovery. A result names a download, a measurement names a recording, and
-  dismissing a notification never touches either.
+  dismissing a notification never touches either. The card stays under the DJ's
+  hand until it is dismissed; newer requests wait behind it.
   """
   use BeatgridWeb, :live_view
 
@@ -24,7 +25,7 @@ defmodule BeatgridWeb.ArrivalLive do
     socket =
       assign(socket,
         card: nil,
-        more: 0,
+        waiting: [],
         failure: nil,
         seen: [],
         pending: nil,
@@ -50,8 +51,7 @@ defmodule BeatgridWeb.ArrivalLive do
 
     cond do
       card && to_string(card.job_id) == to_string(id) ->
-        Analysis.unsubscribe_track(card.track_id)
-        {:noreply, assign(socket, card: nil, more: 0)}
+        {:noreply, next_card(socket)}
 
       failure && to_string(failure.job_id) == to_string(id) ->
         {:noreply, assign(socket, failure: nil)}
@@ -96,11 +96,12 @@ defmodule BeatgridWeb.ArrivalLive do
   def handle_info({:end_batch, ref}, %{assigns: %{expiry: ref}} = socket),
     do: {:noreply, assign(socket, batch: @empty_batch, expiry: nil)}
 
-  def handle_info(
-        {:analysis_finished, id, _job, outcome},
-        %{assigns: %{card: %{track_id: id}}} = socket
-      ),
-      do: {:noreply, refresh_card(socket, outcome)}
+  def handle_info({:analysis_finished, id, _job, outcome}, socket) do
+    %{card: card, waiting: waiting} = socket.assigns
+    measured = &if(&1.track_id == id, do: %{&1 | outcome: outcome}, else: &1)
+    socket = assign(socket, :waiting, Enum.map(waiting, measured))
+    {:noreply, if(card && card.track_id == id, do: refresh_card(socket, outcome), else: socket)}
+  end
 
   def handle_info({:integrity_checked, id}, %{assigns: %{card: %{track_id: id} = card}} = socket),
     do: {:noreply, refresh_card(socket, card.outcome)}
@@ -135,19 +136,31 @@ defmodule BeatgridWeb.ArrivalLive do
     do: socket |> clear_pending(failure.job_id) |> assign(:failure, failure)
 
   defp show_result(socket, {:track_arrived, data}) do
-    %{card: previous, more: more, failure: failure} = socket.assigns
-    if previous, do: Analysis.unsubscribe_track(previous.track_id)
-    Analysis.subscribe_track(data.track_id)
+    %{card: card, waiting: waiting, failure: failure} = socket.assigns
+    if not held?([card | waiting], data.track_id), do: Analysis.subscribe_track(data.track_id)
 
-    socket
-    |> clear_pending(data.job_id)
-    |> assign(
-      card: data,
-      more: if(previous, do: more + 1, else: 0),
-      failure: if(failure && failure.job_id != data.job_id, do: failure)
-    )
-    |> refresh_card(nil)
+    socket =
+      socket
+      |> clear_pending(data.job_id)
+      |> assign(
+        waiting: waiting ++ [Map.put(data, :outcome, nil)],
+        failure: if(failure && failure.job_id != data.job_id, do: failure)
+      )
+
+    if card, do: socket, else: next_card(socket)
   end
+
+  # Only the DJ's answer, or its receipt running out, gives the card to the next request.
+  defp next_card(%{assigns: %{card: card, waiting: waiting}} = socket) do
+    if card && not held?(waiting, card.track_id), do: Analysis.unsubscribe_track(card.track_id)
+
+    case waiting do
+      [] -> assign(socket, :card, nil)
+      [next | rest] -> socket |> assign(card: next, waiting: rest) |> refresh_card(next.outcome)
+    end
+  end
+
+  defp held?(cards, track_id), do: Enum.any?(cards, &(&1 && &1.track_id == track_id))
 
   defp clear_pending(%{assigns: %{pending: %{id: id}}} = socket, id),
     do: assign(socket, :pending, nil)
@@ -187,12 +200,12 @@ defmodule BeatgridWeb.ArrivalLive do
 
     case Tracks.get_with_song(card.track_id) do
       nil ->
-        Analysis.unsubscribe_track(card.track_id)
-        assign(socket, card: nil, more: 0)
+        next_card(socket)
 
       track ->
         reading = Library.effective(track)
-        missing = outcome == :file_missing or unavailable?(track)
+        problem = blocking_problem(track, outcome)
+        missing = problem != nil
 
         card =
           Map.merge(card, %{
@@ -201,6 +214,7 @@ defmodule BeatgridWeb.ArrivalLive do
             duration: track.duration_ms,
             wave: if(not missing, do: UI.wave_path(track)),
             missing: missing,
+            problem: problem,
             measuring: measuring?(missing, card, outcome, track, reading),
             outcome: outcome,
             reading: reading
@@ -215,8 +229,11 @@ defmodule BeatgridWeb.ArrivalLive do
 
   defp measuring?(_, _, _, _, _), do: false
 
-  defp unavailable?(track) do
-    Health.blocking_problem(track) != nil or not PlaylistMatches.audio_present?(track)
+  defp blocking_problem(_track, :file_missing), do: :missing_file
+
+  defp blocking_problem(track, _outcome) do
+    Health.blocking_problem(track) ||
+      if(not PlaylistMatches.audio_present?(track), do: :missing_file)
   end
 
   defp relation(%{missing: true}), do: nil
@@ -321,7 +338,7 @@ defmodule BeatgridWeb.ArrivalLive do
           <span :if={@card.reading.camelot}>{@card.reading.camelot}</span>
           <span :if={@card.duration} class="arrival-duration">{Format.format_ms(@card.duration)}</span>
         </p>
-        <p :if={@card.missing} class="arrival-status text-coral">Arquivo ausente</p>
+        <p :if={@card.problem} class="arrival-status text-coral">{UI.health_label(@card.problem)}</p>
         <p :if={@card.measuring} class="arrival-status">Medindo BPM e tom. Já pode tocar.</p>
         <p :if={!@card.measuring and !@card.missing and !@card.reading.bpm} class="arrival-status">
           Sem BPM
@@ -359,7 +376,9 @@ defmodule BeatgridWeb.ArrivalLive do
             <kbd>F</kbd><span>Ouvir</span>
           </button>
         </div>
-        <p :if={@more > 0} class="arrival-more">Mais {@more} em <kbd>⌘K</kbd></p>
+        <p :if={@waiting != []} class="arrival-more">
+          Mais {length(@waiting)} em <kbd>⌘K</kbd>
+        </p>
         <div id="arrival-confirmation" phx-update="ignore" role="status"></div>
       </article>
     </div>
