@@ -602,11 +602,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
     {:noreply, socket |> assign(auto?: auto) |> push_event("dj_auto", %{on: auto})}
   end
 
-  def handle_event("toggle_loop", _params, socket) do
-    loop = not socket.assigns.place.loop
-    {:noreply, socket |> set_loop(loop) |> push_event("dj_loop", %{on: loop})}
-  end
-
   def handle_event("set_loop", %{"on" => loop}, socket) when is_boolean(loop),
     do: {:noreply, set_loop(socket, loop)}
 
@@ -2004,7 +1999,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <button
                 id="dj-set-loop"
                 type="button"
-                phx-click="toggle_loop"
                 aria-pressed={to_string(@place.loop)}
                 title="Quando a última faixa termina, a fila recomeça pela primeira."
                 class="booth-press inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-body-sm font-medium text-ink-muted hover:bg-white/5 hover:text-ink"
