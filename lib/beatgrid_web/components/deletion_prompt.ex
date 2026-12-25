@@ -2,6 +2,16 @@ defmodule BeatgridWeb.DeletionPrompt do
   @moduledoc "One pending permanent deletion, initially focused on Cancel."
   use BeatgridWeb, :html
 
+  @spec error_message(term()) :: String.t()
+  def error_message(:outside_root),
+    do: "O caminho contém um link ou sai da biblioteca. Confira a pasta da faixa."
+
+  def error_message(reason) when reason in [:source_missing, :source_changed],
+    do:
+      "Confira o arquivo antes de apagar. Se ele mudou no disco, refaça a varredura da biblioteca."
+
+  def error_message(_reason), do: "Não foi possível apagar a faixa."
+
   attr :prompt, :map, required: true
   attr :event, :string, required: true
 

@@ -381,35 +381,49 @@ defmodule Beatgrid.Library do
     if deletion_version(track) == version, do: :ok, else: {:error, :source_changed}
   end
 
-  # A scan can lag behind a tag or gain write. Hash the actual file twice, once
-  # when requested and once on confirmation, never while rendering a list.
+  # A tag or gain write can legitimately change the bytes. Until the next
+  # scan we cannot distinguish that from an external replacement. A new
+  # warning must never silently adopt the replacement as its own baseline.
   defp deletion_file(track) do
-    path = abs_path(track.rel_path)
-
-    with :ok <- check_within_root(path),
-         {:ok, stamp} <- deletion_stamp(path) do
-      deletion_identity(path, stamp)
-    end
+    with {:ok, stamp} <- deletion_stamp(track), do: deletion_identity(track, stamp)
   end
 
-  defp deletion_identity(_path, :absent) do
+  defp deletion_identity(_track, :absent) do
     with :ok <- FileInfo.check_library_root(library_root()), do: {:ok, :absent}
   end
 
-  defp deletion_identity(path, stamp) do
-    with digest when is_binary(digest) <- FileInfo.sha256(path),
-         {:ok, ^stamp} <- deletion_stamp(path) do
+  defp deletion_identity(track, stamp) do
+    with digest when is_binary(digest) <- FileInfo.sha256(abs_path(track.rel_path)),
+         true <- is_nil(track.content_sha256) or track.content_sha256 == digest,
+         {:ok, ^stamp} <- deletion_stamp(track) do
       {:ok, {stamp, digest}}
     else
       _ -> {:error, :source_changed}
     end
   end
 
-  defp deletion_stamp(path) do
+  # lstat on the leaf alone follows links in every preceding directory.
+  # Repeat the walk before and after hashing and immediately before removal.
+  defp deletion_stamp(track) do
+    parts = String.split(track.rel_path, "/")
+
+    if Enum.any?(parts, &(&1 in ["", ".", ".."])),
+      do: {:error, :outside_root},
+      else: deletion_stamp(library_root(), parts)
+  end
+
+  defp deletion_stamp(path, remaining) do
     case File.lstat(path, time: :posix) do
-      {:ok, %{type: :regular} = stat} ->
+      {:ok, %{type: :directory}} when remaining != [] ->
+        [part | rest] = remaining
+        deletion_stamp(Path.join(path, part), rest)
+
+      {:ok, %{type: :regular} = stat} when remaining == [] ->
         {:ok,
          {stat.major_device, stat.minor_device, stat.inode, stat.size, stat.mtime, stat.ctime}}
+
+      {:ok, %{type: :symlink}} ->
+        {:error, :outside_root}
 
       {:error, :enoent} ->
         {:ok, :absent}
@@ -460,7 +474,7 @@ defmodule Beatgrid.Library do
     keep = file == :absent or shared_file?(track)
     stamp = if file == :absent, do: :absent, else: elem(file, 0)
 
-    with {:ok, ^stamp} <- deletion_stamp(path),
+    with {:ok, ^stamp} <- deletion_stamp(track),
          :ok <- if(keep, do: :ok, else: File.rm(path)) do
       :ok
     else

@@ -145,6 +145,80 @@ defmodule Beatgrid.LibraryTest do
 
   describe "a prepared deletion" do
     @tag :tmp_dir
+    test "the first warning refuses bytes that no longer match the catalogue", %{tmp_dir: root} do
+      path = Path.join(root, "take.mp3")
+      File.write!(path, "AAAA")
+      digest = Library.FileInfo.sha256(path)
+      track = insert(:track, rel_path: "take.mp3", content_sha256: digest, file_size_bytes: 4)
+
+      File.write!(path, "BBBB")
+
+      assert {:error, :source_changed} =
+               Library.prepare_deletion(track, Library.deletion_version(track))
+
+      assert {:error, :source_changed} = Library.hard_delete(track)
+      assert File.read!(path) == "BBBB"
+      assert Tracks.get(track.id).content_sha256 == digest
+
+      # A subsequent scan can reconcile a legitimate tag or gain write.
+      assert {:ok, scanned} =
+               Tracks.update(track, %{content_sha256: Library.FileInfo.sha256(path)})
+
+      assert {:ok, _warning} =
+               Library.prepare_deletion(scanned, Library.deletion_version(scanned))
+    end
+
+    @tag :tmp_dir
+    test "a regular file under a linked ancestor outside the library cannot be selected", %{
+      tmp_dir: tmp
+    } do
+      root = Path.join(tmp, "library")
+      outside = Path.join(tmp, "library-other")
+      File.mkdir_p!(Path.join(root, "sets"))
+      File.mkdir_p!(Path.join(outside, "disc"))
+      :ok = isolate_library_root(%{tmp_dir: root})
+      path = Path.join(outside, "disc/take.mp3")
+      File.write!(path, "AAAA")
+      File.ln_s!("../../library-other", Path.join(root, "sets/live"))
+
+      track =
+        insert(:track,
+          rel_path: "sets/live/disc/take.mp3",
+          content_sha256: Library.FileInfo.sha256(path)
+        )
+
+      assert {:error, _} = Library.prepare_deletion(track, Library.deletion_version(track))
+      assert {:error, _} = Library.hard_delete(track)
+      assert File.read!(path) == "AAAA"
+      assert Tracks.get(track.id)
+    end
+
+    @tag :tmp_dir
+    test "confirmation rechecks the parent path even when the leaf inode is unchanged", %{
+      tmp_dir: tmp
+    } do
+      root = Path.join(tmp, "library")
+      folder = Path.join(root, "sets")
+      outside = Path.join(tmp, "outside")
+      File.mkdir_p!(folder)
+      :ok = isolate_library_root(%{tmp_dir: root})
+      path = Path.join(folder, "take.mp3")
+      File.write!(path, "AAAA")
+
+      track =
+        insert(:track, rel_path: "sets/take.mp3", content_sha256: Library.FileInfo.sha256(path))
+
+      assert {:ok, warning} = Library.prepare_deletion(track, Library.deletion_version(track))
+
+      File.rename!(folder, outside)
+      File.ln_s!("../outside", folder)
+      result = Library.hard_delete(track, warning)
+      assert File.read(Path.join(outside, "take.mp3")) == {:ok, "AAAA"}
+      assert Tracks.get(track.id)
+      assert {:error, _} = result
+    end
+
+    @tag :tmp_dir
     test "losing the file or finding it again invalidates the warning", %{tmp_dir: root} do
       track = insert(:track, rel_path: "take.mp3")
       path = Path.join(root, track.rel_path)
