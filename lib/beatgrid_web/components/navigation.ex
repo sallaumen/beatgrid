@@ -10,8 +10,6 @@ defmodule BeatgridWeb.Navigation do
   slot :arrival
 
   def menu(assigns) do
-    # shortcut: one health read per page mount (the menu re-renders only when its
-    # assigns change); cache it if the library outgrows a few thousand tracks.
     assigns = assign(assigns, blocked: assigns.blocked || blocked_count())
 
     ~H"""
@@ -21,17 +19,22 @@ defmodule BeatgridWeb.Navigation do
       aria-label="Navegação principal"
       class="group/nav flex w-full shrink-0 flex-col border-b border-white/6 bg-rail px-3 py-1 md:sticky md:top-0 md:h-dvh md:w-[216px] md:gap-3 md:border-r md:border-b-0 md:pt-4 md:pb-20 md:nav-collapsed:w-[88px] md:nav-collapsed:px-2"
     >
-      <div class="flex items-center gap-2.5 px-1 md:nav-collapsed:justify-center md:nav-collapsed:px-0">
-        <img
-          src="/images/logo.svg"
-          alt=""
-          width="36"
-          height="36"
-          class="size-6 shrink-0 md:size-9"
-        />
-        <span class="flex-1 truncate text-[15px] font-semibold tracking-tight md:nav-collapsed:hidden">
-          Beatgrid
-        </span>
+      <div class="flex items-center gap-2 px-1 md:nav-collapsed:justify-center md:nav-collapsed:px-0">
+        <button
+          id="guide-open"
+          type="button"
+          title="O que mudou"
+          aria-label="O que mudou no Beatgrid"
+          aria-controls="whats-new"
+          class="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 text-left md:nav-collapsed:justify-center"
+        >
+          <img src="/images/logo.svg" alt="" width="36" height="36" class="size-6 shrink-0 md:size-8" />
+          <span class="md:nav-collapsed:hidden">
+            <span class="block text-[15px] font-semibold tracking-tight">Beatgrid</span>
+            <span class="block text-body-sm whitespace-nowrap text-ink-muted">O que mudou</span>
+          </span>
+        </button>
+        <span id="guide-status" role="status" phx-update="ignore"></span>
         <button
           id="mobile-nav-toggle"
           type="button"
@@ -110,13 +113,7 @@ defmodule BeatgridWeb.Navigation do
   missing and flagged corrupt counts twice: `Health.counts/0` counts problems.
   """
   @spec blocked_count() :: non_neg_integer()
-  def blocked_count do
-    counts = Health.counts()
-
-    Enum.sum(
-      for problem <- Health.problems(), Health.severity(problem) == :blocking, do: counts[problem]
-    )
-  end
+  defdelegate blocked_count(), to: Health
 
   @doc "Every destination of the menu, in its order."
   @spec destinations() :: [map()]

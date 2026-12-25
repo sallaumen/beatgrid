@@ -39,6 +39,7 @@
 
 /* ── Beatgrid design tokens (from the Claude Design handoff) ───────────────── */
 @import "./tokens.css";
+@import "./whats_new.css";
 @import "./set_running_order.css";
 @import "./order_drag.css";
 @import "./library_workspace.css";
@@ -299,6 +300,17 @@ body:has(#player-bar:not(.hidden)) #workspace-content {
 #library-rows { container: library / inline-size; }
 .lib-grid { grid-template-columns: 24px 28px minmax(220px, 2fr) minmax(0, 3fr) 46px 52px 40px 136px 28px; }
 
+/* The guide leaves less room than the viewport suggests. Keep a readable
+   title, the health chip and a usable wave in the list's narrowest desk. */
+@media (min-width: 64rem) {
+  @container library (width < 55rem) {
+    #library-table:not(.library-mix-table) .lib-grid {
+      column-gap: .25rem;
+      grid-template-columns: 24px 28px minmax(160px, 1fr) minmax(0, 1fr) 40px 52px 36px 136px 28px;
+    }
+  }
+}
+
 /* In compact rows the track, tempo, key and action menu stay within reach.
    The filter drawer also offers every sort key. */
 @media (width < 64rem) {
@@ -329,8 +341,11 @@ body:has(#player-bar:not(.hidden)) #workspace-content {
 .lib-release, .lib-length { display: none; }
 @media (min-width: 64rem) { .lib-length { display: block; } }
 @media (min-width: 1920px) {
-  .lib-grid { grid-template-columns: 24px 28px minmax(18rem, 2fr) minmax(12rem, 1fr) minmax(0, 3fr) 52px 56px 34px 52px 56px 232px 28px; }
-  .lib-release { display: block; }
+  .library-mix-table .lib-release { display: block; }
+  @container library (min-width: 80rem) {
+    .lib-grid { grid-template-columns: 24px 28px minmax(18rem, 2fr) minmax(12rem, 1fr) minmax(0, 3fr) 52px 56px 34px 52px 56px 232px 28px; }
+    .lib-release { display: block; }
+  }
 }
 
 /* The keyboard cursor (J/K) marks its row. */

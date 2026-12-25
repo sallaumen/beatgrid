@@ -41,6 +41,26 @@ O som não para: o motor e a música no ar estão no navegador. Ele guarda tamb�
 
 O servidor recomeça sem lembrar de nada. Na volta, o navegador manda um só relato (`console_resync`): o que está no ar, o que está armado, as escolhas do DJ. O servidor acredita nele e faz a pergunta de sempre: o que vem depois?
 
+## O que fica para o dia seguinte
+
+No Retrato, **Depois da festa** lê os seis registros mais recentes deste navegador.
+A cada meio segundo, no relógio do Telão, a cabine consulta `programDeck()`.
+Anota a mudança de deck ou faixa à frente na saída principal, com hora, título,
+artista e identificador da entrada. Uma pré-escuta isolada fica fora. A leitura
+não prova que as caixas estavam ligadas. Uma troca muito curta pode escapar,
+especialmente se o navegador suspender a aba.
+
+A primeira leitura guarda a fila daquele instante. Cada posição de um grupo tem
+identidade própria. Uma nova cabine, outra fila de set ou uma hora sem leitura
+começa outro registro. Filas com mais de 360 faixas ficam sem comparação.
+O limite de 360 entradas ou passagens aparece no resumo quando ultrapassado.
+As passagens vêm das medições da saída principal que deram pontos positivos ou
+negativos no Placar. A hora da nota é a da medição, que pode terminar depois da troca.
+
+`assets/js/night_log.js` conserva esses dados no navegador, sem áudio e sem
+envio ao servidor. Se o navegador recusar armazenamento, a cabine segue tocando.
+O botão **Apagar registro** no Retrato remove só o registro escolhido.
+
 ## Quero mudar…
 
 | Mudança | Comece por |

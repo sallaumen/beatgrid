@@ -1906,6 +1906,12 @@ defmodule Beatgrid.Sets do
     Mixing.rank(rank_opts(set, opts))
   end
 
+  @doc "The same shortlist for display only, without cue points and analysis arrays."
+  @spec panel_candidates(RecSet.t(), keyword()) :: [Mixing.suggestion()]
+  def panel_candidates(%RecSet{} = set, opts) do
+    set |> rank_opts(opts) |> Keyword.put(:projection, :set_panel) |> Mixing.rank()
+  end
+
   @doc "Extends the set with up to `:count` tracks using the console filters, weights and trio planner."
   @spec auto_fill(RecSet.t(), keyword()) ::
           {:ok, RecSet.t()} | {:error, Ecto.Changeset.t() | Error.t()}

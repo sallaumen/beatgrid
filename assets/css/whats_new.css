@@ -1,0 +1,112 @@
+#guide-status:not(:empty) {
+  position: fixed;
+  inset: 3.75rem auto auto .75rem;
+  z-index: 45;
+  width: min(15rem, calc(100vw - 1.5rem));
+  padding: .75rem;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: var(--text-body);
+  pointer-events: none;
+}
+#guide-open:hover span span:last-child { color: var(--primary-soft); }
+
+/* On a laptop the sheet takes its own place beside the library. It doesn't
+   cover a row or intercept a keystroke. Small screens open it on demand. */
+#find-root { display: contents; }
+#whats-new {
+  position: fixed;
+  z-index: 42;
+  inset: 0 0 auto auto;
+  width: min(100vw, 26rem);
+  height: 100dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  border-inline-start: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  padding: 0 1rem 1rem;
+  font-size: var(--text-body);
+  line-height: 1.35;
+  scrollbar-color: var(--text-disabled) transparent;
+}
+@media (min-width: 80rem) and (min-height: 36rem) {
+  .beatgrid-shell:has(#library-workspace) #whats-new {
+    position: sticky;
+    flex: 0 0 clamp(22rem, 28vw, 26rem);
+    z-index: auto;
+  }
+}
+#whats-new header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: .75rem 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-strong);
+}
+#guide-title { font-size: var(--text-heading); font-weight: 600; letter-spacing: -.02em; }
+#guide-close {
+  min-height: 2.25rem;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  color: var(--text-secondary);
+}
+#guide-close:hover { color: var(--text-primary); }
+#whats-new header p { font-size: var(--text-body-sm); color: var(--text-muted); }
+#whats-new h3 {
+  margin: .875rem 0 .125rem;
+  font-weight: 600;
+  font-size: var(--text-body-lg);
+}
+#whats-new :is(a, [data-find-open]) {
+  color: var(--primary-soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: transparent;
+}
+#whats-new :is(a, [data-find-open])::after { content: " ›"; }
+#whats-new :is(a, [data-find-open]):hover { text-decoration-color: currentColor; }
+#whats-new li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: .125rem .5rem;
+  padding: .375rem 0;
+}
+#whats-new li + li { border-top: 1px solid var(--border-subtle); }
+#whats-new li div { display: contents; }
+#whats-new li :is(a, button, strong) {
+  justify-self: start;
+  font-weight: 600;
+}
+#whats-new li p {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+  text-wrap: pretty;
+}
+#whats-new kbd {
+  color: var(--text-primary);
+  background: var(--surface-pill);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  padding: .0625rem .3125rem;
+  font: 500 var(--text-body-sm)/1.3 var(--font-mono);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #whats-new:not([hidden]) { animation: guide-in var(--motion-disclosure) var(--motion-out); }
+  @keyframes guide-in { from { transform: translateX(.5rem); opacity: .65; } }
+}
+
+@media (max-height: 52rem) {
+  #whats-new { padding-bottom: .5rem; }
+  #whats-new h3 { margin-top: .5rem; }
+  #whats-new li { padding-block: .1875rem; }
+}

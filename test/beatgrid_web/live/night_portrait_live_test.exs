@@ -30,7 +30,9 @@ defmodule BeatgridWeb.NightPortraitLiveTest do
 
     {:ok, set} = Sets.create_filled("Baile", [known, bare])
 
-    {:ok, _view, html} = live(conn, ~p"/set/#{set.id}/retrato")
+    {:ok, view, html} = live(conn, ~p"/set/#{set.id}/retrato")
+    assert has_element?(view, "#night-after-open[aria-controls='night-after']", "Depois da festa")
+    assert has_element?(view, "dialog#night-after[aria-labelledby='night-after-title']")
 
     assert %{"name" => "Baile", "playing" => %{"track_id" => nil}, "tracks" => [first, last]} =
              night(html)
@@ -67,6 +69,7 @@ defmodule BeatgridWeb.NightPortraitLiveTest do
   test "an empty set points back to the planner, an unknown one leaves", %{conn: conn} do
     {:ok, set} = Sets.create("Vazio")
     {:ok, view, _html} = live(conn, ~p"/set/#{set.id}/retrato")
+    assert has_element?(view, "#night-empty #night-after-open", "Depois da festa")
     assert has_element?(view, "a[href='/set/#{set.id}']", "Montar o set")
 
     assert {:error, {:live_redirect, %{to: "/set"}}} =

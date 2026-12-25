@@ -89,9 +89,14 @@
 }
 .lib-wave { position: relative; flex: 1; height: 30px; min-width: 0; cursor: pointer; }
 .lib-wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: bottom; }
-.lib-ruler { margin-block: -.5rem; padding-block: .5rem; min-height: 1.75rem; }
+.lib-ruler { container: ruler / inline-size; margin-block: -.5rem; padding-block: .5rem; min-height: 1.75rem; }
 .lib-ruler > span { position: absolute; padding-inline-start: 4px; font: 500 var(--text-caption)/1rem var(--font-mono); letter-spacing: 0; }
 .lib-ruler .lib-length { inset: .5rem 0 auto auto; padding: 0; background: none; color: inherit; font: inherit; pointer-events: auto; }
+/* Leave the duration sort visible. Thin out only the minute labels as
+   their 20% intervals run out of room, retaining the five-minute grid. */
+@container ruler (width < 17rem) { .lib-ruler > span:nth-child(4) { display: none; } }
+@container ruler (width < 12rem) { .lib-ruler > span:nth-child(n+2) { display: none; } }
+@container ruler (width < 7.5rem) { .lib-ruler > span { display: none; } }
 /* The keys open their row's wave; the marks gain their names. */
 .lib-row { scroll-margin-block: 3.5rem; }
 .lib-row[data-cursor="open"] .lib-wave { height: 78px; }

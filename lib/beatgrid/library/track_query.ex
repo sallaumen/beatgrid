@@ -201,6 +201,35 @@ defmodule Beatgrid.Library.TrackQuery do
     |> Repo.all()
   end
 
+  @doc "Narrow candidates for displayed recording identities; the caller checks the exact pairs."
+  @spec present_recording_matches([{String.t(), String.t()}]) :: [map()]
+  def present_recording_matches([]), do: []
+
+  def present_recording_matches(keys) do
+    {titles, artists} = Enum.unzip(keys)
+    artists = Enum.uniq(artists)
+    titles = Enum.uniq(titles)
+
+    # norm_title is tag-only. Fold the displayed label for untagged files
+    # and older rows that have not had their normalized fields populated.
+    label = TrackLyricsQuery.folded(dynamic([t], coalesce(t.tag_title, t.filename)))
+
+    matches =
+      dynamic(
+        [t],
+        t.norm_title in ^titles or
+          ((is_nil(t.norm_title) or is_nil(t.tag_title)) and
+             fragment("btrim(regexp_replace(?, '[^a-z0-9]+', ' ', 'g'))", ^label) in ^titles)
+      )
+
+    from(t in Track,
+      where: t.status == :present and (is_nil(t.norm_artist) or t.norm_artist in ^artists),
+      where: ^matches,
+      select: map(t, [:id, :tag_title, :tag_artist, :filename])
+    )
+    |> Repo.all()
+  end
+
   @spec present_title_matches([String.t()]) :: [map()]
   def present_title_matches(titles) do
     from(t in Track,
@@ -1045,8 +1074,20 @@ defmodule Beatgrid.Library.TrackQuery do
     |> less_vocals(opts[:less_vocals])
     |> restrict_pool(opts[:restrict_ids], opts[:escape_styles] || [])
     |> preload([t, song: s], soundcharts_song: s)
+    |> candidate_fields(opts[:projection])
     |> Repo.all()
   end
+
+  # Scoring, recording identity and the set panel only. Planning and
+  # playback still need complete tracks, including timing arrays and cues.
+  defp candidate_fields(query, :set_panel) do
+    fields = ~w(id rel_path filename content_sha256 genre_folder rating
+                tag_title tag_artist soundcharts_song_id sc_art_trusted sc_match_confidence
+                bpm_manual bpm_detected camelot_manual camelot_detected)a
+    select(query, [t], struct(t, ^fields))
+  end
+
+  defp candidate_fields(query, _), do: query
 
   # The set scorer's BPM range, on the same effective-BPM SQL the library filters
   # use (manual → Soundcharts → detected). nil bounds are open; a track with no

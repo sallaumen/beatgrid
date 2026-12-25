@@ -27,7 +27,7 @@ test("17 sets keep room for every wave and its title in a low notebook window", 
     fillRect(x, y, w, h) { if (w === 1.5) strokes.push(h) },
   }
   const node = () => ({
-    style: {setProperty() {}}, dataset: {}, addEventListener() {}, setAttribute() {},
+    style: {setProperty() {}}, focus() {}, dataset: {}, addEventListener() {}, setAttribute() {},
     querySelector: node, append() {}, appendChild: child => child, querySelectorAll: () => [],
     toBlob() {},
     getBoundingClientRect: () => ({width, height}), getContext: () => pen,
@@ -39,6 +39,10 @@ test("17 sets keep room for every wave and its title in a low notebook window", 
     return nodes.get(selector)
   }
   find("#night-recs").querySelectorAll = () => buttons
+  const book = find("#night-book")
+  book.showModal = () => { book.open = true }
+  book.querySelector = find
+  find("[data-poster=art]").replaceChildren = () => {}
   const el = {querySelector: find, dataset: {night: JSON.stringify({
     name: "Noite completa", tracks, folders: {}, playing: {}, gap: 2,
   })}}
@@ -64,6 +68,13 @@ test("17 sets keep room for every wave and its title in a low notebook window", 
   for (const selector of ["#night-save", "#night-story"]) {
     text.length = strokes.length = 0
     find(selector).onclick()
+    assert.equal(book.open, true)
+    assert.ok(text.includes("Xote 0"))
+    assert.ok(!text.includes("Xote 2"))
+    find("[data-poster=next]").onclick()
+    assert.ok(text.includes("Xote 2"))
+    text.length = strokes.length = 0
+    find("[data-poster=all]").onclick()
     assert.equal(strokes.length, 17, "each pause is still drawn on " + selector)
     assert.ok(strokes.every(h => h > 0), "the drawing has positive height on " + selector)
     assert.ok(tracks.every(track => text.includes(track.title) && (!track.block || text.includes(track.block))))

@@ -974,6 +974,7 @@ defmodule BeatgridWeb.BoothInstruments do
   attr :hint, :map, default: nil
   attr :hint_deck, :string, default: nil
   attr :hint_position, :integer, default: nil
+  attr :standby, :map, default: nil
   attr :empty_hint_label, :string, required: true
 
   @doc """
@@ -1119,7 +1120,27 @@ defmodule BeatgridWeb.BoothInstruments do
       data-mixing-only
       class="dj-mix-next dj-passage-next flex items-center text-body-sm text-ink-muted"
     >
-      {@empty_hint_label}
+      <span :if={!@standby}>{@empty_hint_label}</span>
+      <strong :if={!@standby} id="dj-standby-status" role="status" class="ml-auto text-ink"></strong>
+      <div :if={@standby} class="dj-standby">
+        <div>
+          <span>{@empty_hint_label}</span><strong>Tecla ou clique → {String.upcase(@standby.deck)}</strong>
+        </div>
+        <button
+          :for={{track, n} <- Enum.with_index(@standby.rows, 1)}
+          type="button"
+          data-standby={n}
+          aria-keyshortcuts={n}
+          phx-click="load_deck"
+          phx-value-track_id={track.id}
+          phx-value-deck={@standby.deck}
+          title={"Carregar no deck #{String.upcase(@standby.deck)} · #{track.rel_path}"}
+        >
+          <kbd>{n}</kbd>
+          <span>{track.tag_title || track.filename}</span>
+          <small>{track.tag_artist}</small>
+        </button>
+      </div>
     </div>
     """
   end

@@ -146,6 +146,7 @@ defmodule BeatgridWeb.NightPortraitLive do
             <.link navigate={@source.back} class="night-back">
               <.icon name="hero-arrow-left-mini" class="size-4" /> {@source.origin}
             </.link>
+            <.after_party />
             <h1 id="night-name"></h1>
             <p id="night-stats" class="mono"></p>
           </div>
@@ -202,6 +203,24 @@ defmodule BeatgridWeb.NightPortraitLive do
             <button id="night-save" class="loud" type="button" disabled>Salvar pôster</button>
           </div>
         </header>
+        <dialog id="night-book" aria-labelledby="night-book-title">
+          <div data-poster="art"></div>
+          <section>
+            <h2 id="night-book-title">Pôster da noite</h2>
+            <p data-poster="status" aria-live="polite"></p>
+            <div class="night-book-pages">
+              <button type="button" class="quiet" data-poster="back">← Anterior</button>
+              <button type="button" class="quiet" data-poster="next">Próxima →</button>
+            </div>
+            <label>
+              Buscar pela hora prevista <input type="time" data-poster="when" />
+            </label>
+            <button type="button" class="loud" data-poster="save">Salvar esta página</button>
+            <button type="button" class="quiet" data-poster="all">Imagem única compacta</button>
+            <p role="status" data-poster="note"></p>
+            <button type="button" class="quiet" data-poster="close">Fechar</button>
+          </section>
+        </dialog>
         <dialog
           :if={@changes > 0}
           id="night-changes"
@@ -270,7 +289,12 @@ defmodule BeatgridWeb.NightPortraitLive do
         <section id="night-hall" aria-label="Telão" hidden></section>
         <div id="night-toast" role="status"></div>
       </div>
-      <div :if={@empty?} class="mx-auto max-w-[36rem] px-6 py-16">
+      <div
+        :if={@empty?}
+        id="night-empty"
+        phx-hook="NightPortrait"
+        class="mx-auto max-w-[36rem] px-6 py-16"
+      >
         <h1 class="text-[22px] font-semibold">{@source.name}</h1>
         <p class="mt-2 text-body text-ink-secondary">
           O retrato nasce das ondas das faixas, e aqui ainda não há nenhuma.
@@ -281,8 +305,70 @@ defmodule BeatgridWeb.NightPortraitLive do
         >
           {if @live_action == :group, do: "Voltar ao grupo", else: "Montar o set"}
         </.link>
+        <.after_party />
       </div>
     </.app_shell>
+    """
+  end
+
+  defp after_party(assigns) do
+    ~H"""
+    <button id="night-after-open" type="button" aria-haspopup="dialog" aria-controls="night-after">
+      Depois da festa
+    </button>
+    <dialog id="night-after" aria-labelledby="night-after-title">
+      <div class="after-heading">
+        <h2 id="night-after-title">Depois da festa</h2>
+        <select aria-label="Registro da cabine" id="night-after-select"></select>
+        <form method="dialog"><button>Fechar <kbd>Esc</kbd></button></form>
+      </div>
+      <p id="night-after-empty">
+        Ainda não há registro. Toque uma faixa na saída principal da Discotecagem e volte aqui.
+        O histórico fica só neste navegador.
+      </p>
+      <div id="night-after-report" hidden>
+        <div class="after-columns">
+          <section tabindex="0" aria-label="Ordem observada na cabine">
+            <div class="after-label">
+              <h3 id="night-after-count"></h3>
+              <span id="night-after-order">Fila inicial → pista</span>
+            </div>
+            <button
+              type="button"
+              id="night-after-diff"
+              aria-pressed="false"
+              aria-controls="night-after-plays"
+            >Só mudanças</button>
+            <button type="button" id="night-after-jump" aria-controls="night-after-missing"></button>
+            <ol id="night-after-plays"></ol>
+            <div id="night-after-missing" tabindex="-1">
+              <h3>Na fila inicial, sem registro na pista</h3>
+              <ol></ol>
+            </div>
+          </section>
+          <section tabindex="0" aria-label="Passagens com pontos no Placar">
+            <h3 class="after-review">Para rever</h3>
+            <ol id="night-after-review"></ol>
+            <h3 class="after-repeat">Para repetir</h3>
+            <ol id="night-after-repeat"></ol>
+            <p>Só entram as passagens que ganharam ou perderam pontos no Placar.</p>
+          </section>
+        </div>
+        <div class="after-actions">
+          <div>
+            <strong id="night-after-limit"></strong>
+            <p>
+              A cabine registra o deck à frente na saída principal. Entradas rápidas podem escapar.
+            </p>
+            <p>Fila na primeira entrada · Até seis registros neste navegador.</p>
+            <span id="night-after-hint" hidden>Role para ver o restante ↓</span>
+          </div>
+          <span id="night-after-note" role="status"></span>
+          <button type="button" id="night-after-copy">Copiar resumo</button>
+          <button type="button" id="night-after-forget">Apagar registro</button>
+        </div>
+      </div>
+    </dialog>
     """
   end
 end

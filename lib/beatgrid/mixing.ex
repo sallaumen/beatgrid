@@ -203,6 +203,7 @@ defmodule Beatgrid.Mixing do
     Tracks.mixing_candidates(
       exclude,
       Keyword.take(opts, [
+        :projection,
         :bpm_min,
         :bpm_max,
         :min_rating,
