@@ -143,6 +143,51 @@ defmodule Beatgrid.LibraryTest do
     end
   end
 
+  describe "a prepared deletion" do
+    @tag :tmp_dir
+    test "losing the file or finding it again invalidates the warning", %{tmp_dir: root} do
+      track = insert(:track, rel_path: "take.mp3")
+      path = Path.join(root, track.rel_path)
+      version = Library.deletion_version(track)
+      assert {:ok, missing} = Library.prepare_deletion(track, version)
+      File.write!(path, "take")
+      assert {:error, :source_changed} = Library.hard_delete(track, missing)
+      assert File.read!(path) == "take"
+
+      assert {:ok, present} = Library.prepare_deletion(track, version)
+      File.rename!(path, path <> ".saved")
+      assert {:error, :source_changed} = Library.hard_delete(track, present)
+      assert Tracks.get(track.id)
+    end
+
+    @tag :tmp_dir
+    test "a different file with the same bytes is still a replacement", %{tmp_dir: root} do
+      track = insert(:track, rel_path: "take.mp3")
+      path = Path.join(root, track.rel_path)
+      File.write!(path, "take")
+      assert {:ok, prompt} = Library.prepare_deletion(track, Library.deletion_version(track))
+      File.write!(path <> ".new", "take")
+      File.rename!(path <> ".new", path)
+      assert {:error, :source_changed} = Library.hard_delete(track, prompt)
+      assert File.read!(path) == "take"
+      assert Tracks.get(track.id)
+    end
+
+    @tag :tmp_dir
+    test "a catalogue version alone is not permission to delete", %{tmp_dir: root} do
+      track = insert(:track, rel_path: "take.mp3")
+      path = Path.join(root, track.rel_path)
+      File.write!(path, "take")
+      version = Library.deletion_version(track)
+      assert {:error, :source_changed} = Library.hard_delete(track, version)
+      assert {:ok, prompt} = Library.prepare_deletion(track, version)
+      assert {:ok, _} = Tracks.update(track, %{tag_title: "New title"})
+      assert {:error, :source_changed} = Library.hard_delete(track, prompt)
+      assert File.read!(path) == "take"
+      assert Tracks.get(track.id).tag_title == "New title"
+    end
+  end
+
   describe "hard_delete/1" do
     @tag :tmp_dir
     test "a gain publication invalidates the prompt even if the indexed hash is unchanged",

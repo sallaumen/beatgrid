@@ -243,31 +243,40 @@ defmodule BeatgridWeb.ImportsLiveTest do
     t = insert(:track, source_playlist: "youtube", rel_path: "before.mp3")
     hidden = insert(:track, source_playlist: "other")
     {:ok, view, _} = live(conn, ~p"/importados")
-    button = "button[phx-click=delete][phx-value-id='#{t.id}']"
-    assert has_element?(view, "#{button}[data-confirm*='before.mp3']")
+    button = "button[phx-click=prepare_delete][phx-value-id='#{t.id}']"
+    confirm = "button[phx-click=delete][phx-value-id='#{t.id}']"
+    refute has_element?(view, confirm)
     old = %{"id" => t.id, "version" => Beatgrid.Library.deletion_version(t)}
     render_click(view, "delete", %{"id" => t.id})
     assert Tracks.get(t.id)
 
-    render_click(view, "delete", %{
+    render_click(view, "prepare_delete", %{
       "id" => hidden.id,
       "version" => Beatgrid.Library.deletion_version(hidden)
     })
 
     assert Tracks.get(hidden.id)
+    refute has_element?(view, "[role=alertdialog]")
+    view |> element(button) |> render_click()
+    assert has_element?(view, "[role=alertdialog]", "before.mp3")
     File.write!(Path.join(root, "after.mp3"), "replacement")
     {:ok, _} = Tracks.update(t, %{rel_path: "after.mp3"})
-    view |> element(button) |> render_click()
+    view |> element(confirm) |> render_click()
     assert has_element?(view, "#flash-error", "Confira o arquivo")
-    assert has_element?(view, "#{button}[data-confirm*='after.mp3']")
-    render_click(view, "delete", old)
-    render_patch(view, ~p"/importados?origem=local")
-    current = Tracks.get(t.id)
+    render_click(view, "prepare_delete", old)
+    refute has_element?(view, "[role=alertdialog]")
+    view |> element(button) |> render_click()
+    assert has_element?(view, "[role=alertdialog]", "after.mp3")
 
-    render_click(view, "delete", %{
-      "id" => t.id,
-      "version" => Beatgrid.Library.deletion_version(current)
-    })
+    [token] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(confirm)
+      |> LazyHTML.attribute("phx-value-token")
+
+    render_patch(view, ~p"/importados?origem=local")
+    render_click(view, "delete", %{"id" => t.id, "token" => token})
 
     assert Tracks.get(t.id).rel_path == "after.mp3"
     assert File.read!(Path.join(root, "after.mp3")) == "replacement"
@@ -287,7 +296,7 @@ defmodule BeatgridWeb.ImportsLiveTest do
       )
 
     {:ok, view, _} = live(conn, ~p"/importados")
-    view |> element("button[phx-click=delete][phx-value-id='#{t.id}']") |> render_click()
+    view |> element("#prepare-delete-#{t.id}") |> render_click()
 
     assert has_element?(view, "#flash-error", "Não foi possível apagar a faixa.")
     assert Tracks.get(t.id)
@@ -302,11 +311,19 @@ defmodule BeatgridWeb.ImportsLiveTest do
       insert(:track,
         status: :present,
         source_playlist: "youtube",
+        tag_artist: "Trio da Praça",
+        tag_title: "Noite de sábado",
         rel_path: "_Inbox/del.mp3",
         filename: "del.mp3"
       )
 
     {:ok, view, _} = live(conn, ~p"/importados")
+    view |> element("#prepare-delete-#{t.id}") |> render_click()
+    assert has_element?(view, "[role=alertdialog]", "O arquivo sai do disco e não tem volta.")
+    assert has_element?(view, "#delete-question", "Noite de sábado")
+    assert has_element?(view, "#delete-credit", "Trio da Praça")
+    assert has_element?(view, "#delete-path", "_Inbox/del.mp3")
+    assert File.exists?(path)
     view |> element("button[phx-click=delete][phx-value-id='#{t.id}']") |> render_click()
 
     refute File.exists?(path)

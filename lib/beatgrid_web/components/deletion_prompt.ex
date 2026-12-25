@@ -1,0 +1,71 @@
+defmodule BeatgridWeb.DeletionPrompt do
+  @moduledoc "One pending permanent deletion, initially focused on Cancel."
+  use BeatgridWeb, :html
+
+  attr :prompt, :map, required: true
+  attr :event, :string, required: true
+
+  def dialog(assigns) do
+    ~H"""
+    <div
+      id={"delete-warning-#{@prompt.token}"}
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      phx-window-keydown="cancel_delete"
+      phx-key="Escape"
+      phx-remove={JS.focus(to: "#prepare-delete-#{@prompt.id}")}
+    >
+      <.focus_wrap
+        id="delete-warning"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="delete-question"
+        aria-describedby="delete-credit delete-path delete-consequence"
+        phx-mounted={JS.focus(to: "#cancel-delete")}
+        class="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-lg border border-white/10 bg-surface p-5"
+      >
+        <h2 id="delete-question" class="[overflow-wrap:anywhere] text-heading font-semibold text-ink">
+          {if @prompt.title in [nil, ""],
+            do: "Apagar esta faixa de vez?",
+            else: "Apagar “#{@prompt.title}” de vez?"}
+        </h2>
+        <p id="delete-credit" class="text-body-lg text-ink-secondary [overflow-wrap:anywhere]">
+          {@prompt.artist}
+        </p>
+        <p
+          id="delete-path"
+          class="mt-2 text-body-sm font-mono text-ink-muted [overflow-wrap:anywhere]"
+        >
+          {@prompt.rel_path}
+        </p>
+        <p id="delete-consequence" class="mt-2 text-body text-ink-secondary">
+          <%= if @prompt.file == :absent do %>
+            O arquivo não foi encontrado. Só o registro será apagado. Isso não tem volta.
+          <% else %>
+            O arquivo sai do disco e não tem volta.
+          <% end %>
+        </p>
+        <div class="mt-5 flex flex-wrap justify-end gap-3">
+          <button
+            type="button"
+            id="cancel-delete"
+            phx-click="cancel_delete"
+            class="min-h-11 rounded-md border border-white/10 bg-input px-3 text-body font-semibold text-ink-secondary hover:text-ink"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            phx-click={@event}
+            phx-value-id={@prompt.id}
+            phx-value-token={@prompt.token}
+            phx-disable-with="Conferindo…"
+            class="min-h-11 rounded-md border border-coral/40 bg-coral/10 px-3 text-body font-semibold text-coral-soft hover:bg-coral/20"
+          >
+            Apagar definitivamente
+          </button>
+        </div>
+      </.focus_wrap>
+    </div>
+    """
+  end
+end
