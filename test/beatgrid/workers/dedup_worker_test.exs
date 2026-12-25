@@ -1,11 +1,11 @@
-defmodule Beatgrid.Workers.DedupWorkerTest do
-  use Beatgrid.DataCase, async: true, oban: true
+# Not async: the search records itself in Settings, whose cache belongs to the whole node.
+# An async test reading any setting would refill it from its own transaction.
+defmodule Beatgrid.Workers.DedupWorkerRecordTest do
+  use Beatgrid.DataCase, async: false, oban: true
 
   alias Beatgrid.Dedup
   alias Beatgrid.Workers.DedupWorker
 
-  # The search records itself in Settings. The cached copy of that row is read
-  # only here and by the (synchronous) screen tests, and must not outlive the test.
   setup do
     on_exit(fn -> Beatgrid.Settings.invalidate() end)
   end
@@ -17,6 +17,18 @@ defmodule Beatgrid.Workers.DedupWorkerTest do
 
     assert :ok = perform_job(DedupWorker, %{})
     assert %{tracks: 3, groups: 1, new_tracks: 0} = Dedup.last_scan()
+  end
+end
+
+defmodule Beatgrid.Workers.DedupWorkerTest do
+  use Beatgrid.DataCase, async: true, oban: true
+
+  alias Beatgrid.Dedup
+  alias Beatgrid.Workers.DedupWorker
+
+  # The search records itself in Settings: its cached copy must not outlive the test.
+  setup do
+    on_exit(fn -> Beatgrid.Settings.invalidate() end)
   end
 
   test "perform/1 detects duplicate groups" do
