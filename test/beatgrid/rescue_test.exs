@@ -726,6 +726,48 @@ defmodule Beatgrid.RescueTest do
       assert File.read!(ctx.dest) == "fresh copy"
     end
 
+    test "a filed copy replaced outside the app is still refused", ctx do
+      stub(Beatgrid.Tagging.Mock, :write_genre, fn path, genre ->
+        File.write(path, "fresh copy|" <> genre)
+      end)
+
+      insert(:genre_folder, key: "forro", display_name: "Forró", dir_name: "Forró")
+      {:ok, copy} = Library.Tracks.update(ctx.copy, %{filename: "Baile.mp3"})
+      assert {:ok, filed, _} = Library.move_to_folder(copy, "forro")
+
+      File.write!(Path.join(root(), filed.rel_path), "other copy")
+      assert {:error, :copy_changed} = Rescue.adopt(ctx.ghost, :library, filed.id)
+      refute File.exists?(ctx.dest)
+    end
+
+    test "trying a loose file and undoing it does not block the good library copy", ctx do
+      rel = "Raiz/Baile (2).mp3"
+      write_file(rel, "wrong take")
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :folder, rel)
+      assert {:ok, ghost} = Rescue.undo_adoption(adopted)
+
+      assert %{take: {:same, _}, blocked: nil} =
+               Enum.find(Rescue.candidates(ghost), &(&1.source == :library))
+
+      assert {:ok, _} = Rescue.adopt(ghost, :library, ctx.copy.id)
+    end
+
+    test "undoing a swap gives the lost song its own measurements back", ctx do
+      own = %{
+        duration_ms: 180_900,
+        bpm_detected: 119.5,
+        camelot_detected: "8A",
+        analyzed_at: ~U[2026-01-01 00:00:00Z]
+      }
+
+      {:ok, ghost} = Library.Tracks.update(ctx.ghost, own)
+      assert {:ok, adopted} = Rescue.adopt(ghost, :library, ctx.copy.id)
+      assert adopted.duration_ms == 180_000
+      assert {:ok, back} = Rescue.undo_adoption(adopted)
+      assert Map.take(back, Map.keys(own)) == own
+      assert back.beat_times_ms == ctx.ghost.beat_times_ms
+    end
+
     test "a disk without hard links still moves the copy, never over another file", ctx do
       {:ok, stat} = File.lstat(ctx.path, time: :posix)
       no_links = fn _from, _to -> {:error, :enotsup} end
@@ -806,6 +848,30 @@ defmodule Beatgrid.RescueTest do
       assert File.read!(ctx.dest) == "fresh copy"
       assert Library.Tracks.get(ctx.copy.id).status == :missing
     end
+  end
+
+  test "a song filed before its gain can be deleted after its backup is restored" do
+    judge_files()
+    stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+    stub(Beatgrid.Audio.GainApplierMock, :apply, fn path, _ -> File.write(path, "levelled") end)
+    path = write_file("Forró/x.mp3", "take|Forró")
+    imported = :crypto.hash(:sha256, "take") |> Base.encode16(case: :lower)
+    track = insert(:track, rel_path: "Forró/x.mp3", filename: "x.mp3", content_sha256: imported)
+
+    Repo.insert!(%Operations.Operation{
+      track_id: track.id,
+      kind: :tag,
+      to: "Forró",
+      batch_id: Uniq.UUID.uuid7(),
+      inserted_at: ~U[2026-01-01 00:00:00Z],
+      updated_at: ~U[2026-01-01 00:00:00Z]
+    })
+
+    assert {:ok, _} = Beatgrid.Loudness.apply_gain(track)
+    File.write!(path, "damaged")
+    assert {:ok, restored} = Rescue.restore_from_backup(Library.Tracks.get(track.id))
+    assert File.read!(path) == "take|Forró"
+    assert {:ok, _} = Library.prepare_deletion(restored, Library.deletion_version(restored))
   end
 
   describe "ghost adoption" do
