@@ -879,6 +879,23 @@ defmodule Beatgrid.RescueTest do
       refute File.exists?(ctx.conflict)
     end
 
+    test "a cached undo cannot return a backup after repairing a broken adoption", ctx do
+      gain_backup!(ctx.ghost, "lost-original")
+      judge_files()
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}} end)
+
+      rel = Path.relative_to(ctx.conflict, root())
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :folder, rel)
+      [old] = Operations.list_by(track_id: adopted.id, kind: :adopt)
+      path = Path.join(root(), adopted.rel_path)
+      File.write!(path, "damaged")
+      assert {:ok, restored} = Rescue.restore_from_backup(adopted)
+      assert {:ok, _} = Beatgrid.Loudness.measure_track(restored)
+      assert :failed = Operations.undo_operation(old)
+      assert File.read!(path) == "lost-original"
+      refute File.exists?(ctx.conflict)
+    end
+
     test "the adopted copy gets its own volume, not the lost file's", ctx do
       gain_backup!(ctx.ghost, "lost-original")
 
