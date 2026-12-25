@@ -363,7 +363,6 @@ defmodule Beatgrid.Sets do
 
   # A passage is worth hearing before the gig past these jumps.
   @loudness_jump_lu 3.0
-  @tempo_jump_ratio 0.08
 
   @type passage_risk :: :fallback_exit | :voice_clash | :loudness_jump | :tempo_jump
   @type passage_reading :: %{
@@ -392,7 +391,7 @@ defmodule Beatgrid.Sets do
       loudness_jump: is_number(loudness_delta) and abs(loudness_delta) >= @loudness_jump_lu,
       tempo_jump:
         is_number(bpm_delta) and not breather?(entry) and
-          abs(bpm_delta) > from.bpm * @tempo_jump_ratio
+          Fit.tempo_jump?(from.bpm, into.bpm)
     ]
 
     %{

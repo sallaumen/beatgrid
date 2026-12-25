@@ -61,6 +61,7 @@
 @import "./booth_profiles.css";
 @import "./night_portrait.css";
 @import "./find.css";
+@import "./arrival.css";
 
 /* Expose the Beatgrid palette / fonts / radii as Tailwind v4 utilities
    (bg-surface, text-ink-muted, font-mono, rounded-xl, …). */

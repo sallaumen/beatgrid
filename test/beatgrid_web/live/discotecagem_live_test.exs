@@ -2823,6 +2823,22 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
   describe "Fila edits the selected set" do
     defp queue_titles(set), do: Enum.map(Sets.entries(set), & &1.track.tag_title)
 
+    test "a request reports its committed queue seat without starting a deck", %{conn: conn} do
+      {set, [song, _]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
+      request = insert(:track, status: :present, tag_title: "Pedido")
+      view = open_console(conn, set)
+      render_click(view, "play_set", %{})
+      assert_push_event(view, "dj_load", %{deck: "a"})
+      params = %{"set_id" => set.id, "at" => "next", "quiet" => true}
+      render_hook(view, "queue_add", Map.put(params, "track_id", song.id))
+      assert_reply view, %{error: "Essa é a faixa no ar."}
+      render_hook(view, "queue_add", Map.put(params, "track_id", request.id))
+      id = request.id
+      assert_reply view, %{id: ^id, position: 2}
+      assert queue_titles(set) == ["Um", "Pedido", "Dois"]
+      refute_push_event(view, "dj_load", %{})
+    end
+
     test "the library adds a record to the end or as the Próxima without arming a deck",
          %{conn: conn} do
       {set, [_a, _b, _c]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}, {"Três", 120.0}])

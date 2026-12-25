@@ -637,7 +637,11 @@ defmodule BeatgridWeb.UI do
       >
         Ir para o conteúdo
       </a>
-      <BeatgridWeb.Navigation.menu active={@active} blocked={@blocked} />
+      <BeatgridWeb.Navigation.menu active={@active} blocked={@blocked}>
+        <:arrival>
+          {live_render(@socket, BeatgridWeb.ArrivalLive, id: "arrival-view", sticky: true)}
+        </:arrival>
+      </BeatgridWeb.Navigation.menu>
       <main
         id="workspace-content"
         tabindex="-1"

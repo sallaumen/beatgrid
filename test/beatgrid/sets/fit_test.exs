@@ -18,6 +18,13 @@ defmodule Beatgrid.Sets.FitTest do
         soundcharts_song: nil
       )
 
+  test "the tempo warning begins above eight percent" do
+    refute Fit.tempo_jump?(100.0, 108.0)
+    assert Fit.tempo_jump?(100.0, 108.1)
+    assert Fit.tempo_jump?(100.0, 91.9)
+    refute Fit.tempo_jump?(nil, 104.0)
+  end
+
   test "goes between the two records it ties together" do
     tracks = [
       song("a", 90.0, "8A"),

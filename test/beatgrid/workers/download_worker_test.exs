@@ -3,6 +3,7 @@ defmodule Beatgrid.Workers.DownloadWorkerTest do
 
   alias Beatgrid.Jobs
   alias Beatgrid.Workers.DownloadWorker
+  alias Beatgrid.YouTube
   alias Beatgrid.YouTube.DownloaderMock
   alias Beatgrid.YtDlpError
 
@@ -37,6 +38,40 @@ defmodule Beatgrid.Workers.DownloadWorkerTest do
                        "try again later. The current session has been rate-limited by YouTube " <>
                        "for up to an hour.\n"
                    )
+
+  test "an unavailable video names the failed request on the arrivals topic only" do
+    :ok = YouTube.subscribe_arrivals()
+    stub_download({:error, @unavailable})
+    request = job()
+    id = request.id
+    request = %{request | priority: 0, args: Map.put(request.args, "title", "Faixa de teste")}
+    assert {:cancel, @unavailable} = DownloadWorker.perform(request)
+
+    assert_receive {:download_failed,
+                    %{
+                      job_id: ^id,
+                      title: "Faixa de teste",
+                      code: :video_unavailable,
+                      alone?: true
+                    }}
+  end
+
+  test "retryable failures wait for the last attempt, including extensions for limits" do
+    :ok = YouTube.subscribe_arrivals()
+    {:ok, %{id: id}} = DownloadWorker.enqueue("https://youtu.be/x", bulk: true)
+    stub_download({:error, @session_limited})
+    assert %{failure: 1} = Oban.drain_queue(queue: :youtube)
+    refute_received {:download_failed, %{job_id: ^id}}
+
+    stub_download({:error, :timeout})
+    assert %{failure: 1} = Oban.drain_queue(queue: :youtube, with_scheduled: true)
+    refute_received {:download_failed, %{job_id: ^id}}
+
+    current = Repo.get!(Oban.Job, id)
+    current |> Ecto.Changeset.change(attempt: current.max_attempts - 1) |> Repo.update!()
+    assert %{discard: 1} = Oban.drain_queue(queue: :youtube, with_scheduled: true)
+    assert_receive {:download_failed, %{job_id: ^id, code: :exhausted, alone?: false}}
+  end
 
   test "a 429 is retried even when yt-dlp also reports the video unavailable" do
     stub_download({:error, @rate_limited})

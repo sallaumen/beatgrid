@@ -16,6 +16,7 @@ defmodule Beatgrid.Events do
   | `jobs:settled`    | `Beatgrid.Jobs`                   | `job_settled()`                                     | Manutenção                     |
   | `backup`          | `Beatgrid.Backup`                 | `{:backup_tick}`                                    | Manutenção, Vistoria           |
   | `youtube`         | `Beatgrid.YouTube`                | `{:youtube_tick}`                                   | Manutenção, Importações                         |
+  | `youtube:arrivals` | `Beatgrid.YouTube`              | `download_result()`                                 | Chegou agora                   |
   | `enrich`          | `Beatgrid.YouTube` (`_enrich`)    | `{:enrich_progress, enrich_progress()}`             | Manutenção, Detalhe da faixa, Repertório |
   | `classify`        | `Beatgrid.Organization` (`_classify`) | `{:classify_progress, classify_progress()}`      | Gêneros                        |
   | `reevaluate`      | `Beatgrid.Review`                 | `{:reevaluate_progress, reevaluate_progress()}`, `{:re_resolve_done, re_resolve_done()}`, `{:review_applied, batch_result()}`, `{:review_apply_failed, job_failure()}` | Revisão de sugestões |
@@ -38,6 +39,25 @@ defmodule Beatgrid.Events do
 
   @typedoc "A job of this worker, by module name, finished, failed for good or was cancelled."
   @type job_settled :: {:job_settled, String.t()}
+
+  @type download_failure ::
+          :video_unavailable | :verification_required | :invalid_link | :exhausted
+  @typedoc "The terminal result of one request, keyed by job for deduplication on reconnect."
+  @type download_result ::
+          {:track_arrived,
+           %{
+             job_id: pos_integer(),
+             track_id: Ecto.UUID.t(),
+             alone?: boolean(),
+             reused?: boolean()
+           }}
+          | {:download_failed,
+             %{
+               job_id: pos_integer(),
+               title: String.t(),
+               code: download_failure(),
+               alone?: boolean()
+             }}
 
   @typedoc "A local analysis job reached a terminal state for this track."
   @type analysis_finished ::

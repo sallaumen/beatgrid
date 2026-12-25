@@ -240,11 +240,28 @@ defmodule BeatgridWeb.DiscotecagemLive do
         %{"set_id" => set_id, "track_id" => id} = params,
         %{assigns: %{set: %{id: set_id} = set}} = socket
       ) do
+    quiet = params["quiet"] == true
+
     with {:ok, place} <- queue_place(params),
          %{} = track <- get_track(id),
+         false <- quiet and on_air_recording?(socket, track.id),
          {:ok, added} <- queue_add(socket.assigns, track, place) do
-      {:noreply, announce_queue(socket, added, if(place == :next, do: :next, else: :added))}
+      socket = announce_queue(socket, added, if(place == :next, do: :next, else: :added))
+
+      if quiet do
+        key = playback_id(added)
+        entry = in_set_entry(socket, key)
+        {:reply, %{id: key, position: entry && entry.position}, socket}
+      else
+        {:noreply, socket}
+      end
     else
+      true ->
+        {:reply, %{error: "Essa é a faixa no ar."}, socket}
+
+      _when_missing when quiet ->
+        {:reply, %{error: "Não foi possível colocar na fila."}, socket}
+
       :invalid ->
         {:noreply, socket}
 
@@ -1188,6 +1205,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   defp queue_place(_params), do: :invalid
+
+  defp on_air_recording?(socket, id) do
+    case in_set_entry(socket, socket.assigns.place.on_air) do
+      %{track: %{id: ^id}} -> true
+      _ -> false
+    end
+  end
 
   defp queue_add(assigns, track, place) do
     BoothQueue.add(

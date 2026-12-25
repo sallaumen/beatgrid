@@ -194,6 +194,101 @@ defmodule Beatgrid.YouTubeTest do
   end
 
   @tag :tmp_dir
+  test "an individual confirmation ticks, queues, finishes and replays the same arrival" do
+    stub_metadata()
+    expect_download("Trio - Pedido")
+    since = DateTime.utc_now()
+    :ok = YouTube.subscribe()
+    video = "aaaaaaaaaaa"
+
+    row = %{
+      id: video,
+      title: "Pedido",
+      url: "https://www.youtube.com/watch?v=" <> video,
+      playlist_url: nil,
+      playlist_index: nil,
+      playlist_title: nil
+    }
+
+    assert {:ok, _batch} = YouTube.Preview.confirm([row], [video], nil)
+    assert_receive {:youtube_tick}
+
+    assert [%{id: id, alone?: true, title: "Pedido", started_at: nil}] =
+             YouTube.pending_downloads()
+
+    assert %{success: 1} = Oban.drain_queue(queue: :youtube)
+    assert_receive {:youtube_tick}
+    refute_received {:track_arrived, _}
+    assert YouTube.pending_downloads() == []
+    track_id = Tracks.get_by_path("_Inbox/abc.mp3").id
+
+    assert [{:track_arrived, %{job_id: ^id, track_id: ^track_id, reused?: false, alone?: true}}] =
+             YouTube.recent_arrivals(since)
+  end
+
+  @tag :tmp_dir
+  test "a running batch song promoted to a single request is reported with its latest priority",
+       %{tmp_dir: root} do
+    :ok = YouTube.subscribe_arrivals()
+    url = "https://www.youtube.com/watch?v=aaaaaaaaaaa"
+
+    track =
+      insert(:track,
+        source_playlist: "youtube",
+        status: :present,
+        raw_tags: %{"youtube_url" => url}
+      )
+
+    File.write!(Path.join(root, track.rel_path), "synthetic")
+    track_id = track.id
+
+    {:ok, pending} = DownloadWorker.enqueue(url, bulk: true)
+    id = pending.id
+    now = DateTime.utc_now()
+
+    running =
+      pending |> Ecto.Changeset.change(state: "executing", attempted_at: now) |> Repo.update!()
+
+    assert [%{id: ^id, alone?: false, started_at: ^now}] = YouTube.pending_downloads()
+    assert {:ok, %{id: ^id}} = DownloadWorker.enqueue(url, bulk: false)
+    assert :ok = DownloadWorker.perform(running)
+
+    assert_receive {:track_arrived,
+                    %{job_id: ^id, track_id: ^track_id, alone?: true, reused?: true}}
+
+    # A reconnect between publication and Oban's acknowledgement sees exactly one result.
+    assert YouTube.pending_downloads() == []
+
+    assert [{:track_arrived, %{job_id: ^id, track_id: ^track_id, alone?: true}}] =
+             YouTube.recent_arrivals(now)
+  end
+
+  @tag :tmp_dir
+  test "the latest eight outcomes replay in arrival order, including failures" do
+    :ok = YouTube.subscribe_arrivals()
+    since = DateTime.utc_now()
+    stub_metadata()
+    expect_download("Trio - Lote")
+    {:ok, %{id: id}} = DownloadWorker.enqueue("https://youtu.be/aaaaaaaaaaa", bulk: true)
+    assert %{success: 1} = Oban.drain_queue(queue: :youtube)
+    assert_receive {:track_arrived, %{job_id: ^id, alone?: false, reused?: false}}
+
+    error = Beatgrid.Error.new(:invalid_link, "Link inválido")
+    stub(YouTube.DownloaderMock, :download, fn _, _ -> {:error, error} end)
+
+    for n <- 1..9 do
+      {:ok, _} = DownloadWorker.enqueue("https://youtu.be/b#{n}", title: "Pedido #{n}")
+      assert %{cancelled: 1} = Oban.drain_queue(queue: :youtube)
+    end
+
+    assert Enum.map(YouTube.recent_arrivals(since), fn
+             {:download_failed, %{code: :invalid_link, title: title}} -> title
+           end) == Enum.map(2..9, &"Pedido #{&1}")
+
+    assert YouTube.recent_arrivals(DateTime.add(DateTime.utc_now(), 1)) == []
+  end
+
+  @tag :tmp_dir
   test "one confirmed download completes recommendations that join before and after ingest" do
     stub_metadata()
     original = insert(:recommendation)
@@ -255,7 +350,10 @@ defmodule Beatgrid.YouTubeTest do
 
     expect_download("Djavan - Sina")
 
+    :ok = YouTube.subscribe_arrivals()
     assert %{success: 1} = Oban.drain_queue(queue: :youtube)
+    assert_receive {:track_arrived, %{job_id: id, reused?: true}}
+    assert id == next.id
     assert Repertoire.get_recommendation(recommendation.id).status == :imported
   end
 

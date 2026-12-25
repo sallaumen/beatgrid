@@ -95,15 +95,45 @@ export function mountQueueEdit(booth, push, say = () => {}) {
 
   // "Achar" (⌘K) hands over a song from any corner of the booth. The queue may be behind
   // another panel, so the answer is also said where the DJ is looking.
-  booth.addEventListener("beatgrid:queue", ({detail: {track: track_id, at}}) => {
+  const order = () => Array.from(queue()?.querySelectorAll("[data-dj-entry]") || [], row => row.dataset.trackId)
+  const changed = "A fila mudou. Confira a ordem."
+  function undoRequest(set_id, undo, answer) {
+    const current = order()
+    if (set_id !== undo.set || current.join() !== undo.order.join()) return answer({error: changed})
+    const track_id = undo.id
+    if (member(track_id)?.matches("[aria-current=step]")) return answer({error: "Essa é a faixa no ar."})
+    if (current.join() === undo.before.join()) return answer({restored: true})
+    const edit = undo.position
+      ? push("queue_move", {set_id, track_id, to: String(undo.position)})
+      : push("queue_remove", {set_id, track_id})
+    Promise.resolve(edit).then(() => {
+      answer(order().join() === undo.before.join() ? {restored: true} : {error: changed})
+    }, () => answer({error: changed}))
+  }
+
+  booth.addEventListener("beatgrid:queue", ({detail}) => {
+    const {track: track_id, at, quiet, answer, undo} = detail
     const set_id = booth.querySelector("#dj-console")?.dataset.setId
-    if (!set_id) return
-    if (member(track_id)?.matches("[aria-current=step]")) return say("Essa é a faixa no ar.")
-    const before = announcement?.textContent
-    Promise.resolve(push("queue_add", {set_id, track_id, at})).then(() => {
-      const text = announcement?.textContent
-      if (text !== before) say(text.trim())
-    }, () => {})
+    const fail = error => quiet ? answer({error}) : say(error)
+    if (!set_id) return quiet && fail(changed)
+    if (undo && quiet) return undoRequest(set_id, undo, answer)
+    if (member(track_id)?.matches("[aria-current=step]")) return fail("Essa é a faixa no ar.")
+    const before = quiet ? order() : announcement?.textContent
+    const params = {set_id, track_id, at}
+    if (quiet) params.quiet = true
+    Promise.resolve(push("queue_add", params)).then(result => {
+      if (!quiet) {
+        const text = announcement?.textContent
+        if (text !== before) say(text.trim())
+        return
+      }
+      if (result?.error) return fail(result.error)
+      const current = order()
+      if (!result?.position || current[result.position - 1] !== result.id ||
+          booth.querySelector("#dj-console")?.dataset.setId !== set_id) return fail(changed)
+      const position = before.indexOf(result.id) + 1
+      answer({...result, undo: {set: set_id, id: result.id, order: current, before, position}})
+    }, () => quiet && fail("Sem conexão. Confira a fila quando voltar."))
   }, options)
 
   function refocus(id) {
