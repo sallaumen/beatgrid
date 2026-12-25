@@ -209,12 +209,6 @@ defmodule Beatgrid.Sets do
     end)
   end
 
-  @doc "The next present track after the current member in the set's current order."
-  @spec next_present_after(Ecto.UUID.t(), Ecto.UUID.t()) :: Library.Track.t() | nil
-  defdelegate next_present_after(set_id, current_track_id),
-    to: RecSetQuery,
-    as: :next_present_track
-
   @doc """
   The Discotecagem console hint: the entry that follows `current_track_id` in the
   set's CURRENT order — its track, the incoming transition (timing DERIVED here

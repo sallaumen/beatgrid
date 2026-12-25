@@ -154,7 +154,8 @@ export const DjConsole = {
           if (this.online) return
           if (wasPlaying) this.playReserve(trackId, true)
           else if (this.hint?.deck === deck) {
-            this.reserve.drop(trackId)
+            // The server's address failed, not the copy that is here.
+            if (this.hint.track.src?.startsWith("blob:")) this.reserve.drop(trackId)
             this.hint = null
             this.engine.clearHint()
             this.armReserve()
@@ -587,7 +588,18 @@ export const DjConsole = {
     this.online = false
     this.log("sem servidor: a cabine segue pela reserva")
     this.paintReserve()
+    this.releaseUnloaded()
     this.armReserve()
+  },
+
+  // A record the server armed and never finished sending is armed again from the copy here.
+  releaseUnloaded() {
+    if (!this.lastPlayedId || !this.reserve.after(this.lastPlayedId)) return
+    this.pendingHint = null
+    const deck = this.hint && this.engine.decks[this.hint.deck]
+    if (!deck || deck.audible() || (deck.ready() && !deck.el.error)) return
+    this.hint = null
+    this.engine.clearHint()
   },
 
   stopBooth() {
@@ -612,12 +624,13 @@ export const DjConsole = {
     if (this.online || !(auto || failed)) return
     const next = this.reserve.after(trackId)
     if (!next) {
-      this.ranDry = {deck: activeDeck || "a", track_id: trackId}
+      this.ranDry = {deck: activeDeck || "a", track_id: trackId, failed}
+      this.lastPlayedId = null
       return
     }
     this.hint = this.pendingHint = null
     const load = {deck: activeDeck === "a" ? "b" : "a", track: next.track, autoplay: true,
-      at_ms: next.transition?.to_ms ?? 0, set_id: this.setId}
+      at_ms: next.transition?.to_ms ?? next.track.opening?.start_ms ?? 0, set_id: this.setId}
     if (!this.applyLoad(load)) this.pendingLoad = load
   },
 
@@ -670,7 +683,7 @@ export const DjConsole = {
       loop: this.storedLoop(),
       set_id: this.setId || null,
       played: [...this.played],
-      ended: this.ranDry,
+      ended: snap.auto || this.ranDry?.failed ? this.ranDry : null,
     })
     this.ranDry = null
   },
