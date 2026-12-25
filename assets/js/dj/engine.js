@@ -1691,8 +1691,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
             xfade.b.gain.cancelScheduledValues(landing)
             to.gain.gain.cancelScheduledValues(landing)
           }
-          if (resume) restoreOutgoing(from, to, position, wasPlaying)
-          else if (!wasPlaying) to.pause()
+          if (resume) {
+            const onAir = state.activeDeck
+            restoreOutgoing(from, to, position, wasPlaying)
+            // A blend before this drop had already given the floor to the other record.
+            if (onAir !== from.id) emit("transitionCancelled", {trackId: from.trackId, deck: from.id})
+          } else if (!wasPlaying) to.pause()
         }
       }
       // Start the first sample and open its faders on the same clock as the
