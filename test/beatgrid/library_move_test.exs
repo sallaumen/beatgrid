@@ -196,6 +196,54 @@ defmodule Beatgrid.LibraryMoveTest do
     assert "TRIO - Forró.mp3" in File.ls!(ctx.tmp_dir)
   end
 
+  describe "a path another entry holds in other letters" do
+    setup %{tmp_dir: root} do
+      File.mkdir_p!(Path.join(root, "Forró"))
+      :ok
+    end
+
+    @tag :tmp_dir
+    test "is taken, even with that entry's file gone", %{tmp_dir: root} do
+      insert(:track, rel_path: "Forró/trio - xote.mp3", filename: "trio - xote.mp3")
+      # Same letters, with the accent written as a separate character.
+      insert(:track, rel_path: "Forro\u0301/Baião.mp3", filename: "Baião.mp3")
+
+      for {name, free} <- [
+            {"TRIO - XOTE.mp3", "TRIO - XOTE (2).mp3"},
+            {"BAIÃO.mp3", "BAIÃO (2).mp3"}
+          ] do
+        File.write!(Path.join(root, "_Inbox/#{name}"), "new audio")
+        track = insert(:track, rel_path: "_Inbox/#{name}", filename: name)
+
+        assert {:ok, moved} = Library.relocate(track, "Forró/#{name}", "forro")
+        assert moved.rel_path == "Forró/#{free}"
+        assert File.read!(Path.join(root, moved.rel_path)) == "new audio"
+      end
+    end
+
+    # On a disk that tells the two names apart these entries are two files, and
+    # the old one has none: the assertions hold there too.
+    @tag :tmp_dir
+    test "never loses the file to the old entry", %{tmp_dir: root} do
+      path = Path.join(root, "Forró/Trio - Xote.mp3")
+      File.write!(path, "the only copy")
+      kept = insert(:track, rel_path: "Forró/Trio - Xote.mp3", filename: "Trio - Xote.mp3")
+      old = insert(:track, rel_path: "Forró/trio - xote.mp3", filename: "trio - xote.mp3")
+
+      assert {:error, _shared} = Library.quarantine(old)
+      assert {:error, _shared} = Library.quarantine_by_hand(old, Ecto.UUID.generate())
+      assert {:error, _shared} = Library.quarantine_duplicate(old, Ecto.UUID.generate(), kept)
+      assert File.read!(path) == "the only copy"
+
+      assert {:ok, _} = Library.hard_delete(old)
+      assert Tracks.get(old.id) == nil
+      assert File.read!(path) == "the only copy"
+
+      # With the old entry gone the file has one owner again.
+      assert {:ok, %{status: :quarantined}} = Library.quarantine(kept)
+    end
+  end
+
   describe "move_many/2" do
     @tag :tmp_dir
     test "moves several tracks under one batch and counts moved/failed", %{tmp_dir: root} do

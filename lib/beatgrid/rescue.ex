@@ -8,7 +8,8 @@ defmodule Beatgrid.Rescue do
 
   A restore or an adopted copy resets the applied gain and gets its loudness
   measured again, so the Painel's apply-gain flow picks the track up naturally
-  afterwards.
+  afterwards. An adopted copy can be another cut of the song, so its length,
+  beats, tempo, lyrics and automatic markers are read again too.
   """
 
   alias Beatgrid.Audio.IntegrityChecker
@@ -19,7 +20,13 @@ defmodule Beatgrid.Rescue do
   alias Beatgrid.Operations.Operation
   alias Beatgrid.Rescue.RescueQuery
   alias Beatgrid.Sets
-  alias Beatgrid.Workers.{IntegrityCheckWorker, LoudnessWorker, RestoreBackupsWorker}
+
+  alias Beatgrid.Workers.{
+    AnalyzeWorker,
+    IntegrityCheckWorker,
+    LoudnessWorker,
+    RestoreBackupsWorker
+  }
 
   @adapter Application.compile_env(
              :beatgrid,
@@ -35,13 +42,13 @@ defmodule Beatgrid.Rescue do
 
   @doc """
   Checks one track's playability and persists the verdict. When the checker
-  could not judge the file (timeout, ffmpeg missing) nothing is stored and the
-  `{:error, {:unchecked, reason}}` comes back as is.
+  could not judge the file (timeout, ffmpeg missing), or the whole library folder
+  is out of reach, nothing is stored and `{:error, {:unchecked, reason}}` comes back.
   """
   @spec check(Track.t()) ::
           {:ok, Track.t()} | {:error, Ecto.Changeset.t() | IntegrityChecker.unchecked()}
   def check(%Track{} = track) do
-    case @adapter.check(Path.join(Library.library_root(), track.rel_path)) do
+    case judge(track) do
       {:error, {:unchecked, _reason}} = unchecked ->
         unchecked
 
@@ -50,6 +57,15 @@ defmodule Beatgrid.Rescue do
           broadcast({:integrity_checked, updated.id})
           {:ok, updated}
         end
+    end
+  end
+
+  defp judge(track) do
+    with {:error, :enoent} = missing <- @adapter.check(abs_path(track.rel_path)) do
+      case FileInfo.check_library_root(Library.library_root()) do
+        :ok -> missing
+        {:error, _unreadable} -> {:error, {:unchecked, :library_unavailable}}
+      end
     end
   end
 
@@ -161,10 +177,10 @@ defmodule Beatgrid.Rescue do
 
   @doc """
   Puts a candidate copy in a ghost's place: the file moves to the ghost's path
-  and the ghost's row (notes, markers, set seats) stays, without the volume and
-  gain of the lost file. A quarantined twin's set seats move to the ghost and its
-  now fileless row goes away. Nothing is deleted from disk, and the recorded
-  `:adopt` operation moves the file back.
+  and the ghost's row (notes, manual markers and tempo, set seats) stays, without
+  what was measured on the lost file. A quarantined twin's set seats move to the
+  ghost and its row waits as `:missing`, holding its path. Nothing is deleted from
+  disk, and the recorded `:adopt` operation moves the file back to its row.
   """
   @spec adopt(Track.t(), :quarantine | :folder, String.t()) ::
           {:ok, Track.t()} | {:error, term()}
@@ -172,21 +188,22 @@ defmodule Beatgrid.Rescue do
     chosen = fn c -> c.source == source and ref in [c.rel, c.track && c.track.id] end
 
     with %{} = candidate <- Enum.find(candidates(ghost), chosen) || {:error, :no_candidate},
+         facts = FileInfo.audio_facts(abs_path(candidate.rel)),
          {:ok, adopted} <-
-           Library.transact_publication(fn -> publish_adoption(ghost, candidate) end),
+           Library.transact_publication(fn -> publish_adoption(ghost, candidate, facts) end),
          do: recheck(adopted)
   end
 
   # The rename comes last: every catalogue failure rolls back before a file moves.
-  defp publish_adoption(ghost, %{rel: rel, track: twin}) do
+  defp publish_adoption(ghost, %{rel: rel, track: twin}, facts) do
     dest = abs_path(ghost.rel_path)
-    bytes = %{content_sha256: FileInfo.sha256(abs_path(rel)), file_size_bytes: file_size(rel)}
 
     with %Track{} = current <- Tracks.lock_at_path(ghost.id, ghost.rel_path),
          false <- File.exists?(dest),
          {:ok, _seats} <- adopt_twin(twin, current),
-         {:ok, adopted} <- Tracks.update(current, Map.merge(Track.unmeasured(), bytes)),
+         {:ok, adopted} <- Tracks.replace_recording(current, facts),
          {:ok, _job} <- LoudnessWorker.enqueue(current.id),
+         {:ok, _job} <- AnalyzeWorker.enqueue(current.id, prepare: true),
          {:ok, _op} <-
            Operations.record(%{
              track_id: current.id,
@@ -209,8 +226,15 @@ defmodule Beatgrid.Rescue do
 
   defp adopt_twin(twin, ghost) do
     with {:ok, seats} <- Sets.adopt_memberships(twin.id, ghost.id),
-         {:ok, _row} <- Tracks.delete(twin),
+         {:ok, _row} <- Tracks.update(twin, %{status: :missing}),
          do: {:ok, seats}
+  end
+
+  defp return_twin(rel) do
+    case Tracks.get_by_path(rel) do
+      %Track{status: :missing} = twin -> Tracks.update(twin, %{status: :quarantined})
+      _loose_file -> {:ok, nil}
+    end
   end
 
   @doc "Undoes the track's latest adoption through its recorded operation."
@@ -228,15 +252,13 @@ defmodule Beatgrid.Rescue do
   end
 
   @doc """
-  Undoes an adoption: the file goes back to where it was found (`dest_rel`) and
-  the track is a ghost again. Refuses to overwrite anything at `dest_rel`.
+  Undoes an adoption: the file goes back to where it was found (`dest_rel`), to its
+  own quarantined row if it had one, and the track is a ghost again. Refuses to
+  overwrite anything at `dest_rel`.
   """
   @spec release_adopted(Track.t(), String.t()) :: {:ok, Track.t()} | {:error, term()}
   def release_adopted(%Track{} = track, dest_rel) do
-    gone =
-      Track.unmeasured()
-      |> Map.merge(%{content_sha256: nil, file_size_bytes: nil})
-      |> Map.merge(integrity_attrs({:error, :enoent}))
+    missing = integrity_attrs({:error, :enoent})
 
     Library.transact_publication(fn ->
       src = abs_path(track.rel_path)
@@ -244,7 +266,8 @@ defmodule Beatgrid.Rescue do
 
       with %Track{} = current <- Tracks.lock_at_path(track.id, track.rel_path),
            true <- File.exists?(src) and not File.exists?(dest),
-           {:ok, ghost} <- Tracks.update(current, gone),
+           {:ok, ghost} <- Tracks.replace_recording(current, missing),
+           {:ok, _copy} <- return_twin(dest_rel),
            :ok <- File.mkdir_p(Path.dirname(dest)),
            :ok <- File.rename(src, dest) do
         broadcast({:integrity_checked, ghost.id})
