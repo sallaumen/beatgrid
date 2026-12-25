@@ -85,3 +85,24 @@ for (const scenario of ["manual fader", "outgoing ended", "decoded outgoing"]) {
     }
   })
 }
+
+// Trace 151, playLive2. A normal cancellation retains its original media handback.
+test("manual cancellation still resumes a paused receiver from the decoded position", async t => {
+  const {engine, track, a, run} = await engineRig(t)
+  engine.loadDeck("a", track("manual-a"), {autoplay: true})
+  await Promise.resolve()
+  engine.loadDeck("b", track("manual-b"))
+  assert.ok(engine.fireManual("crossfade").ok)
+  await Promise.resolve()
+  run(500)
+  engine.decks.a.playDecoded(stereoRecord(), 12)
+  a.pause()
+  run(200)
+  const position = engine.decks.a.positionMs()
+  assert.ok(position > 12000)
+  engine.playPause("b")
+  await Promise.resolve()
+  assert.equal(engine.programDeck(), "a")
+  assert.equal(a.paused, false)
+  assert.ok(Math.abs(a.currentTime * 1000 - position) < 2)
+})

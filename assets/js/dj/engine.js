@@ -3163,7 +3163,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const rescued = decks[rescue.deck]
     const dropped = decks[otherId(rescue.deck)]
     if (!rescued.trackId || rescued.loadToken !== rescue.load) return {ok: false, reason: "nothing"}
-    restoreOutgoing(rescued, dropped, keepFader ? xfade.pos : sideOf(rescued.id), false)
+    restoreOutgoing(rescued, dropped, keepFader ? xfade.pos : sideOf(rescued.id), false,
+      {failedLanding: Boolean(failedTrackId)})
     const event = {trackId: rescued.trackId, deck: rescued.id}
     if (failedTrackId) event.failedTrackId = failedTrackId
     emit("transitionCancelled", event)
@@ -3179,7 +3180,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     else deck.clearEcho(0.2)
   }
 
-  function restoreOutgoing(rescued, dropped, position, keepIncoming) {
+  function restoreOutgoing(rescued, dropped, position, keepIncoming, {failedLanding = false} = {}) {
     const head = state.stopScratchDrop ? scratchPosSec(rescued.id) : null
     const recording = head === null ? null : getDeckAudio(rescued.trackId)
     interruptTransition() // cancels every scheduled pause/ramp of the fired run
@@ -3192,7 +3193,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // A brake mid-flight left the rate collapsed — restore the deck's own.
     rescued.el.preservesPitch = !rescued.vinylMode
     rescued.el.playbackRate = rescued.baseRate
-    if (rescued.el.paused && !rescued.entry) {
+    // Only a failed landing must keep the working voice. Manual cancellation
+    // still hands a decoded play back to its receiver at the current position.
+    if (rescued.el.paused && !(failedLanding && rescued.entry)) {
       if (recording && head < recording.duration) {
         rescued.play(head * 1000)
         rescued.playDecoded(recording, head)
