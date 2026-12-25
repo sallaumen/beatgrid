@@ -323,8 +323,8 @@ defmodule BeatgridWeb.NightPortraitLive do
         <form method="dialog"><button>Fechar <kbd>Esc</kbd></button></form>
       </div>
       <p id="night-after-empty">
-        Ainda não há registro neste navegador. Toque na cabine e volte aqui.
-        A lista começa quando uma faixa assume a saída principal.
+        Ainda não há registro. Toque uma faixa na saída principal da Discotecagem e volte aqui.
+        O histórico fica só neste navegador.
       </p>
       <div id="night-after-report" hidden>
         <div class="after-columns">
@@ -338,9 +338,10 @@ defmodule BeatgridWeb.NightPortraitLive do
               id="night-after-diff"
               aria-pressed="false"
               aria-controls="night-after-plays"
-            ></button>
+            >Só mudanças</button>
+            <button type="button" id="night-after-jump" aria-controls="night-after-missing"></button>
             <ol id="night-after-plays"></ol>
-            <div id="night-after-missing">
+            <div id="night-after-missing" tabindex="-1">
               <h3>Na fila inicial, sem registro na pista</h3>
               <ol></ol>
             </div>
@@ -360,6 +361,7 @@ defmodule BeatgridWeb.NightPortraitLive do
               A cabine registra o deck à frente na saída principal. Entradas rápidas podem escapar.
             </p>
             <p>Fila na primeira entrada · Até seis registros neste navegador.</p>
+            <span id="night-after-hint" hidden>Role para ver o restante ↓</span>
           </div>
           <span id="night-after-note" role="status"></span>
           <button type="button" id="night-after-copy">Copiar resumo</button>

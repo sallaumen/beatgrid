@@ -96,7 +96,7 @@ try {
     // local entries on each open, even with the portrait already mounted.
     const after = page.locator('#night-after-open');
     await after.click();
-    await page.locator('#night-after-empty').waitFor();
+    assert.match(await page.locator('#night-after-empty').innerText(), /Discotecagem[\s\S]*navegador/);
     await page.keyboard.press('Escape');
     await page.evaluate(() => {
       const first = {id: 'a', title: 'Saída'}, second = {id: 'b', title: 'Chegada'};
@@ -109,6 +109,16 @@ try {
     });
     await after.press('Enter');
     await page.locator('#night-after-review').getByText('Silêncio').waitFor();
+    assert.equal((await page.locator('#night-after-diff').innerText()).trim(), 'Só mudanças');
+    await page.locator('#night-after-jump').press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'night-after-missing');
+    await page.setViewportSize({width: 375, height: 660});
+    assert.ok(await page.locator('#night-after').evaluate(dialog => {
+      const panes = [dialog, ...dialog.querySelectorAll('section')];
+      return panes.every(pane => pane.scrollHeight <= pane.clientHeight + 1) &&
+        dialog.querySelector('kbd').offsetWidth > 0;
+    }), 'only the combined list scrolls on a phone, with Esc and the limits in sight');
+    await page.setViewportSize({width, height});
     await page.locator('#night-after-diff').press('Enter');
     assert.equal(await page.locator('#night-after-plays li:visible').count(), 1);
     assert.match(await page.locator('#night-after-plays').innerText(), /Pedido <b>da pista<\/b>/);

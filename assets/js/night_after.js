@@ -32,6 +32,19 @@ export function mountAfterParty(el, signal) {
   const dialog = $(), picker = $("select"), note = $("note")
   let nights, current, summary
 
+  const columns = dialog.querySelector(".after-columns")
+  const panes = [columns, ...columns.querySelectorAll("section")]
+  function overflow(event) {
+    if (!dialog.open) return
+    const hint = $("hint")
+    if (!event || event.type !== "scroll") hint.hidden = true
+    const scrolling = panes.filter(pane => pane.scrollHeight > pane.clientHeight + 1)
+    hint.hidden = !scrolling.length
+    const below = scrolling.some(pane => pane.scrollHeight - pane.clientHeight > pane.scrollTop + 1)
+    const text = below ? "Role para ver o restante ↓" : "Role para voltar ↑"
+    if (hint.textContent !== text) hint.textContent = text
+  }
+
   function render() {
     current = nights[picker.selectedIndex]
     picker.hidden = $("report").hidden = !current
@@ -52,7 +65,8 @@ export function mountAfterParty(el, signal) {
     const unseen = current.partial ? 0 : missing.length
     $("diff").hidden = !current.plan || changes + unseen === 0
     $("diff").setAttribute("aria-pressed", "false")
-    $("diff").textContent = "Só mudanças" + (unseen ? " · " + unseen + " sem registro" : "")
+    $("jump").hidden = !unseen
+    $("jump").textContent = unseen + " da fila sem registro ↓"
     $("plays").replaceChildren(...rows.map((row, i) => {
       const position = orderLabel(row, i, current.plan)
       summary.push([clock.format(row.at), row.title, row.artist, position].filter(Boolean).join(" · "))
@@ -77,7 +91,8 @@ export function mountAfterParty(el, signal) {
       }))
       if (!scores.length) $(id).append(line("li", id === "review" ? "Nenhuma passagem perdeu pontos." : "Nenhuma passagem ganhou pontos."))
     }
-    for (const section of dialog.querySelectorAll("section")) section.scrollTop = 0
+    for (const pane of panes) pane.scrollTop = 0
+    overflow()
   }
 
   function load() {
@@ -89,11 +104,19 @@ export function mountAfterParty(el, signal) {
   $("open").addEventListener("click", () => {
     load()
     dialog.showModal()
+    overflow()
+  }, {signal})
+  for (const pane of panes) pane.addEventListener("scroll", overflow, {signal})
+  window.addEventListener("resize", overflow, {signal})
+  $("jump").addEventListener("click", () => {
+    $("missing").focus({preventScroll: true})
+    $("missing").scrollIntoView({block: "start"})
   }, {signal})
   picker.addEventListener("change", render, {signal})
   $("diff").addEventListener("click", () => {
     const active = $("diff").getAttribute("aria-pressed") === "true"
     $("diff").setAttribute("aria-pressed", String(!active))
+    overflow()
   }, {signal})
   $("copy").addEventListener("click", async () => {
     try {
