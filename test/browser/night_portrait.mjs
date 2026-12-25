@@ -83,6 +83,9 @@ try {
     const download = page.waitForEvent('download');
     await save.click();
     assert.equal((await download).suggestedFilename(), 'baile-de-sao-joao.png');
+    const story = page.waitForEvent('download');
+    await page.locator('#night-story').click();
+    assert.equal((await story).suggestedFilename(), 'baile-de-sao-joao-story.png');
     assert.deepEqual(errors, []);
     await context.close();
     console.log('webkit', width, height, 'portrait drawn, played by keyboard, missing file and poster passed');
