@@ -1,0 +1,63 @@
+# Plays the same random nights on two revisions of the booth and compares everything they do.
+# For a change that must not change anything: run it on the branch before merging.
+#   gh workflow run compare.yml --ref my-branch -f old=origin/main -f first=5000
+name: Compare two booths
+
+on:
+  workflow_dispatch:
+    inputs:
+      old:
+        description: Revision to compare with
+        default: origin/main
+      first:
+        description: First seed
+        default: "1"
+  pull_request:
+    paths: ["test/rigs/**", .github/workflows/compare.yml]
+
+env:
+  OLD: ${{ inputs.old || 'origin/main' }}
+  FIRST: ${{ inputs.first || '1' }}
+
+jobs:
+  engine:
+    name: engine (400 nights)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: test/rigs/engine_diff.sh "$OLD" "$FIRST" 400
+
+  server:
+    name: server (120 sessions)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      MIX_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Start isolated PostgreSQL 16
+        run: bash .github/scripts/test-postgres.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-${{ runner.arch }}-mix-${{ hashFiles('.tool-versions') }}-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-mix-${{ hashFiles('.tool-versions') }}-
+      - run: mix deps.get --check-locked && mix compile
+      - run: test/rigs/booth_diff.sh "$OLD" "$FIRST" 120
