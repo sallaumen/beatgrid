@@ -1660,7 +1660,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (!delayed) playCachedCue(to, cue)
       const effectStart = ctx.currentTime
       const land = (overlap, change) => handoff(from, to, {...event, atMs: from.positionMs()}, overlap, change)
-      const position = returnPosition()
+      // A revoked drop can also give back TWO already-playing decks. In
+      // that case keep their blend instead of finishing it on the spot.
+      const position = wasPlaying ? xfade.pos : returnPosition()
       let receiver, landing
       if (delayed) {
         state.pendingEntry = to.id

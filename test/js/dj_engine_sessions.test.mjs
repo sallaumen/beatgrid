@@ -205,7 +205,7 @@ async function night(t, seed, decoded = false) {
 
 // Exercise the interval between an audio handoff and the next display frame.
 // Use an independent stream: existing night seeds must keep their gestures.
-for (const [i, gesture] of ["release", "phrase", "hand", "jump", "revoke"].entries()) {
+for (const [i, gesture] of ["release", "phrase", "hand", "jump", "revoke", "edge"].entries()) {
   for (const side of ["a", "b"]) for (const curve of ["sharp", "smooth"]) {
     const seed = (Number(process.env.ENGINE_SEED) || FIRST) + i
     test(`unpainted landing ${seed} ${side} ${curve} ${gesture}`, async t => {
@@ -238,7 +238,8 @@ for (const [i, gesture] of ["release", "phrase", "hand", "jump", "revoke"].entri
         for (const frame of [...frames.values()]) frame(performance.now())
         assert.ok(engine.snapshot().xfadePos > 0 && engine.snapshot().xfadePos < 1, "one partial paint")
       }
-      const hand = pick([.14, .35, .62, .89])
+      const manual = gesture === "hand" || gesture === "edge"
+      const hand = gesture === "edge" ? (into === "a" ? .89 : .14) : pick([.14, .35, .62, .89])
       if (gesture === "jump") {
         engine.armHint({track: outgoing, source_track_id: incoming.id,
           transition: {type: "echo", enabled: true, breather: true, gap_ms: GAP_MS, from_ms: 28000}})
@@ -255,12 +256,17 @@ for (const [i, gesture] of ["release", "phrase", "hand", "jump", "revoke"].entri
         assert.ok(engine.startAutoScratch(side, "baby").ok)
         run(15)
         assert.equal(engine.programDeck(), into, "the pickup cut the backing record")
-        if (gesture === "hand") engine.setCrossfader(hand)
+        if (manual) engine.setCrossfader(hand)
         if (gesture !== "phrase") engine.stopAutoScratch(side)
       }
       run(5000)
+      assert.equal(engine.snapshot().xfadePos, manual ? hand : entry)
+      if (manual && curve === "sharp" && (into === "a" ? hand === .89 : hand === .14)) {
+        assert.equal(engine.programDeck(), null, "the hand closed the cut curve")
+        engine.setCrossfader(.5)
+        run(250)
+      }
       assert.equal(engine.programDeck(), into, "lost the only record")
-      assert.equal(engine.snapshot().xfadePos, gesture === "hand" ? hand : entry)
       engine.setCrossfaderCurve("smooth")
     })
   }
