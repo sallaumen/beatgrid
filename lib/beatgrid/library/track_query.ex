@@ -1074,8 +1074,20 @@ defmodule Beatgrid.Library.TrackQuery do
     |> less_vocals(opts[:less_vocals])
     |> restrict_pool(opts[:restrict_ids], opts[:escape_styles] || [])
     |> preload([t, song: s], soundcharts_song: s)
+    |> candidate_fields(opts[:projection])
     |> Repo.all()
   end
+
+  # Scoring, recording identity and the set panel only. Planning and
+  # playback still need complete tracks, including timing arrays and cues.
+  defp candidate_fields(query, :set_panel) do
+    fields = ~w(id rel_path filename content_sha256 genre_folder rating
+                tag_title tag_artist soundcharts_song_id sc_art_trusted sc_match_confidence
+                bpm_manual bpm_detected camelot_manual camelot_detected)a
+    select(query, [t], struct(t, ^fields))
+  end
+
+  defp candidate_fields(query, _), do: query
 
   # The set scorer's BPM range, on the same effective-BPM SQL the library filters
   # use (manual → Soundcharts → detected). nil bounds are open; a track with no
