@@ -335,7 +335,12 @@ defmodule BeatgridWeb.TrackLiveBenchTest do
       File.write!(Path.join(root, track.rel_path), "audio")
       {view, _} = open(conn, track)
 
-      assert has_element?(view, "#track-remove button[phx-click=delete_track][data-confirm]")
+      refute has_element?(view, "button[phx-click=delete_track]")
+      view |> element("#track-remove button[phx-click=prepare_delete]") |> render_click()
+      assert has_element?(view, "[role=alertdialog]", "O arquivo sai do disco e não tem volta.")
+      assert has_element?(view, "[role=alertdialog] button[phx-click=delete_track]")
+      view |> element("#cancel-delete") |> render_click()
+      refute has_element?(view, "button[phx-click=delete_track]")
       refute has_element?(view, "#track-quarantine[data-confirm]")
 
       view |> element("#track-quarantine", "Mover para a quarentena") |> render_click()

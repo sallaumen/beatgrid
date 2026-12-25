@@ -46,6 +46,38 @@ defmodule BeatgridWeb.TrackDeletionTest do
       assert {File.read(path), Tracks.get(track.id) != nil} == {{:ok, "BBBB"}, true}
       assert render(view) =~ "Confira o arquivo antes de apagar."
     end
+
+    test "#{screen} rejects a cancelled confirmation even when the same warning is open again", %{
+      conn: conn,
+      tmp_dir: root
+    } do
+      path = Path.join(root, "take.mp3")
+      File.write!(path, "AAAA")
+
+      track =
+        insert(:track, source_playlist: "youtube", rel_path: "take.mp3", filename: "take.mp3")
+
+      {route, event} = screen_path(unquote(screen), track)
+      {:ok, view, _} = live(conn, route)
+      prepare = "#prepare-delete-#{track.id}"
+      view |> element(prepare) |> render_click()
+
+      [token] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("button[phx-click=#{event}]")
+        |> LazyHTML.attribute("phx-value-token")
+
+      view |> element("#cancel-delete") |> render_click()
+      refute has_element?(view, "[role=alertdialog]")
+      view |> element(prepare) |> render_click()
+      assert has_element?(view, "[role=alertdialog]")
+      render_click(view, event, %{"id" => track.id, "token" => token})
+      refute has_element?(view, "[role=alertdialog]")
+      assert Tracks.get(track.id)
+      assert File.read(path) == {:ok, "AAAA"}
+    end
   end
 
   defp screen_path(:detail, track), do: {~p"/track/#{track.id}", "delete_track"}

@@ -342,44 +342,130 @@ defmodule Beatgrid.Library do
     # Gain publishes a new file before a scan refreshes the indexed hash.
     identity =
       {track.id, track.rel_path, track.content_sha256, track.file_size_bytes, track.status,
-       track.tag_artist, track.tag_title, track.gain_applied_at, track.gain_applied_db}
+       track.tag_artist, track.tag_title, track.gain_applied_at, track.gain_applied_db,
+       track.filename, track.source_playlist, track.inserted_at, track.updated_at}
 
     :sha256
     |> :crypto.hash(:erlang.term_to_binary(identity))
     |> Base.url_encode64(padding: false)
   end
 
-  @doc "Rejects a prompt from an older render even if the view has already refreshed."
-  @spec hard_delete(Track.t(), term()) :: {:ok, Track.t()} | {:error, term()}
-  def hard_delete(%Track{} = track, version) do
-    with :ok <- check_deletion(track, version), do: hard_delete(track)
+  @type deletion :: %{
+          id: Ecto.UUID.t(),
+          rel_path: String.t(),
+          version: String.t(),
+          token: String.t(),
+          file: :absent | {tuple(), String.t()}
+        }
+
+  @doc "Pin the selected catalogue entry and disk bytes before displaying the warning."
+  @spec prepare_deletion(Track.t(), term()) :: {:ok, deletion()} | {:error, term()}
+  def prepare_deletion(%Track{} = track, version) do
+    with :ok <- check_deletion(track, version),
+         :ok <- check_deletion(Tracks.get(track.id), version),
+         {:ok, file} <- deletion_file(track) do
+      {:ok,
+       %{
+         id: track.id,
+         rel_path: track.rel_path,
+         version: version,
+         token: Uniq.UUID.uuid7(),
+         file: file
+       }}
+    end
   end
+
+  defp check_deletion(nil, _version), do: {:error, :source_missing}
 
   defp check_deletion(track, version) do
     if deletion_version(track) == version, do: :ok, else: {:error, :source_changed}
   end
 
-  @doc """
-  Deletes the confirmed track and its file. A missing file still allows removal
-  of the catalogue entry, and a file that another entry also names stays with that
-  entry. Returns an error when the supplied track path is stale.
-  """
+  # A scan can lag behind a tag or gain write. Hash the actual file twice, once
+  # when requested and once on confirmation, never while rendering a list.
+  defp deletion_file(track) do
+    path = abs_path(track.rel_path)
+
+    with :ok <- check_within_root(path),
+         {:ok, stamp} <- deletion_stamp(path) do
+      deletion_identity(path, stamp)
+    end
+  end
+
+  defp deletion_identity(_path, :absent) do
+    with :ok <- FileInfo.check_library_root(library_root()), do: {:ok, :absent}
+  end
+
+  defp deletion_identity(path, stamp) do
+    with digest when is_binary(digest) <- FileInfo.sha256(path),
+         {:ok, ^stamp} <- deletion_stamp(path) do
+      {:ok, {stamp, digest}}
+    else
+      _ -> {:error, :source_changed}
+    end
+  end
+
+  defp deletion_stamp(path) do
+    case File.lstat(path, time: :posix) do
+      {:ok, %{type: :regular} = stat} ->
+        {:ok,
+         {stat.major_device, stat.minor_device, stat.inode, stat.size, stat.mtime, stat.ctime}}
+
+      {:error, :enoent} ->
+        {:ok, :absent}
+
+      _ ->
+        {:error, :unreadable}
+    end
+  end
+
+  @doc "Delete only the revision and disk identity retained by the caller on the server."
+  @spec hard_delete(Track.t(), term()) :: {:ok, Track.t()} | {:error, term()}
+  def hard_delete(%Track{id: id} = track, %{id: id, version: version, file: file}) do
+    with :ok <- check_deletion(track, version) do
+      BoothQueue.record_leaves(track, fn ->
+        Repo.transact(fn -> delete_locked(track, version, file) end)
+      end)
+    end
+  end
+
+  def hard_delete(%Track{}, _invalid), do: {:error, :source_changed}
+
+  @doc "Immediate removal for callers without a separate prompt."
   @spec hard_delete(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def hard_delete(%Track{} = track) do
-    BoothQueue.record_leaves(track, fn -> Repo.transact(fn -> delete_locked(track) end) end)
+    with {:ok, prompt} <- prepare_deletion(track, deletion_version(track)),
+         do: hard_delete(track, prompt)
   end
 
-  defp delete_locked(track) do
+  defp delete_locked(track, version, file) do
     with {:ok, current} <- lock_source(track),
-         :ok <- check_deletion(current, deletion_version(track)),
+         :ok <- check_deletion(current, version),
+         {:ok, ^file} <- deletion_file(current),
          {:ok, deleted} <- Tracks.delete(current),
-         :ok <- remove_file(current),
-         do: {:ok, deleted}
+         :ok <- remove_file(current, file) do
+      {:ok, deleted}
+    else
+      {:ok, _changed} -> {:error, :source_changed}
+      {:error, _} = error -> error
+    end
   end
 
-  defp remove_file(track) do
-    result = if shared_file?(track), do: :ok, else: File.rm(abs_path(track.rel_path))
-    if result == {:error, :enoent}, do: :ok, else: result
+  # Recheck after the database work. A missing file permits catalogue cleanup
+  # only, never an unlink if a file has appeared in the meantime.
+  defp remove_file(track, file) do
+    path = abs_path(track.rel_path)
+    keep = file == :absent or shared_file?(track)
+    stamp = if file == :absent, do: :absent, else: elem(file, 0)
+
+    with {:ok, ^stamp} <- deletion_stamp(path),
+         :ok <- if(keep, do: :ok, else: File.rm(path)) do
+      :ok
+    else
+      {:ok, _changed} -> {:error, :source_changed}
+      {:error, :enoent} -> {:error, :source_changed}
+      {:error, _} = error -> error
+    end
   end
 
   @doc """
