@@ -7,6 +7,9 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {engineRig} from "./support/sim_rig.mjs"
+import {SimNode} from "./support/sim_audio.mjs"
+import {scratchPulse} from "../../assets/js/dj/scratch.js"
+import {loadPeaks} from "../../assets/js/dj/waveform.js"
 
 const LENGTH_S = 30, GAP_MS = 3_000, TICK_MS = 10
 const SESSIONS = Number(process.env.ENGINE_SESSIONS) || 120
@@ -14,19 +17,65 @@ const FIRST = Number(process.env.ENGINE_FIRST) || 1
 const SEEDS = process.env.ENGINE_SEED ? [Number(process.env.ENGINE_SEED)] : Array.from({length: SESSIONS}, (_, i) => FIRST + i)
 const TYPES = ["cut", "fade", "crossfade", "echo", "filter", "bass_swap", "brake", "lowpass", "spinback", "transform"]
 
+const SCRATCH = ["scratch_cut", "spinback", "chirp", "transform", "scribble"]
+const DECODED = [...TYPES, "scratch_cut", "chirp", "scribble"]
+const starts = new Map()
+let entries = 0
+
+function countStart({type, mode}) {
+  const key = `${type}/${mode}`
+  starts.set(key, (starts.get(key) ?? 0) + 1)
+}
+
+// Synthetic measurement signals. Keep the sample rate of the rig so a scratch
+// can find a local pulse and the decoded clock matches the media clock.
+const rate = 8000
+const recordings = Object.fromEntries(Array.from({length: 9}, (_, i) => {
+  const n = i + 1, bpm = 90 + 5 * n, period = 60 * rate / bpm
+  const pcm = Float32Array.from({length: 30 * rate}, (_, j) =>
+    .06 * Math.sin(2 * Math.PI * 100 * j / rate) + (j % period < 60 ? .7 : 0))
+  assert.ok(scratchPulse(pcm, rate, 18, bpm), `missing pulse at ${bpm} BPM`)
+  const channels = [pcm, pcm.slice()]
+  return [`r${n}`, {duration: 30, length: pcm.length, sampleRate: rate, numberOfChannels: 2, getChannelData: ch => channels[ch]}]
+}))
+
+function decode(t, ctx) {
+  t.mock.method(globalThis, "fetch", async src => ({ok: true, arrayBuffer: async () => src}))
+  ctx.decodeAudioData = async src => recordings[src]
+  t.after(() => { delete ctx.decodeAudioData })
+}
+
+function scratchWorklet(t) {
+  globalThis.AudioWorkletNode = class extends SimNode {
+    constructor(ctx) {
+      super(ctx, "worklet")
+      let timer
+      this.port = {close: () => clearTimeout(timer), postMessage: m => {
+        if (["pattern", "scrub", "stop"].includes(m.type)) clearTimeout(timer)
+        if (m.type !== "pattern" || m.token == null) return
+        timer = setTimeout(() => this.port.onmessage?.({data: {type: "finished", token: m.token}}),
+          Math.max(0, Math.ceil((m.end - ctx.currentTime) * 1000)))
+      }}
+    }
+  }
+  t.after(() => { delete globalThis.AudioWorkletNode })
+}
+
 function dice(seed) {
   let x = Math.imul(seed, 0x9e3779b9) >>> 0 || 1
   const next = () => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) / 2 ** 32 }
   return {next, pick: list => list[Math.floor(next() * list.length)]}
 }
 
-async function night(t, seed) {
+async function night(t, seed, decoded = false) {
+  if (decoded) scratchWorklet(t)
+  const types = decoded ? DECODED : TYPES
   const {next, pick} = dice(seed), said = [], plans = {}, waiting = []
   let engine, armed = null, over = false, pendingLoad = null
-  const record = n => ({id: `r${n}`, src: `r${n}`, title: `r${n}`, duration_ms: LENGTH_S * 1000, bpm: 90 + n * 5, markers: []})
-  const after = id => Number(id.slice(1)) % 9 + 1
+  const record = n => ({id: decoded ? `d${seed}:${n}` : `r${n}`, src: `r${n}`, title: `r${n}`, duration_ms: LENGTH_S * 1000, bpm: 90 + n * 5, markers: []})
+  const after = id => Number(id.slice(decoded ? id.indexOf(":") + 1 : 1)) % 9 + 1
   const plan = () => {
-    const type = pick(TYPES), late = LENGTH_S * 1000
+    const type = pick(types), late = LENGTH_S * 1000
     return pick([
       {type, enabled: true, from_ms: late - pick([8_000, 12_000]), to_ms: pick([0, 1_200, 4_000]), reason: "tempo"},
       {type: pick(["echo", "fade", "cut"]), enabled: true, breather: true, from_ms: late - 6_000, to_ms: 0, gap_ms: GAP_MS},
@@ -34,11 +83,21 @@ async function night(t, seed) {
     ])
   }
   // What console.js does with a hint: a busy deck keeps it waiting for the next tick.
-  const arm = hint => { armed = engine.armHint(hint) === false ? hint : null }
+  const prepare = track => loadPeaks(track.id, track.src, rig.ctx).catch(() => {})
+  const load = (deck, track, options) => {
+    const result = engine.loadDeck(deck, track, options)
+    if (decoded && result === true) prepare(track)
+    return result
+  }
+  const arm = hint => {
+    const deck = engine.armHint(hint)
+    if (decoded && deck) prepare(hint.track)
+    armed = deck === false ? hint : null
+  }
   const follow = id => waiting.push({at: Date.now() + 30, hint: {track: record(after(id)), transition: plans[id] ??= plan(), source_track_id: id}})
   const rig = await engineRig(t, {
     deckStarted: e => follow(e.trackId),
-    transitionStarted: e => follow(e.toTrackId),
+    transitionStarted: e => { if (decoded) countStart(e); follow(e.toTrackId) },
     transitionCancelled: e => follow(e.trackId),
     trackEnded: () => { over = true },
     // The server skips a file that does not open: the next record starts on the other deck,
@@ -51,6 +110,7 @@ async function night(t, seed) {
     deckFreed: () => armed && arm(armed),
   })
   engine = rig.engine
+  if (decoded) decode(t, rig.ctx)
   let frame = null // the page paints: the crossfader's mirror follows its glide
   globalThis.requestAnimationFrame = fn => { frame = fn; return 1 }
   globalThis.cancelAnimationFrame = () => { frame = null }
@@ -84,16 +144,20 @@ async function night(t, seed) {
         el.ended = el.paused = true
         el.dispatchEvent(new Event("ended"))
       }
+      if (decoded && (engine.decks.a.entry || engine.decks.b.entry)) entries++
       rig.ctx.advance(TICK_MS / 1000)
       t.mock.timers.tick(TICK_MS)
       for (let i = 0; i < 6; i++) await null
+      // A drop or breather can start and be cancelled between two paints
+      // (9662, 9762). Those ticks were not time alone at rest.
+      if (decoded && settled && engine.snapshot().transitioning) settled = 0
       if (at % 100) continue
       const paint = frame
       frame = null
       paint?.(performance.now())
       for (const el of [rig.a, rig.b]) if (!el.paused) el.dispatchEvent(new Event("timeupdate"))
       if (armed) arm(armed)
-      if (pendingLoad && engine.loadDeck(pendingLoad.deck, pendingLoad.track, {autoplay: true})) pendingLoad = null
+      if (pendingLoad && load(pendingLoad.deck, pendingLoad.track, {autoplay: true})) pendingLoad = null
       while (waiting[0]?.at <= Date.now()) arm(waiting.shift().hint)
       broken = check()
     }
@@ -102,14 +166,14 @@ async function night(t, seed) {
   // The booth said the set ran out (nothing could be armed in time): the DJ starts the next.
   const resume = () => {
     over = false
-    engine.loadDeck(idle().id, record(after(live().trackId)), {autoplay: true})
+    load(idle().id, record(after(live().trackId)), {autoplay: true})
   }
 
   // Each hand does one thing; the ones that hold something return how to let go.
   const HANDS = {
     wait: () => {}, listen: () => {},
-    fire: () => { engine.fireManual(pick(TYPES)) },
-    fireAgain: () => { engine.fireManual(pick(TYPES)) },
+    fire: () => { engine.fireManual(pick(types)) },
+    fireAgain: () => { engine.fireManual(pick(types)) },
     now: () => { engine.fireHint() },
     cancel: () => { engine.cancelTransition() },
     later: () => { const {breather, breatherTail} = engine.snapshot(); if (!breather && !breatherTail) engine.postponeFire(10_000) }, // in the pause, W asks for silence
@@ -120,7 +184,7 @@ async function night(t, seed) {
     sync: () => { engine.sync(pick(["a", "b"])) },
     curve: () => { engine.setCrossfaderCurve(pick(["smooth", "sharp"])) },
     length: () => { engine.setTransitionLength(pick([2, 5, 8, 12])) },
-    load: () => { engine.loadDeck(idle().id, record(1 + Math.floor(next() * 9))) },
+    load: () => { load(idle().id, record(1 + Math.floor(next() * 9))) },
     playOther: () => {
       const {id, trackId} = idle()
       if (!trackId || engine.decks[id].audible()) return
@@ -140,7 +204,7 @@ async function night(t, seed) {
     loop: () => { const {id} = live(); engine.beatLoop(id, pick([1, 2, 4])); return () => engine.loopState(id).on && engine.loopControl(id, "toggle") },
   }
   engine.setAuto(true)
-  engine.loadDeck("a", record(1), {autoplay: true})
+  load("a", record(1), {autoplay: true})
   await run(300)
   for (let step = 0; step < 45 && !broken; step++) {
     if (over) resume()
@@ -161,4 +225,16 @@ for (const seed of SEEDS) {
   test(`random night ${seed} on the engine never goes silent and settles at rest`, async t => {
     assert.equal(await night(t, seed), null)
   })
+  if (process.env.ENGINE_SEED || seed % 2 === 0) {
+    test(`decoded night ${seed}`, async t => assert.equal(await night(t, seed, true), null))
+  }
 }
+
+if (!process.env.ENGINE_SEED) test("decoded nights reach scheduled entries and automatic scratch drops", t => {
+  t.diagnostic(JSON.stringify({entries, starts: Object.fromEntries(starts)}))
+  assert.ok(entries > 0, "no decoded entry ticks")
+  for (const type of ["brake", "spinback", "transform"]) {
+    assert.ok(starts.has(type + "/manual") || starts.has(type + "/auto"), `missing ${type}`)
+  }
+  assert.ok(SCRATCH.some(type => starts.has(type + "/auto")), "no automatic scratch drop")
+})
