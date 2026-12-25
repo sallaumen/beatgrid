@@ -20,8 +20,7 @@ defmodule Beatgrid.Preflight do
   @spec database() :: :ok | {:error, term()}
   def database do
     config =
-      :beatgrid
-      |> Application.fetch_env!(Beatgrid.Repo)
+      Beatgrid.Repo.config()
       |> Keyword.take([:username, :password, :hostname, :port, :database, :socket_dir])
       |> Keyword.put(:timeout, @probe_timeout_ms)
       |> Keyword.put(:connect_timeout, @probe_timeout_ms)
@@ -54,13 +53,13 @@ defmodule Beatgrid.Preflight do
   @doc "Logs the actionable message for a database that did not answer."
   @spec log_unavailable(term()) :: :ok
   def log_unavailable(reason) do
-    config = Application.fetch_env!(:beatgrid, Beatgrid.Repo)
+    config = Beatgrid.Repo.config()
 
     Logger.error("""
 
     ┌─ Banco de dados fora do ar ────────────────────────────────────────┐
       O beatgrid não conseguiu falar com o Postgres em \
-    #{config[:hostname]}:#{config[:port]} (banco "#{config[:database]}").
+    #{config[:hostname]}:#{config[:port] || 5432} (banco "#{config[:database]}").
       Toda a biblioteca (faixas, sets, marcadores) vive nele — sem ele o
       app não sobe.
 
