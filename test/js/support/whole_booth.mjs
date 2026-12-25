@@ -85,6 +85,7 @@ const records = ["dj-audio-a", "dj-audio-b", "dj-cue-audio"].map(id => {
     }, LOADS_MS)
   }
   el.play = () => {
+    if (denyStart) return Promise.reject(new DOMException("Gesture required", "NotAllowedError"))
     if (sim.error) return Promise.reject(Object.assign(new Error("NotSupportedError"), {name: "NotSupportedError"}))
     if (sim.ended) sim.currentTime = 0
     sim.paused = sim.ended = false
@@ -154,7 +155,13 @@ const breakFile = deck => {
   say(el, "error")
   el.error = null
 }
+let denyStart = false
 const gestures = {
+  denyStart: on => {
+    denyStart = on
+    // A decoded start can sound even though its native backup was refused.
+    if (on) delete ctx.decodeAudioData
+  },
   play: which => click($("dj-play-" + (which === "active" ? active() || "a" : active() === "a" ? "b" : "a"))),
   key: key => document.body.dispatchEvent(new window.KeyboardEvent("keydown", {key, bubbles: true, cancelable: true})),
   seek: seconds => { if (active()) $("dj-audio-" + active()).currentTime = seconds },

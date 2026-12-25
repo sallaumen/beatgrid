@@ -434,7 +434,11 @@ class Deck {
           this.el.currentTime = target
         }
       }
-      this.el.play().then(started, failed || (() => {}))
+      this.el.play().then(started, failed || (() => {
+        // An explicit pause, a replacement load or the decoded voice can outlive this request.
+        if (token !== this.playToken || !this.wantsPlayback || this.entry || this.el.error || !this.el.paused) return
+        this.playRefused()
+      }))
     })
   }
 
@@ -1297,6 +1301,14 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (!deckBusy(deck.id)) emit("deckFreed", {deck: deck.id})
     }
     listen("pause", deck.recordStopped)
+    // A rejected play() may leave paused=true throughout. No pause event will free the queues.
+    deck.playRefused = () => {
+      deck.pause()
+      const other = decks[otherId(deck.id)]
+      if (state.activeDeck === deck.id && other.audible() && !other.cueState) startOnFloor(other)
+      emit("playRefused", {deck: deck.id})
+      deck.recordStopped()
+    }
     deck.recordEnded = () => {
       if (deck === earlyReceiver) passage.arrive()
       if (!deck.wantsPlayback) return
