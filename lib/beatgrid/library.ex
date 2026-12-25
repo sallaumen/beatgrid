@@ -387,13 +387,6 @@ defmodule Beatgrid.Library do
 
   @doc "Whether `sha` is the catalogued recording, or that recording as the app rewrote it."
   @spec known_bytes?(Track.t(), String.t() | nil) :: boolean()
-  # Cuts from recorded sets were once catalogued without a digest of the file the app made.
-  def known_bytes?(
-        %Track{content_sha256: nil, written_sha256: nil, source_playlist: "recorte"},
-        sha
-      ),
-      do: is_binary(sha)
-
   def known_bytes?(%Track{content_sha256: indexed, written_sha256: written} = track, sha) do
     is_binary(sha) and
       (sha in [indexed, written] or

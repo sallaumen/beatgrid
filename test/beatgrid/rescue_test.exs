@@ -157,6 +157,16 @@ defmodule Beatgrid.RescueTest do
       refute File.exists?(ctx.path)
     end
 
+    test "beats of bytes that are gone are measured again, known bytes keep theirs", ctx do
+      {:ok, track} = Library.Tracks.update(ctx.track, %{beat_times_ms: [500, 1000]})
+      assert {:ok, %{beat_times_ms: [500, 1000]}} = Rescue.reread(track)
+      refute_enqueued(worker: AnalyzeWorker)
+
+      File.write!(ctx.path, "original take, tagged by another program")
+      assert {:ok, %{beat_times_ms: nil}} = Rescue.reread(track)
+      assert_enqueued(worker: AnalyzeWorker, args: %{track_id: track.id})
+    end
+
     test "a later change is refused until it is read too", ctx do
       File.write!(ctx.path, "original take, tagged by another program")
       assert {:ok, read} = Rescue.reread(ctx.track)

@@ -395,7 +395,7 @@ defmodule BeatgridWeb.TrackLive do
         {:noreply,
          socket
          |> reload()
-         |> assign(toast: {:ok, "Arquivo lido. Ele toca até o fim e tem a duração esperada."})}
+         |> assign(toast: {:ok, "Arquivo lido. Ele toca até o fim."})}
 
       {:error, reason} ->
         {:noreply, assign(socket, toast: {:error, reread_error(reason)})}

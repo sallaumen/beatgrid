@@ -110,9 +110,21 @@ defmodule Beatgrid.Rescue do
          {:ok, :current} <- FileInfo.scan_version(path, version) do
       sha = facts.content_sha256
       known = %{content_sha256: current.content_sha256 || sha, written_sha256: sha}
-      Tracks.update(current, Map.merge(facts, known))
+
+      with {:ok, stale} <- remeasure_beats(current, sha),
+           do: Tracks.update(current, facts |> Map.merge(known) |> Map.merge(stale))
     else
       _changed -> {:error, :copy_changed}
+    end
+  end
+
+  # Nothing proves that the audio is the one these beats came from, and a repair trusts them
+  # to tell two takes apart.
+  defp remeasure_beats(track, sha) do
+    if Library.known_bytes?(track, sha) do
+      {:ok, %{}}
+    else
+      with {:ok, _job} <- AnalyzeWorker.enqueue(track.id), do: {:ok, %{beat_times_ms: nil}}
     end
   end
 
