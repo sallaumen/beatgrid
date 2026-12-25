@@ -21,6 +21,8 @@ defmodule BeatgridWeb.TrackNavigation do
     ~p"/track/#{track_id}?#{params}"
   end
 
+  def from_genres(track_id), do: ~p"/track/#{track_id}?from=genres"
+
   def from_dedup(track_id), do: ~p"/track/#{track_id}?from=dedup"
 
   def from_recording(track_id, mix_id),
@@ -54,6 +56,16 @@ defmodule BeatgridWeb.TrackNavigation do
       :resgate,
       Map.put(rescue_query(query, availability, damaged), "from", "rescue")
     )
+  end
+
+  def origin(%{"from" => "genres"} = params) do
+    path =
+      case Ecto.UUID.cast(params["id"]) do
+        {:ok, id} -> ~p"/generos?pasta=_inbox&faixa=#{id}"
+        :error -> ~p"/generos?pasta=_inbox"
+      end
+
+    context(path, "Voltar às faixas sem gênero", :generos, %{"from" => "genres"})
   end
 
   def origin(%{"from" => "dedup"}),

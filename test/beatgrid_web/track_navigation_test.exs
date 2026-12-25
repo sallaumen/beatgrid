@@ -41,6 +41,19 @@ defmodule BeatgridWeb.TrackNavigationTest do
              %{query: "", availability: "all", damaged_query: ""}
   end
 
+  test "unfiled tracks return to the same row using a local UUID only" do
+    id = Ecto.UUID.generate()
+    assert TrackNavigation.from_genres(id) == ~p"/track/#{id}?from=genres"
+
+    assert %{active: :generos, path: path, params: %{"from" => "genres"}} =
+             TrackNavigation.origin(%{"from" => "genres", "id" => id, "return" => "/ajustes"})
+
+    assert path == ~p"/generos?pasta=_inbox&faixa=#{id}"
+
+    assert %{path: "/generos?pasta=_inbox"} =
+             TrackNavigation.origin(%{"from" => "genres", "id" => "//somewhere"})
+  end
+
   test "duplicate and recording origins have a fixed local destination" do
     assert %{path: "/dedup", active: :dedup} = TrackNavigation.origin(%{"from" => "dedup"})
     id = Ecto.UUID.generate()
