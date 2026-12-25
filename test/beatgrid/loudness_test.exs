@@ -386,10 +386,29 @@ defmodule Beatgrid.LoudnessTest do
     end
 
     @tag :tmp_dir
-    test "a rounded boost must prove it still fits the ceiling before publication", %{
+    test "a measured boost may consume the encoder margin up to digital full scale", %{
       tmp_dir: root
     } do
-      for {peak, reason} <- [{-0.5, :peak_above_ceiling}, {nil, :loudness_not_measured}] do
+      for peak <- [-1.0, -0.98, -0.97, -0.5, -0.24, 0.0] do
+        track = insert(:track, loudness_lufs: -20.0, true_peak_dbtp: -2.0)
+        write_library_file(root, track.rel_path, "original")
+
+        expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -2.0}} end)
+        expect(GainApplierMock, :apply, fn path, 1.0 -> File.write(path, "rounded") end)
+        expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -18.5, true_peak: peak}} end)
+
+        assert {:ok, result} = Loudness.apply_gain(track)
+        assert result.true_peak_dbtp == peak
+        assert File.read!(Path.join(root, track.rel_path)) == "rounded"
+        assert [_] = Operations.list_by(track_id: track.id, kind: :gain)
+      end
+    end
+
+    @tag :tmp_dir
+    test "a boost with an unmeasured or overshooting peak must not be published", %{
+      tmp_dir: root
+    } do
+      for {peak, reason} <- [{0.01, :peak_above_ceiling}, {nil, :loudness_not_measured}] do
         track = insert(:track, loudness_lufs: -20.0, true_peak_dbtp: -2.0)
         write_library_file(root, track.rel_path, "original")
 
