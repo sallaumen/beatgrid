@@ -203,6 +203,69 @@ async function night(t, seed, decoded = false) {
   return broken && `${broken}\n  ${said.slice(-8).join("\n  ")}`
 }
 
+// Exercise the interval between an audio handoff and the next display frame.
+// Use an independent stream: existing night seeds must keep their gestures.
+for (const [i, gesture] of ["release", "phrase", "hand", "jump", "revoke"].entries()) {
+  for (const side of ["a", "b"]) for (const curve of ["sharp", "smooth"]) {
+    const seed = (Number(process.env.ENGINE_SEED) || FIRST) + i
+    test(`unpainted landing ${seed} ${side} ${curve} ${gesture}`, async t => {
+      const {pick} = dice(seed)
+      scratchWorklet(t)
+      const starts = [], frames = new Map()
+      const {engine, ctx, track, run} = await engineRig(t, {transitionStarted: e => starts.push(e.type)})
+      decode(t, ctx)
+      let serial = 0
+      t.mock.method(globalThis, "requestAnimationFrame", fn => { frames.set(++serial, fn); return serial })
+      t.mock.method(globalThis, "cancelAnimationFrame", id => frames.delete(id))
+      const into = side === "a" ? "b" : "a"
+      const entry = side === "a" ? 1 : 0
+      const type = pick(SCRATCH)
+      const outgoing = {...track("from-" + t.name), src: "r6"}
+      const incoming = {...track("into-" + t.name), src: "r7"}
+      for (const record of [outgoing, incoming]) await loadPeaks(record.id, record.src, ctx)
+      engine.setCrossfaderCurve(curve)
+      engine.loadDeck(side, outgoing, {autoplay: true, atMs: pick([8800, 9000, 9180])})
+      engine.loadDeck(into, incoming, {atMs: 3000})
+      engine.setCrossfader(1 - entry)
+      await Promise.resolve()
+      assert.ok(engine.fireManual(type).ok)
+      await Promise.resolve()
+      for (let ms = 0; !starts.length && ms < 6000; ms += 5) run(5)
+      assert.deepEqual(starts, [type])
+      run(10)
+      assert.equal(engine.snapshot().xfadePos, 1 - entry)
+      if (side === "b") {
+        for (const frame of [...frames.values()]) frame(performance.now())
+        assert.ok(engine.snapshot().xfadePos > 0 && engine.snapshot().xfadePos < 1, "one partial paint")
+      }
+      const hand = pick([.14, .35, .62, .89])
+      if (gesture === "jump") {
+        engine.armHint({track: outgoing, source_track_id: incoming.id,
+          transition: {type: "echo", enabled: true, breather: true, gap_ms: GAP_MS, from_ms: 28000}})
+        engine.fireHint()
+        await Promise.resolve()
+        assert.ok(engine.snapshot().transitioning)
+        engine.cueTo(into, 0)
+      } else if (gesture === "revoke") {
+        assert.ok(engine.fireManual("spinback").ok)
+        await Promise.resolve()
+        assert.ok(engine.snapshot().transitioning)
+        engine.armHint({track: track("replacement"), source_track_id: incoming.id})
+      } else {
+        assert.ok(engine.startAutoScratch(side, "baby").ok)
+        run(15)
+        assert.equal(engine.programDeck(), into, "the pickup cut the backing record")
+        if (gesture === "hand") engine.setCrossfader(hand)
+        if (gesture !== "phrase") engine.stopAutoScratch(side)
+      }
+      run(5000)
+      assert.equal(engine.programDeck(), into, "lost the only record")
+      assert.equal(engine.snapshot().xfadePos, gesture === "hand" ? hand : entry)
+      engine.setCrossfaderCurve("smooth")
+    })
+  }
+}
+
 for (const seed of SEEDS) {
   test(`random night ${seed} on the engine never goes silent and settles at rest`, async t => {
     assert.equal(await night(t, seed), null)

@@ -710,6 +710,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // equal-power — a fired blend stays smooth regardless of the toggle.
   const xfadeGains = (pos) => (xfade.curve === "sharp" ? cutCurve(pos) : equalPower(pos))
 
+  // Audio owns the destination. A gesture sets both fields immediately, while
+  // a scheduled landing can be several frames ahead of the display. Every
+  // temporary owner (drop, pad, breather) must give back the same mix.
+  const returnPosition = () => xfade.goal
+
   const scratchMix = ctx.createGain()
 
   function connectPunch(level, audible) {
@@ -1444,7 +1449,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // so its scheduled fade and pause must not run.
       if (ownsOutgoing(other, state.transitionToken) && !state.rescue.done) {
         const keepFader = state.faderVersion !== faderVersion
-        restoreOutgoing(other, deck, keepFader ? xfade.pos : sideOf(other.id), false)
+        restoreOutgoing(other, deck, keepFader ? returnPosition() : sideOf(other.id), false)
       }
       takeFloor(other.id)
       emit("deckStarted", {deck: other.id, trackId: other.trackId})
@@ -1654,10 +1659,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (!delayed) playCachedCue(to, cue)
       const effectStart = ctx.currentTime
       const land = (overlap, change) => handoff(from, to, {...event, atMs: from.positionMs()}, overlap, change)
-      // A previous drop can have landed between paints. Revoking this one
-      // must not restore the silent side of that glide. A hand updates both.
-      const position = xfade.goal === sideOf(from.id) && xfadeGains(xfade.pos)[from.id] < 0.001
-        ? xfade.goal : xfade.pos
+      const position = returnPosition()
       let receiver, landing
       if (delayed) {
         state.pendingEntry = to.id
@@ -2346,7 +2348,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (gap) {
       gap.rest.stop()
       if (gap.mutedSide && state.faderVersion === faderVersion) {
-        takeOver(xfade[gap.mutedSide].gain, xfadeGains(xfade.pos)[gap.mutedSide], RAMP.manualFaderTau)
+        takeOver(xfade[gap.mutedSide].gain, xfadeGains(returnPosition())[gap.mutedSide], RAMP.manualFaderTau)
       }
     }
     state.breatherGap = null
@@ -2907,7 +2909,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const a = {
       pattern, center, groove: scratchGroove(getScratchPcm(deck.trackId), center, sr), bed, grid, sourceTime, clock: ctx.currentTime, measuredAt: sourceTime,
       load: bed.loadToken, seek: bed.seekVersion, playingReference: bed.audible() || wasPlaying,
-      savedXfade: xfade.pos, faderVersion, wasPlaying, timer: null
+      savedXfade: returnPosition(), faderVersion, wasPlaying, timer: null
     }
     autoScratch[deckId] = a
     s.active = true
@@ -2943,7 +2945,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const restored = xfadeGains(a.savedXfade)
       for (const side of ["a", "b"]) {
         const gain = xfade[side].gain
-        gain.cancelScheduledValues(now)
+        // Cancelling an unfinished landing alone snaps back to its start.
+        if (gain.value === restored[side]) gain.cancelScheduledValues(now)
+        else takeOver(gain, restored[side], RAMP.manualFaderTau)
         gain.setTargetAtTime(.5, start, .004)
         gain.setTargetAtTime(restored[side], a.nextStroke.end, RAMP.manualFaderTau)
       }
@@ -3194,7 +3198,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const rescued = decks[rescue.deck]
     const dropped = decks[otherId(rescue.deck)]
     if (!rescued.trackId || rescued.loadToken !== rescue.load) return {ok: false, reason: "nothing"}
-    restoreOutgoing(rescued, dropped, keepFader ? xfade.pos : sideOf(rescued.id), false,
+    restoreOutgoing(rescued, dropped, keepFader ? returnPosition() : sideOf(rescued.id), false,
       {failedLanding: Boolean(failedTrackId)})
     const event = {trackId: rescued.trackId, deck: rescued.id}
     if (failedTrackId) event.failedTrackId = failedTrackId
@@ -3252,7 +3256,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const gap = state.breatherGap
     if (!gap || gap.rest.begun || ms >= gap.fromMs || !deck.audible() ||
         !ownsOutgoing(deck, state.transitionToken)) return
-    restoreOutgoing(deck, decks[otherId(deck.id)], xfade.pos, true)
+    restoreOutgoing(deck, decks[otherId(deck.id)], returnPosition(), true)
   }
 
   function pauseTransport(deck) {
