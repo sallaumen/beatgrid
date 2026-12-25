@@ -144,7 +144,12 @@ class Station:
             self.settings()
             require((data["database"], data["port"], data["cluster"]) ==
                     (self.database, self.db_port, self.cluster()), "O banco mudou.")
-            self.idle()
+            if phase == "committed":
+                # Jobs can be queued as soon as we release the first worker.
+                # Only another connection or server still excludes a restart.
+                self.stopped()
+            else:
+                self.idle()
             require(self.git("rev-parse", "HEAD") in (self.old, self.new), "A versão mudou.")
             current = self.oid(self.database)
             swapped = current == self.candidate_id and self.oid(self.previous) == self.original_id
@@ -216,7 +221,7 @@ class Station:
             if name == "tracks":
                 row = "(to_jsonb(t) - 'integrity_checked_at')"
             # Only the specified additive columns can be absent in old rows.
-            for column in {"mixes": ["wave"], "operations": ["recording_sha256", "recorded_order"]}.get(name, []):
+            for column in {"mixes": ["wave"], "operations": ["recording_sha256", "source_sha256", "recorded_order"]}.get(name, []):
                 row = f"({row} - CASE WHEN to_jsonb(t)->>'{column}' IS NULL THEN '{column}' ELSE '' END::text)"
             checks.append(f"""SELECT '{name}', count(*), sum(hashtextextended({row}::text, 0))
                                FROM public."{name}" t""")
@@ -233,7 +238,7 @@ class Station:
     def require_same(self, db):
         require(self.snapshot(db) == self.before, "Músicas, sets ou marcas mudaram.")
 
-    def idle(self):
+    def stopped(self):
         with socket.socket() as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
@@ -242,10 +247,15 @@ class Station:
                 raise Refusal("A porta da cabine está ocupada. Feche o aplicativo.") from exc
         active = self.query(self.database, """
           SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname=current_database()
-                         AND pid<>pg_backend_pid() AND backend_type='client backend')
-          OR EXISTS (SELECT FROM oban_jobs WHERE state IN
+                         AND pid<>pg_backend_pid() AND backend_type='client backend')""")
+        require(active == "f", "Há uma conexão ativa. Feche o aplicativo.")
+
+    def idle(self):
+        self.stopped()
+        active = self.query(self.database, """
+          SELECT EXISTS (SELECT FROM oban_jobs WHERE state IN
                      ('available','scheduled','executing','retryable'))""")
-        require(active == "f", "Há uma conexão, download ou tarefa pendente. Aguarde a fila esvaziar.")
+        require(active == "f", "Há um download ou tarefa pendente. Aguarde a fila esvaziar.")
 
     def check_origin(self):
         url = self.git("remote", "get-url", "origin").removesuffix(".git")
@@ -530,10 +540,11 @@ class Station:
             reason = str(error) if isinstance(error, Refusal) else "Etapa interrompida."
             print("Falha ao " + STEPS[self.stage].lower() + ". " + reason, flush=True)
             try:
+                self.stop()
                 if self.committed or (self.pending.exists()
                                       and json.loads(self.pending.read_text())["phase"] == "committed"):
-                    self.stop()
-                    raise Refusal("Repita o comando para concluir a abertura.") from None
+                    print("A versão nova foi conferida. Repita o comando para concluir a abertura.")
+                    return False
                 self.rollback()
                 if self.pending.exists():
                     self.finish()

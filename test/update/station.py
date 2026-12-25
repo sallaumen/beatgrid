@@ -76,6 +76,12 @@ class Blackout(Bench):
             self.cut("undo")
         return result
 
+    def migrate(self):
+        if self.fault == "partial_migration":
+            self.query(self.copy, "ALTER TABLE tracks ADD COLUMN interrupted bigint")
+            self.cut("partial_migration")
+        super().migrate()
+
     def swap(self, source, saved):
         super().swap(source, saved)
         self.cut("rename")
@@ -146,9 +152,9 @@ class UpdateTest(unittest.TestCase):
         # has not landed on the target branch yet. Only touch the restore.
         app.query(app.copy, "ALTER TABLE mixes ADD COLUMN wave bytea")
         self.assertEqual(app.snapshot(app.copy), self.baseline)
-        app.query(app.copy, "ALTER TABLE operations ADD COLUMN recording_sha256 bytea, ADD COLUMN recorded_order bigint")
+        app.query(app.copy, "ALTER TABLE operations ADD COLUMN recording_sha256 bytea, ADD COLUMN source_sha256 bytea, ADD COLUMN recorded_order bigint")
         self.assertEqual(app.snapshot(app.copy), self.baseline)
-        for column, value in [("recording_sha256", "decode('00','hex')"), ("recorded_order", "0")]:
+        for column, value in [("recording_sha256", "decode('00','hex')"), ("source_sha256", "decode('ab','hex')"), ("recorded_order", "0")]:
             app.query(app.copy, f"UPDATE operations SET {column}={value}")
             self.assertNotEqual(app.snapshot(app.copy), self.baseline)
             app.query(app.copy, f"UPDATE operations SET {column}=NULL")
@@ -178,7 +184,7 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(child.returncode, -signal.SIGKILL, phase)
 
     def test_a_outage(self):
-        for name in PHASES + ["checkout", "rename", "undo"]:
+        for name in PHASES + ["checkout", "partial_migration", "rename", "undo"]:
             self.blackout(name)
             app = self.instance()
             self.assertTrue(app.pending.is_file())
@@ -284,6 +290,12 @@ class UpdateTest(unittest.TestCase):
         self.blackout("live")
         app = self.instance()
         current = app.oid(app.database)
+        # The first live worker could have scheduled another job. Its presence
+        # must not strand a committed installation at the old preflight.
+        app.query(app.database, """
+          INSERT INTO oban_jobs(queue,worker,state,args,scheduled_at)
+          VALUES ('youtube','Download','scheduled','{}', now() + interval '1 day')
+        """)
         try:
             self.assertTrue(app.update())
             self.assertEqual(app.oid(app.database), current)
@@ -291,7 +303,8 @@ class UpdateTest(unittest.TestCase):
             self.assertEqual(app.events, [])
             self.assertFalse(app.pending.exists())
             app.health()
-            print("REENTRY OK live", flush=True)
+            self.assertEqual(app.query(app.database, "SELECT count(*) FROM oban_jobs WHERE worker='Download'"), "1")
+            print("REENTRY OK live with queued work", flush=True)
         finally:
             app.stop()
 
