@@ -10,7 +10,7 @@ Um mapa para quem vai mexer na Discotecagem pela primeira vez. O uso, do ponto d
 | **Fila** | `lib/beatgrid/booth_queue/place.ex` | Onde está a música no ar, o que toca depois dela e o que o navegador já recebeu como próxima. |
 | **Motor** | `assets/js/dj/engine.js` | O som: decks, passagens, efeitos, fone. Segue tocando se o servidor cair. |
 
-Entre o servidor e o motor fica o **console** (`assets/js/dj/console.js`): recebe ordens, chama o motor e avisa o servidor do que aconteceu.
+Entre o servidor e o motor fica o **console** (`assets/js/dj/console.js`): recebe ordens, chama o motor e avisa o servidor do que aconteceu. O que ele lembra do set (qual está aberto, o que já tocou, a próxima, a carga que espera um deck) mora em `assets/js/dj/set_session.js`.
 
 ## Quem manda em quê
 
@@ -46,6 +46,7 @@ O servidor recomeça sem lembrar de nada. Na volta, o navegador manda um só rel
 | o que toca depois de uma remoção, falha, cancelamento ou reconexão | `booth_queue/place.ex` e `place_test.exs` |
 | quando o AUTO sai da música | `assets/js/dj/passage_timing.js` |
 | quanto dura a pausa do respiro | `assets/js/dj/rest_clock.js` |
+| o que o navegador lembra do set e conta na volta da conexão | `assets/js/dj/set_session.js` |
 | o que a cabine toca sem servidor | `Place.reserve` (quais) e `assets/js/dj/reserve.js` (como) |
 | como uma passagem soa | a função com o nome dela em `engine.js` |
 | nome, cor e família de um efeito | `assets/js/dj/fx_traits.js` |
@@ -61,6 +62,6 @@ BOOTH_SESSIONS=100 mix test test/beatgrid_web/live/booth_sessions_test.exs
 ENGINE_SESSIONS=300 node --test test/js/dj_engine_sessions.test.mjs
 ```
 
-O primeiro confere se servidor e navegador concordam sobre o que está no ar e o que vem depois. O segundo confere que a sala nunca fica muda por engano e que uma música sozinha no ar toca inteira, sem resto de efeito. Quando um falha, ele mostra a semente e os últimos gestos.
+O primeiro confere se servidor e navegador concordam sobre o que está no ar e o que vem depois. O segundo confere que a sala nunca fica muda por engano e que uma música sozinha no ar toca inteira, sem resto de efeito. Quando um falha, ele mostra a semente e os últimos gestos. No CI de cada PR as noites são sempre as mesmas; de madrugada, `.github/workflows/nights.yml` toca noites inéditas.
 
 Nenhum dos dois ouve o som. Mudança de timbre, volume ou eco pede ouvido, na cabine.
