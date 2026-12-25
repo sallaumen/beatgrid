@@ -1359,6 +1359,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     else if (state.waitingForNext) handleEnded(decks[state.activeDeck])
   }
 
+  // Nothing follows the record. It gives up the floor: Auto or a loop turned on in the silence
+  // must not find it still wanting to play.
+  function stopAtEnd(deck, trackId) {
+    deck.wantsPlayback = false
+    boundaryOnce(trackId, () => emit("trackEnded", {trackId}))
+  }
+
   function handleEnded(deck, trackId = deck.trackId, heldPassage = null) {
     if (state.cancelEntry) return // the receiving play owns this boundary until it settles
     const saved = passage.current()
@@ -1375,7 +1382,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (saved !== heldPassage) passage.sourceEnded()
       // The DJ had confirmed this change of record: if the take fell through, Auto makes it.
       if (saved === heldPassage || !saved.wanted || !state.autoOn || !state.hint) {
-        boundaryOnce(trackId, () => emit("trackEnded", {trackId}))
+        stopAtEnd(deck, trackId)
         return
       }
     }
@@ -1405,7 +1412,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       takeFloor(other.id)
       emit("deckStarted", {deck: other.id, trackId: other.trackId})
     } else {
-      boundaryOnce(trackId, () => emit("trackEnded", {trackId}))
+      stopAtEnd(deck, trackId)
     }
   }
 
