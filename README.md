@@ -232,6 +232,10 @@ mix test     # testes Elixir com banco separado e serviços externos simulados
 mix lint     # format + credo --strict + sobelow + dialyzer
 ```
 
+Para conferir a análise sem abrir o app, use o Python com as dependências de [áudio](priv/scripts/requirements-audio.txt) e rode `python3 priv/scripts/analysis_accuracy_test.py -v`. O teste cria sinais sintéticos em memória e em uma pasta temporária. Não lê a biblioteca nem usa o banco. Com `ffmpeg` e `ffprobe` no PATH, também compara o BPM do mesmo WAV na faixa, no trecho do set e nos marcadores.
+
+A grade conta um acerto até 35 ms da batida esperada. A precisão mostra quantas das batidas detectadas estavam certas. A cobertura mostra quantas das esperadas foram encontradas. Cada trecho precisa de pelo menos 95% nas duas medidas. O teste também verifica o tom, as pausas e o erro do ponto de entrada. A decisão de usar uma entrada em gravações reais ainda depende de escuta.
+
 O CI executa `mix hex.audit` separadamente. Se houver avisos sobre dependências ou a auditoria falhar, o GitHub exibe um alerta e segue com o lint e os testes. O comando local mantém o código de saída original.
 
 ### GitHub Releases
