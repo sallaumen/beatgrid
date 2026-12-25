@@ -139,8 +139,8 @@ async function play(ms) {
       for (const paint of due) paint(now)
       await settle()
     }
-    const {decks} = hook.engine
-    silentMs = ["a", "b"].some(d => decks[d].audible() && decks[d].gain.gain.value > .001) ? 0 : silentMs + STEP_MS
+    // A record behind a closed fader runs, and the room hears nothing.
+    silentMs = hook.engine.programDeck() ? 0 : silentMs + STEP_MS
     longestSilenceMs = Math.max(longestSilenceMs, silentMs)
   }
 }
@@ -173,6 +173,7 @@ const gestures = {
       window.dispatchEvent(new window.CustomEvent("dj:midi", {detail: {type: "jog_touch", deck: active(), pressed, inputTime: now}}))
     }
   },
+  noCopies: () => { delete ctx.decodeAudioData },
   breakOnAir: () => breakFile(active()), breakIdle: () => breakFile(active() === "a" ? "b" : "a"),
   lose: id => missing.add(id),
   click: event => click(document.querySelector({auto: "[data-dj-auto]", loop: "#dj-set-loop"}[event] ?? `[phx-click="${event}"]`)),
