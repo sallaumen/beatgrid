@@ -267,7 +267,7 @@ defmodule Beatgrid.YouTubeTest do
   end
 
   @tag :tmp_dir
-  test "the latest eight outcomes replay in arrival order, including failures" do
+  test "outcomes replay in arrival order, including failures" do
     :ok = YouTube.subscribe_arrivals()
     since = DateTime.utc_now()
     stub_metadata()
@@ -286,7 +286,8 @@ defmodule Beatgrid.YouTubeTest do
 
     assert Enum.map(YouTube.recent_arrivals(since), fn
              {:download_failed, %{code: :invalid_link, title: title}} -> title
-           end) == Enum.map(2..9, &"Pedido #{&1}")
+             {:track_arrived, %{job_id: ^id}} -> nil
+           end) == [nil | Enum.map(1..9, &"Pedido #{&1}")]
 
     assert YouTube.recent_arrivals(DateTime.add(DateTime.utc_now(), 1)) == []
   end
