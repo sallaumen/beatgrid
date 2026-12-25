@@ -19,8 +19,8 @@ defmodule BeatgridWeb.WholeBoothTest do
   import Beatgrid.Factory
   import Phoenix.LiveViewTest
 
-  alias Beatgrid.{Playback, Sets}
   alias Beatgrid.Library.{Track, Tracks}
+  alias Beatgrid.{Playback, Sets}
 
   @moduletag :whole_booth
   @moduletag timeout: :infinity
@@ -239,23 +239,28 @@ defmodule BeatgridWeb.WholeBoothTest do
     booth = play(booth, 30_000)
     booth = if booth.heard["playing"], do: booth, else: server(booth, "play_set", %{})
     booth = play(booth, 1_000)
+    if assigns(booth).place.armed && two_open?(booth), do: goes_on(booth)
+  end
+
+  defp two_open?(booth) do
     open = for %{track: track} <- assigns(booth).entries, track.id not in booth.lost, do: track.id
+    length(open) > 1
+  end
 
-    if assigns(booth).place.armed && length(open) > 1 do
-      {on_air, booth} =
-        Enum.map_reduce(1..52, hand(booth, "handsOff", nil), fn _, booth ->
-          booth = booth |> play(5_000) |> agree("hands off")
-          {booth.heard["on_air"], booth}
-        end)
+  defp goes_on(booth) do
+    {on_air, booth} =
+      Enum.map_reduce(1..52, hand(booth, "handsOff", nil), fn _, booth ->
+        booth = booth |> play(5_000) |> agree("hands off")
+        {booth.heard["on_air"], booth}
+      end)
 
-      on_air = Enum.dedup(on_air)
+    on_air = Enum.dedup(on_air)
+    silence = booth.heard["longest_silence_ms"]
 
-      if length(on_air) < 4,
-        do: report(booth, "the set stopped: #{Enum.map_join(on_air, " ", &name(booth, &1))}")
+    if length(on_air) < 4,
+      do: report(booth, "the set stopped: #{Enum.map_join(on_air, " ", &name(booth, &1))}")
 
-      if booth.heard["longest_silence_ms"] > @longest_silence_ms,
-        do: report(booth, "the room was silent for #{booth.heard["longest_silence_ms"]} ms")
-    end
+    if silence > @longest_silence_ms, do: report(booth, "the room was silent for #{silence} ms")
   end
 
   defp report(booth, what) do
