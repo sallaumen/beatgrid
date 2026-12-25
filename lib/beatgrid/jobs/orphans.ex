@@ -50,18 +50,26 @@ defmodule Beatgrid.Jobs.Orphans do
 
   defp sweep(state) do
     Process.send_after(self(), :sweep, @interval)
-    state = %{state | producers: meet(state)}
+    state = %{state | producers: attempt(state.producers, fn -> meet(state) end)}
     dead = for {pid, uuid} <- state.producers, not Process.alive?(pid), do: uuid
-
-    try do
-      recover(state.booted_at, dead)
-    rescue
-      # The outage that kills producers also reaches this query; the next sweep repeats it.
-      error in [DBConnection.ConnectionError, Postgrex.Error] ->
-        Logger.warning("Orphan jobs not checked: #{Exception.message(error)}")
-    end
-
+    attempt(0, fn -> recover(state.booted_at, dead) end)
     state
+  end
+
+  # The outage that kills producers also reaches these calls; the next sweep repeats them.
+  # Any other error stays here too: this process sweeps as soon as it starts, so one that
+  # comes back would crash it in a loop and end the whole app in the middle of a set.
+  defp attempt(otherwise, fun) do
+    fun.()
+  rescue
+    error -> not_checked(Exception.message(error), otherwise)
+  catch
+    :exit, reason -> not_checked(inspect(reason), otherwise)
+  end
+
+  defp not_checked(reason, otherwise) do
+    Logger.warning("Orphan jobs not checked: #{reason}")
+    otherwise
   end
 
   # A producer is asked for its id once. One waiting on Postgres answers a later sweep.

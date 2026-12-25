@@ -115,8 +115,20 @@ fi
 
 if [[ $1 == install ]]; then
   if [[ -f seeded ]]; then
-    pg_dump -Fc -f pending.dump
-    mv pending.dump previous.dump
+    pending=$(mktemp "$state/.pending.XXXXXXXX")
+    trap 'rm -f "$pending"' EXIT
+    pg_dump -Fc -f "$pending"
+    # Verify the whole archive offline before replacing the previous copy.
+    if [[ ! -s $pending ]] || ! pg_restore --exit-on-error --file=/dev/null "$pending"; then
+      echo "Não foi possível ler o novo backup. A cópia anterior foi preservada." >&2
+      exit 1
+    fi
+    if [[ -d previous.dump || -L previous.dump ]]; then
+      echo "O destino previous.dump não é um arquivo comum. A atualização foi interrompida." >&2
+      exit 1
+    fi
+    mv "$pending" previous.dump
+    trap - EXIT
   fi
   "$package/bin/beatgrid" eval '
     Application.load(:beatgrid)

@@ -6,7 +6,7 @@ import {mountFxSheet, mixText, citation} from "../../assets/js/dj/fx_sheet.js"
 import {catalogList, FX_CATALOG} from "../../assets/js/dj/fx_catalog.js"
 import {MIX_CONTROLS, defaultFxSettings, tunedRules, tuningCount} from "../../assets/js/dj/fx_settings.js"
 
-// The bandeja's skeleton as the HEEx renders it (discotecagem_live.ex #dj-fxsheet).
+// The bandeja's skeleton as the HEEx renders it (components/booth_fx_sheet.ex).
 function sheetDoc() {
   const doc = fakeDocument()
   const el = (attrs = {}, children = []) => doc.el(attrs, children)

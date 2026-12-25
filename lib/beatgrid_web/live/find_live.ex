@@ -26,6 +26,7 @@ defmodule BeatgridWeb.FindLive do
   def handle_event("open", params, socket) do
     context = %{
       booth?: params["path"] == "/discotecagem",
+      queue?: params["queue"] == true,
       set_id: cast_id(params["set"]),
       track_id: cast_id(params["track"])
     }
@@ -107,7 +108,7 @@ defmodule BeatgridWeb.FindLive do
       better: nil,
       place: nil,
       notice: nil,
-      context: %{booth?: false, set_id: nil, track_id: nil},
+      context: %{booth?: false, queue?: false, set_id: nil, track_id: nil},
       groups: []
     )
   end
@@ -162,6 +163,8 @@ defmodule BeatgridWeb.FindLive do
   defp groups(%{step: :track, track: track, query: query, context: context}) do
     options = [
       unless(context.booth?, do: play_option(track)),
+      context.queue? && queue_option(track, "next", "Tocar em seguida", "hero-forward"),
+      context.queue? && queue_option(track, "end", "Pôr no fim da fila", "hero-plus"),
       %{label: "Pôr num set…", icon: "hero-queue-list", event: "choose_set"},
       %{label: "Abrir a faixa", icon: "hero-musical-note", go: ~p"/track/#{track.id}"}
     ]
@@ -277,7 +280,20 @@ defmodule BeatgridWeb.FindLive do
     %{
       label: "Ouvir",
       icon: "hero-play",
-      play: %{src: ~p"/audio/#{track.id}", id: track.id, preview: true}
+      run:
+        JS.dispatch("beatgrid:play",
+          to: "#player-audio",
+          detail: %{src: ~p"/audio/#{track.id}", id: track.id, preview: true}
+        )
+    }
+  end
+
+  # The queue belongs to the booth on the page, which answers there (assets/js/dj/queue_edit.js).
+  defp queue_option(track, at, label, icon) do
+    %{
+      label: label,
+      icon: icon,
+      run: JS.dispatch("beatgrid:queue", to: "#dj-booth", detail: %{track: track.id, at: at})
     }
   end
 
@@ -409,16 +425,14 @@ defmodule BeatgridWeb.FindLive do
       role="option"
       tabindex="-1"
       class="find-option"
-      data-plays={@option[:play] && true}
-      phx-click={@option[:event] || play(@option.play)}
+      data-closes={@option[:run] && true}
+      phx-click={@option[:event] || @option.run}
       phx-value-id={@option[:id]}
     >
       <.option_text option={@option} />
     </button>
     """
   end
-
-  defp play(detail), do: JS.dispatch("beatgrid:play", to: "#player-audio", detail: detail)
 
   attr :option, :map, required: true
 

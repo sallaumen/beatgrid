@@ -349,6 +349,12 @@ defmodule Beatgrid.Audio.WhisperCliTest do
     for {json, expected} <- [
           {~s({"transcription":[#{rows}]}),
            {:ok, [%{"ms" => 810, "end_ms" => 2380, "label" => "Vem"}]}},
+          {~s({"transcription":[]}), {:ok, []}},
+          {~s({"transcription":[{"offsets":{"from":0,"to":10},"text":"[Intro]"}]}), {:ok, []}},
+          {~s({"transcription":[{"text":"incomplete"}]}), :invalid_transcript},
+          {~s({"transcription":[{"offsets":{"from":500,"to":100},"text":"Invertido"}]}),
+           :invalid_transcript},
+          {~s({"transcription":[{"text":"partial"), :transcription_failed},
           {~s({"transcription":{}}), :invalid_transcript}
         ] do
       File.write!(Path.join(ctx.dir, "result.json"), json)
@@ -390,6 +396,32 @@ defmodule Beatgrid.Audio.WhisperCliTest do
     assert {:error, %Error{code: :missing_model}} = WhisperCli.transcribe(ctx.audio)
     Application.put_env(:beatgrid, WhisperCli, model: ctx.model, ffmpeg: absent)
     assert {:error, %Error{code: :missing_executable}} = WhisperCli.transcribe(ctx.audio)
+  end
+
+  test "a full workspace is retryable without exposing decoder diagnostics", ctx do
+    for {message, code} <- [
+          {"Error writing trailer: No space left on device", :workspace_error},
+          {"Error closing file: Disk quota exceeded", :workspace_error},
+          {"No space left on device.mp3: Invalid data found when processing input",
+           :decode_failed}
+        ] do
+      decoder =
+        executable(ctx.dir, "ffmpeg", """
+        echo "private source: #{message}" >&2
+        exit 1
+        """)
+
+      Application.put_env(:beatgrid, WhisperCli,
+        model: ctx.model,
+        executable: decoder,
+        ffmpeg: decoder,
+        tmp_root: ctx.dir
+      )
+
+      assert {:error, %Error{code: ^code} = error} = WhisperCli.transcribe(ctx.audio)
+      refute inspect(error) =~ "private source"
+      assert Path.wildcard(Path.join(ctx.dir, "beatgrid-lyrics-*")) == []
+    end
   end
 
   test "a partial decode, malformed result or exceeded deadline leaves no working files", ctx do

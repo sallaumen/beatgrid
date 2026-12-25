@@ -1,6 +1,8 @@
 defmodule Beatgrid.Jobs.OrphansTest do
   use Beatgrid.DataCase, async: false, oban: true
 
+  import ExUnit.CaptureLog
+
   alias Beatgrid.Jobs.Orphans
   alias Beatgrid.Repo
   alias Beatgrid.Workers.{DownloadWorker, ImportWorker}
@@ -16,6 +18,19 @@ defmodule Beatgrid.Jobs.OrphansTest do
       attempted_by: ["mac", producer]
     )
     |> Repo.update!()
+  end
+
+  defp start_oban(name) do
+    start_supervised!(
+      {Oban,
+       name: name,
+       repo: Repo,
+       queues: [youtube: 1],
+       plugins: [],
+       peer: false,
+       notifier: Oban.Notifiers.Isolated,
+       stage_interval: :infinity}
+    )
   end
 
   defp requested, do: elem(DownloadWorker.enqueue(@url), 1)
@@ -62,20 +77,39 @@ defmodule Beatgrid.Jobs.OrphansTest do
     assert state(dead) == "available"
   end
 
+  test "an error nobody expected costs one sweep and never the process" do
+    log =
+      capture_log(fn ->
+        pid = start_supervised!({Orphans, booted_at: :not_a_date})
+        send(pid, :sweep)
+        assert %{booted_at: :not_a_date} = :sys.get_state(pid)
+      end)
+
+    assert log =~ "Orphan jobs not checked"
+  end
+
+  test "Oban going down does not make it forget whose jobs died" do
+    oban = __MODULE__.GoneOban
+    start_oban(oban)
+    %{uuid: uuid} = Oban.check_queue(oban, queue: :youtube)
+    booted_at = DateTime.add(DateTime.utc_now(), -3600)
+    orphans = start_supervised!({Orphans, booted_at: booted_at, oban: oban})
+    :sys.get_state(orphans)
+    job = run(requested(), uuid, DateTime.utc_now())
+
+    stop_supervised!(oban)
+
+    capture_log(fn ->
+      send(orphans, :sweep)
+      :sys.get_state(orphans)
+    end)
+
+    assert state(job) == "available"
+  end
+
   test "a producer too busy to answer keeps its jobs, and one that dies gives them back" do
     oban = __MODULE__.Oban
-
-    start_supervised!(
-      {Oban,
-       name: oban,
-       repo: Repo,
-       queues: [youtube: 1],
-       plugins: [],
-       peer: false,
-       notifier: Oban.Notifiers.Isolated,
-       stage_interval: :infinity}
-    )
-
+    start_oban(oban)
     producer = Oban.Registry.whereis(oban, {:producer, "youtube"})
     %{uuid: uuid} = Oban.check_queue(oban, queue: :youtube)
     booted_at = DateTime.add(DateTime.utc_now(), -3600)

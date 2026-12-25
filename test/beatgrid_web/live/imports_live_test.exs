@@ -691,6 +691,50 @@ defmodule BeatgridWeb.ImportsLiveTest do
     refute has_element?(reloaded, "#prepare-playlist-set")
   end
 
+  test "leaving version review preserves the playlist filter and invalidates the confirmation",
+       %{conn: conn} do
+    expect(Beatgrid.Spotify.PlaylistMock, :fetch, fn _ ->
+      {:ok, %{title: "Feira", tracks: [%{artist: "Trio", title: "Nova"}]}}
+    end)
+
+    expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn "ytsearch3:Trio Nova" ->
+      {:ok, [%{id: "aaaaaaaaaaa", title: "Ao vivo", duration_s: 183}]}
+    end)
+
+    {:ok, view, _} = live(conn, ~p"/importados")
+
+    view
+    |> form("#link-preview", %{urls: "spotify:playlist:2qq0JHZ3xzT6YNlVAWIr73"})
+    |> render_submit()
+
+    render_async(view)
+    view |> element("#spotify-filters [phx-value-filter=missing]") |> render_click()
+    view |> element("#prepare-playlist-set") |> render_click()
+    render_async(view)
+    assert has_element?(view, "#set-version-0 option", "03:03")
+
+    [token] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#playlist-set-versions input[name=review_id]")
+      |> LazyHTML.attribute("value")
+
+    view |> element("#back-to-playlist") |> render_click()
+    refute has_element?(view, "#playlist-set-versions")
+    assert has_element?(view, "#spotify-filters [phx-value-filter=missing][aria-pressed=true]")
+    assert has_element?(view, "#spotify-tracks", "Nova")
+    refute has_element?(view, "#prepare-playlist-set[phx-value-review_id='#{token}']")
+
+    render_submit(view, "confirm_playlist_set", %{
+      "review_id" => token,
+      "versions" => %{"0" => "aaaaaaaaaaa"}
+    })
+
+    assert Sets.list() == []
+    refute_enqueued(worker: DownloadWorker)
+  end
+
   test "closing a playlist set receipt returns an empty, focused link field for the next playlist",
        %{conn: conn} do
     first = "https://open.spotify.com/playlist/2qq0JHZ3xzT6YNlVAWIr73"
@@ -1289,6 +1333,20 @@ defmodule BeatgridWeb.ImportsLiveTest do
     render_async(view)
     assert has_element?(view, "#spotify-filters", "Conferir 1")
     assert has_element?(view, "#spotify-filters", "Faltam 0")
+
+    for filter <- ["missing", "library"] do
+      view |> element("#spotify-filters [phx-value-filter=#{filter}]") |> render_click()
+
+      refute has_element?(
+               view,
+               "#spotify-catalog",
+               "Todas as faixas desta prévia estão na biblioteca"
+             )
+
+      refute has_element?(view, "#spotify-catalog", "Nenhuma faixa desta prévia foi encontrada")
+      assert has_element?(view, "#spotify-catalog [role=status]", "1 faixa por conferir")
+    end
+
     view |> element("#spotify-filters [phx-value-filter=review]") |> render_click()
     assert has_element?(view, "#spotify-tracks", "Dia Azul")
     view |> element("#prepare-playlist-set") |> render_click()

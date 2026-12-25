@@ -242,24 +242,28 @@ defmodule BeatgridWeb.MixLive do
     end
   end
 
-  def handle_event("merge_segment", %{"id" => id}, socket) do
-    mix = socket.assigns.mix
-    index = Enum.find_index(mix.segments, &(&1.id == id)) || 0
+  def handle_event("show_previous", %{"id" => id}, socket) do
+    case Enum.find(socket.assigns.rows, &(&1.seg.id == id)) do
+      %{previous: %{id: previous_id}, merge_version: nil} ->
+        path = filter_path(socket.assigns.mix, socket.assigns.recordings_params, nil)
 
-    case Mixes.merge_segments(mix, id) do
-      {:ok, %{undo: undo}} ->
-        socket = edited(socket)
-        count = length(socket.assigns.mix.segments)
+        {:noreply,
+         socket |> push_patch(to: path) |> push_event("mix-show-previous", %{id: previous_id})}
 
-        message =
-          "Faixas #{index} e #{index + 1} juntadas. #{count} #{if count == 1, do: "faixa", else: "faixas"} no set."
-
-        {:noreply, assign(socket, undo: %{message: message, edit: undo})}
-
-      {:error, reason} ->
-        {:noreply, socket |> edited() |> put_flash(:error, segment_edit_error(reason))}
+      _ ->
+        {:noreply, socket}
     end
   end
+
+  def handle_event("merge_segment", %{"id" => id, "version" => version}, socket)
+      when is_binary(version) do
+    case Enum.find(socket.assigns.rows, &(&1.seg.id == id)) do
+      %{merge_version: ^version} -> merge_reviewed(socket, id, version)
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("merge_segment", _params, socket), do: {:noreply, socket}
 
   # The player reports where it is. Nothing is written until the DJ confirms the
   # time shown: the full-length player's clock can drift on a long MP3.
@@ -518,6 +522,25 @@ defmodule BeatgridWeb.MixLive do
     )
   end
 
+  defp merge_reviewed(socket, id, version) do
+    mix = socket.assigns.mix
+    index = Enum.find_index(mix.segments, &(&1.id == id)) || 0
+
+    case Mixes.merge_segments(mix, id, version) do
+      {:ok, %{undo: undo}} ->
+        socket = edited(socket)
+        count = length(socket.assigns.mix.segments)
+
+        message =
+          "Faixas #{index} e #{index + 1} juntadas. #{count} #{if count == 1, do: "faixa", else: "faixas"} no set."
+
+        {:noreply, assign(socket, undo: %{message: message, edit: undo})}
+
+      {:error, reason} ->
+        {:noreply, socket |> edited() |> put_flash(:error, segment_edit_error(reason))}
+    end
+  end
+
   defp segment(socket, id), do: Enum.find(socket.assigns.mix.segments, &(&1.id == id))
 
   defp segment_gone(socket),
@@ -558,6 +581,9 @@ defmodule BeatgridWeb.MixLive do
 
   defp segment_edit_error(%Beatgrid.Error{code: :split_too_close}),
     do: "A divisão precisa ficar a pelo menos 5 s do início e do fim da faixa."
+
+  defp segment_edit_error(%Beatgrid.Error{code: :merge_changed}),
+    do: "A gravação mudou. Confira as duas faixas antes de juntar."
 
   defp segment_edit_error(%Beatgrid.Error{code: :segment_changed}),
     do: "As faixas mudaram depois dessa operação. Não dá mais para desfazer."
@@ -1434,7 +1460,8 @@ defmodule BeatgridWeb.MixLive do
                     seg={row.seg}
                     transition={row.transition}
                     same_as_previous?={row.same_as_previous?}
-                    mergeable?={row.mergeable?}
+                    previous={row.previous}
+                    merge_version={row.merge_version}
                     candidates={Map.get(@candidates, row.seg.id, 0)}
                     suggest={if @suggest && @suggest.segment_id == row.seg.id, do: @suggest}
                     review?={@review_segment_id == row.seg.id}
@@ -1496,6 +1523,28 @@ defmodule BeatgridWeb.MixLive do
     <script :type={Phoenix.LiveView.ColocatedHook} name=".MixWorkspace">
       export default {
         mounted() {
+          this.onMerge = event => {
+            const button = event.target.closest("[data-merge-previous]")
+            if (!button) return
+            // A merge removes a row. The version guard cannot see unsaved edits.
+            for (const id of [button.dataset.mergePrevious, button.getAttribute("phx-value-id")]) {
+              const inputs = this.el.querySelectorAll(
+                `#seg-form-${id} input:not([type=hidden]), #segment-name-${id}`
+              )
+              const dirty = Array.from(inputs).find(el => el.value !== (el.dataset.savedName ?? el.defaultValue))
+              if (!dirty) continue
+              event.preventDefault()
+              event.stopPropagation()
+              const editor = dirty.closest("details")
+              if (editor) editor.open = true
+              const warning = dirty.closest("[data-seg]").querySelector("[data-merge-warning]")
+              warning.hidden = false
+              dirty.addEventListener("input", () => { warning.hidden = true }, {once: true})
+              dirty.focus()
+              return
+            }
+          }
+          this.el.addEventListener("click", this.onMerge, true)
           this.onTrackAnchor = (event) => {
             if (!event.target.closest('a[href="#mix-tracklist-heading"]')) return
             const list = this.el.querySelector("#mix-track-scroll")
@@ -1536,6 +1585,12 @@ defmodule BeatgridWeb.MixLive do
           this.el.addEventListener("focusin", this.onMapFocus)
           this.el.addEventListener("keydown", this.onMapKey)
           this.el.addEventListener("click", this.onTrackAnchor)
+          this.handleEvent("mix-show-previous", ({id}) => {
+            const editor = document.getElementById("segment-metadata-" + id)
+            if (!editor) return
+            editor.querySelector("summary").focus({preventScroll: true})
+            editor.closest("[data-seg]").scrollIntoView({block: "center"})
+          })
           this.handleEvent("mix-segment-saved", ({id}) => {
             const editor = document.getElementById("segment-metadata-" + id)
             if (!editor?.open) return
@@ -1558,6 +1613,7 @@ defmodule BeatgridWeb.MixLive do
         updated() { this.syncMap() },
         destroyed() {
           this.el.removeEventListener("focusin", this.onMapFocus)
+          this.el.removeEventListener("click", this.onMerge, true)
           this.el.removeEventListener("click", this.onTrackAnchor)
           this.el.removeEventListener("click", this.onReview)
           this.el.removeEventListener("keydown", this.onMapKey)
@@ -2207,7 +2263,11 @@ defmodule BeatgridWeb.MixLive do
         seg: seg,
         transition: previous && Transition.between(previous, seg),
         same_as_previous?: same_song?(previous, seg),
-        mergeable?: not is_nil(previous)
+        previous: previous,
+        merge_version:
+          if(previous && (is_nil(filter) or MixPresentation.segment_state(previous) == filter),
+            do: Mixes.merge_version(previous, seg)
+          )
       }
     end)
     |> Enum.filter(&(is_nil(filter) or MixPresentation.segment_state(&1.seg) == filter))
@@ -2440,7 +2500,8 @@ defmodule BeatgridWeb.MixLive do
   attr :seg, :map, required: true
   attr :transition, :map, default: nil
   attr :same_as_previous?, :boolean, default: false
-  attr :mergeable?, :boolean, default: false
+  attr :previous, :map, default: nil
+  attr :merge_version, :string, default: nil
   attr :candidates, :integer, default: 0
   attr :suggest, :map, default: nil
   attr :review?, :boolean, required: true
@@ -2504,6 +2565,7 @@ defmodule BeatgridWeb.MixLive do
             id={"segment-name-#{@seg.id}"}
             name="name"
             data-seg-name
+            data-saved-name={name_value(@seg, nil)}
             value={name_value(@seg, @suggest)}
             autocomplete="off"
             phx-debounce="150"
@@ -2607,16 +2669,12 @@ defmodule BeatgridWeb.MixLive do
               >
                 <span class="hero-scissors size-3.5" aria-hidden="true" /> Recortar este trecho
               </button>
-              <button
-                :if={@mergeable?}
-                type="button"
-                phx-click="merge_segment"
-                phx-value-id={@seg.id}
-                title="A faixa anterior passa a terminar onde esta termina. O áudio não é alterado."
-                class="booth-feedback booth-press rounded-md border border-white/10 px-2 py-1 text-body-sm text-ink-secondary hover:text-ink"
-              >
-                Juntar com a anterior
-              </button>
+              <.merge_control
+                :if={@previous}
+                seg={@seg}
+                previous={@previous}
+                version={@merge_version}
+              />
               <button
                 :if={@playable and not named?(@seg) and @seg.audd_attempted_at}
                 type="button"
@@ -2662,23 +2720,60 @@ defmodule BeatgridWeb.MixLive do
         />
       </div>
       <p
+        data-merge-warning
+        hidden
+        role="alert"
+        class="basis-full text-body-sm text-amber @min-[42rem]:col-span-full"
+      >
+        Salve a edição ou recoloque o nome original antes de juntar.
+      </p>
+      <p
         :if={@same_as_previous?}
         data-same-song
         class="flex basis-full flex-wrap items-center gap-2 pb-1 text-body-sm text-ink-muted @min-[42rem]:col-span-full"
       >
         <span class="hero-arrows-pointing-in-mini size-3.5" aria-hidden="true" />
         Mesma música da faixa anterior.
-        <button
-          type="button"
-          phx-click="merge_segment"
-          phx-value-id={@seg.id}
-          class="booth-feedback booth-press rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-body-sm font-semibold text-primary-soft hover:bg-primary/20"
-        >
-          Juntar com a anterior
-        </button>
+        <.merge_control seg={@seg} previous={@previous} version={@merge_version} hint />
       </p>
       <.link_panel :if={@suggest} seg={@seg} suggest={@suggest} />
     </div>
+    """
+  end
+
+  attr :seg, :map, required: true
+  attr :previous, :map, required: true
+  attr :version, :string, default: nil
+  attr :hint, :boolean, default: false
+
+  defp merge_control(assigns) do
+    ~H"""
+    <button
+      type="button"
+      phx-click={if @version, do: "merge_segment", else: "show_previous"}
+      phx-value-id={@seg.id}
+      phx-value-version={@version}
+      data-merge-previous={@previous.id}
+      title={
+        @version && "A faixa anterior passa a terminar onde esta termina. O áudio não é alterado."
+      }
+      class={[
+        "booth-feedback booth-press min-w-0 rounded-md border px-2 text-left text-body-sm [overflow-wrap:anywhere]",
+        if(@hint,
+          do:
+            "border-primary/30 bg-primary/10 py-0.5 font-semibold text-primary-soft hover:bg-primary/20",
+          else: "border-white/10 py-1 text-ink-secondary hover:text-ink"
+        )
+      ]}
+    >
+      <%= if @version do %>
+        Juntar com a anterior
+      <% else %>
+        Ver anterior fora do filtro ·
+        <span class="font-mono tabular-nums">{format_clock(@previous.start_ms)}</span>
+        · {segment_title(@previous)}
+      <% end %>
+    </button>
     """
   end
 

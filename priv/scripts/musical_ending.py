@@ -54,17 +54,15 @@ def recorded_mix_out(path, duration_ms, beats_ms, intro_ms):
         return None, None
 
     import numpy as np
+    from audio_decode import decode_pcm
 
     probe = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
-         "stream=sample_rate,channels", "-of", "json", path], capture_output=True, check=True)
+         "stream=sample_rate,channels", "-of", "json", "-i", path], capture_output=True, check=True)
     stream = json.loads(probe.stdout)["streams"][0]
     rate, channels = int(stream["sample_rate"]), int(stream["channels"])
     start_ms = max(0, (duration_ms // 1000 - 18) * 1000)
-    decode = subprocess.run(
-        ["ffmpeg", "-v", "error", "-nostdin", "-ss", str(start_ms / 1000), "-i", path,
-         "-map", "0:a:0", "-f", "f32le", "-c:a", "pcm_f32le", "-"], capture_output=True, check=True)
-    pcm = np.frombuffer(decode.stdout, dtype="<f4").reshape(-1, channels)
+    pcm = decode_pcm(path, channels=channels, seek=["-ss", str(start_ms / 1000)]).reshape(-1, channels)
     if abs(start_ms + len(pcm) * 1000 / rate - duration_ms) > BLOCK_MS:
         return None, None
     levels, peaks = [], []

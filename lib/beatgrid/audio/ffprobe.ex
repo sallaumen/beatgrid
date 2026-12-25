@@ -5,7 +5,7 @@ defmodule Beatgrid.Audio.Ffprobe do
   alias Beatgrid.Audio.Metadata
   alias Beatgrid.Cli
 
-  @args ~w(-v quiet -print_format json -show_format -show_streams)
+  @args ~w(-v quiet -print_format json -show_format -show_streams -i)
   @default_timeout_ms 30_000
 
   @impl true
