@@ -77,6 +77,8 @@ class UpdateTest(unittest.TestCase):
           VALUES ('00000000-0000-4000-8000-000000000001','Ação.wav','Ação.wav','wav',
             ARRAY['{"ms":0,"type":"intro"}','{"ms":1250,"type":"manual"}']::jsonb[], now(), now(), now()),
             (gen_random_uuid(),'B.wav','B.wav','wav','{}', now(), now(), now());
+          INSERT INTO mixes(id,source,source_url,title,status,inserted_at,updated_at)
+            VALUES (gen_random_uuid(),'youtube','https://recording.invalid/1','Set gravado','ready',now(),now());
           INSERT INTO rec_sets(id,name,inserted_at,updated_at) VALUES
             ('00000000-0000-4000-8000-000000000002','Ordem',now(),now());
           INSERT INTO rec_set_tracks(id,rec_set_id,track_id,position,inserted_at,updated_at)
@@ -101,6 +103,20 @@ class UpdateTest(unittest.TestCase):
         self.assertTrue((self.root / "deps/phoenix").is_dir())
         self.assertFalse((self.root / "priv/static/assets").exists())
         app.idle()
+
+    def test_a_additive_wave(self):
+        app = self.instance()
+        app.inspect()
+        app.backup()
+        app.restore()
+        # Rehearse the optional waveform expansion even when its migration
+        # has not landed on the target branch yet. Only touch the restore.
+        app.query(app.copy, "ALTER TABLE mixes ADD COLUMN wave bytea")
+        self.assertEqual(app.snapshot(app.copy), self.baseline)
+        app.query(app.copy, "UPDATE mixes SET wave=decode('00010203', 'hex')")
+        self.assertNotEqual(app.snapshot(app.copy), self.baseline)
+        self.check_old(app)
+        print("WAVE OK null expansion and subsequent payload change", flush=True)
 
     def test_a_guards(self):
         app = self.instance()
@@ -161,4 +177,4 @@ class UpdateTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    unittest.main(verbosity=2, failfast=True)
