@@ -129,6 +129,18 @@ defmodule BeatgridWeb.FindLiveTest do
 
     render_hook(find, "pick_track", %{"id" => song.id})
     refute "Ouvir" in options(find)
+    refute "Tocar em seguida" in options(find)
+  end
+
+  test "a booth with a queue open takes the song as the next one or the last", %{
+    find: find,
+    song: song
+  } do
+    open(find, %{"path" => "/discotecagem", "queue" => true})
+    render_hook(find, "pick_track", %{"id" => song.id})
+    assert ["Tocar em seguida", "Pôr no fim da fila", "Pôr num set…" | _rest] = options(find)
+
+    assert find |> element("#find-option-0") |> render() =~ "beatgrid:queue"
   end
 
   test "a song that left the library meanwhile says so", %{find: find} do

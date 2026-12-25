@@ -12,7 +12,7 @@ export function dropOrdinal({rowPosition, after, fromPosition = null}) {
   return fromPosition !== null && fromPosition < to ? to - 1 : to
 }
 
-export function mountQueueEdit(booth, push) {
+export function mountQueueEdit(booth, push, say = () => {}) {
   const events = new AbortController()
   const options = {signal: events.signal}
   const queue = () => booth.querySelector(QUEUE)
@@ -92,6 +92,19 @@ export function mountQueueEdit(booth, push) {
       .then(restore, () => {})
       .finally(() => adding.delete(key))
   }
+
+  // "Achar" (⌘K) hands over a song from any corner of the booth. The queue may be behind
+  // another panel, so the answer is also said where the DJ is looking.
+  booth.addEventListener("beatgrid:queue", ({detail: {track: track_id, at}}) => {
+    const set_id = booth.querySelector("#dj-console")?.dataset.setId
+    if (!set_id) return
+    if (member(track_id)?.matches("[aria-current=step]")) return say("Essa é a faixa no ar.")
+    const before = announcement?.textContent
+    Promise.resolve(push("queue_add", {set_id, track_id, at})).then(() => {
+      const text = announcement?.textContent
+      if (text !== before) say(text.trim())
+    }, () => {})
+  }, options)
 
   function refocus(id) {
     booth.ownerDocument.getElementById(`dj-queue-track-${id}`)?.querySelector(".dj-source-identity a")?.focus()

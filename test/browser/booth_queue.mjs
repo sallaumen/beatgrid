@@ -122,6 +122,20 @@ try {
   assert.deepEqual(spill, [], "the row actions stay inside their rows at 1512×860")
   if (shots) await page.screenshot({path: `${shots}/booth-queue-mbp14.png`})
 
+  // From the keyboard alone: find a song over the booth and make it the Próxima.
+  await page.keyboard.press("Control+k")
+  await page.locator("#find-input").waitFor()
+  await page.keyboard.type("Dois")
+  await page.locator("#find-options [role=option]", {hasText: "Dois"}).first().waitFor()
+  await page.keyboard.press("Enter")
+  await page.locator("#find-options [role=option]", {hasText: "Tocar em seguida"}).waitFor()
+  await page.keyboard.press("Enter")
+  await until(["Dois", "Três", "Um", "Logo"])
+  await page.locator("dialog[open]").waitFor({state: "detached"})
+  await row("Dois").locator(".dj-source-identity a").focus()
+  await page.keyboard.press("Delete")
+  await until(["Três", "Um", "Logo"])
+
   // Use the queue number without dragging, even on a phone.
   await page.setViewportSize({width: 390, height: 844})
   const position = row("Um").getByRole("combobox", {name: /Mover Um na fila/})

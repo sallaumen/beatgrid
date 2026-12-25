@@ -500,7 +500,7 @@ export const DjConsole = {
       log: msg => this.log(msg), notice: msg => this.notice(msg),
     })
     this.queueEdit = mountQueueEdit(this.el.closest("#dj-booth"), (event, payload, reply) =>
-      this.pushEvent(event, payload, reply)
+      this.pushEvent(event, payload, reply), text => this.notice(text)
     )
     this.onChorusCue = e => {
       const button = e.target.closest("[data-chorus-cue]")
