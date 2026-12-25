@@ -112,7 +112,7 @@ defmodule BeatgridWeb.ArrivalLiveTest do
     send(view.pid, {:integrity_checked, track.id})
     assert has_element?(view, "#arrival[data-missing=true] .arrival-status", "Corrompido")
     refute has_element?(view, ".arrival-status", "Arquivo ausente")
-    refute has_element?(view, "button[data-action=next]")
+    refute has_element?(view, "button[data-action]")
   end
 
   test "the queue and terminal failure name the request, separately from a playable arrival", %{
@@ -177,8 +177,27 @@ defmodule BeatgridWeb.ArrivalLiveTest do
   test "a missing file never offers playback", %{view: view} do
     send(view.pid, arrival(50, insert(:track, tag_title: "Ausente")))
     assert has_element?(view, "#arrival[data-missing=true]", "Arquivo ausente")
-    refute has_element?(view, "button[data-action=next]")
-    refute has_element?(view, "button[data-action=preview]")
+    refute has_element?(view, "button[data-action]")
+  end
+
+  test "the newest request can take a card nobody answered, and gives it back", %{view: view} do
+    for {id, title} <- [{70, "Primeira"}, {71, "Segunda"}, {72, "Terceira"}],
+        do: send(view.pid, arrival(id, recording(title)))
+
+    hook = element(view, "#arrival")
+    render_hook(hook, "newest", %{"job" => "71"})
+    assert has_element?(view, ".arrival-title", "Primeira")
+
+    render_hook(hook, "newest", %{"job" => "70"})
+    assert has_element?(view, "#arrival[data-job='72'][data-jobs='72 70 71']")
+    assert has_element?(view, ".arrival-title", "Terceira")
+    assert has_element?(view, ".arrival-more", "Mais 2 depois desta: Primeira, Segunda")
+
+    render_hook(hook, "dismiss", %{"job" => "72"})
+    assert has_element?(view, ".arrival-title", "Primeira")
+    render_hook(hook, "dismiss", %{"job" => "70"})
+    render_hook(hook, "newest", %{"job" => "71"})
+    assert has_element?(view, ".arrival-title", "Segunda")
   end
 
   test "a remount can recover the exact request confirmed before the outage", %{conn: conn} do
@@ -194,7 +213,12 @@ defmodule BeatgridWeb.ArrivalLiveTest do
     view = find_live_child(page, "arrival-view")
     render_hook(element(view, "#arrival"), "recover", %{"since" => disconnected})
     refute has_element?(view, ".arrival-title")
-    render_hook(element(view, "#arrival"), "recover", %{"since" => disconnected, "job" => job.id})
+
+    render_hook(element(view, "#arrival"), "recover", %{
+      "since" => disconnected,
+      "jobs" => [job.id]
+    })
+
     assert has_element?(view, ".arrival-title", "Pedido antigo")
   end
 
@@ -212,16 +236,43 @@ defmodule BeatgridWeb.ArrivalLiveTest do
     arrive.("eeeeeeeeeee", "Já atendida", [])
     open = arrive.("fffffffffff", "Primeira", [])
     arrive.("hhhhhhhhhhh", "Do lote", bulk: true)
-    for n <- 1..9, do: arrive.("gggggggggg#{n}", "Pedido #{n}", [])
+    waiting = for n <- 1..9, do: arrive.("gggggggggg#{n}", "Pedido #{n}", [])
 
-    # Everything had arrived before the drop, with "Primeira" on the card.
+    # Everything had arrived before the drop, with "Primeira" on the card. The browser
+    # no longer holds "Já atendida".
     dropped = System.system_time(:millisecond) + 1000
     {:ok, page, _} = live(conn, ~p"/importados")
     view = find_live_child(page, "arrival-view")
-    render_hook(element(view, "#arrival"), "recover", %{"since" => dropped, "job" => open})
+    jobs = [open | waiting]
+    render_hook(element(view, "#arrival"), "recover", %{"since" => dropped, "jobs" => jobs})
     assert has_element?(view, ".arrival-title", "Primeira")
     assert has_element?(view, ".arrival-more", "Mais 9 depois desta: Pedido 1, Pedido 2")
     refute has_element?(view, ".arrival-batch")
+  end
+
+  test "neither a batch nor a request landing first costs the ones that waited", %{conn: conn} do
+    arrive = fn id, title, opts ->
+      {:ok, job} = DownloadWorker.enqueue("https://youtu.be/" <> id, [title: title] ++ opts)
+
+      job =
+        job |> Ecto.Changeset.change(state: "executing", attempt: 1) |> Beatgrid.Repo.update!()
+
+      :ok = YouTube.track_arrived(job, recording(title).id, false)
+      job.id
+    end
+
+    open = arrive.("fffffffffff", "Primeira", [])
+    dropped = System.system_time(:millisecond)
+    Process.sleep(2)
+    arrive.("ggggggggggg", "Na queda", [])
+    for n <- 10..69, do: arrive.("hhhhhhhhh#{n}", "Do lote #{n}", bulk: true)
+
+    {:ok, page, _} = live(conn, ~p"/importados")
+    view = find_live_child(page, "arrival-view")
+    arrive.("iiiiiiiiiii", "Logo depois", [])
+    assert has_element?(view, ".arrival-title", "Logo depois")
+    render_hook(element(view, "#arrival"), "recover", %{"since" => dropped, "jobs" => [open]})
+    assert has_element?(view, ".arrival-more", "Mais 2 depois desta: Primeira, Na queda")
   end
 
   test "a fresh connection recovers a result missed while away, once", %{conn: conn} do
