@@ -35,9 +35,11 @@ h1{font-size:22px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:h
 .quiet:active,.loud:active{transform:translateY(1px)}
 svg{display:block;flex:none}
 
-.stage{position:relative;min-height:0;overflow:hidden}
-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#night-recs{list-style:none;padding:0;position:absolute;inset:0}
+/* Only the record list spans the full night. Its two drawing layers follow
+   the visible rows, even for a group much taller than the workspace. */
+.stage{display:grid;grid-template-columns:minmax(0,1fr);position:relative;min-height:0;overflow:hidden auto}
+.stage canvas{grid-area:1/1;position:sticky;top:0;align-self:start;width:100%;height:var(--night-window,100%);pointer-events:none}
+#night-recs{grid-area:1/1;list-style:none;margin:0;padding:0;position:relative}
 .rec{position:absolute;background:none;border:0;padding:0;cursor:pointer;text-align:left;border-radius:5px}
 .rec:focus-visible{outline-offset:-1px;z-index:2}
 .rec i{position:absolute;top:0;left:var(--at,0);width:1px;height:calc(100% - var(--labels));background:rgba(238,240,245,.55);opacity:0;pointer-events:none}
