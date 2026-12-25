@@ -581,6 +581,16 @@ defmodule BeatgridWeb.RescueLiveTest do
       assert has_element?(view, "#arquivo-#{ctx.ghost.id}", "Esta cópia mudou")
     end
 
+    test "a matching grid with a manual mark at the new end cannot be confirmed", ctx do
+      cues = [%{"ms" => 169_000, "type" => "cue"}]
+      {:ok, _} = Tracks.update(ctx.ghost, %{cue_points: cues})
+      {:ok, _} = Tracks.update(ctx.copy, %{duration_ms: 169_000})
+      {:ok, view, _} = live(ctx.conn, ~p"/resgate")
+      view |> element(ctx.open) |> render_click()
+      assert has_element?(view, "[data-swap-panel]", "marcas manuais")
+      refute has_element?(view, "[data-swap-confirm]")
+    end
+
     test "a show starting after comparison blocks forced preview and confirmation", ctx do
       {:ok, view, _} = live(ctx.conn, ~p"/resgate")
       view |> element(ctx.open) |> render_click()

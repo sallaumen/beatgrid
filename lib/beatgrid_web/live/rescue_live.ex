@@ -416,21 +416,18 @@ defmodule BeatgridWeb.RescueLive do
   defp comparing?(_, _, _), do: false
 
   defp swap(socket, panel, ghost) do
-    with %{content_sha256: sha, rel_path: rel} when sha == panel.sha and rel == panel.rel <-
-           Tracks.get(panel.ref),
-         {:ok, adopted} <- Rescue.adopt(ghost, :library, panel.ref) do
-      text = "A cópia assumiu o lugar. Os sets, a curadoria e as marcas manuais foram mantidos."
+    case Rescue.adopt_compared(ghost, panel.ref, panel.rel, panel.sha) do
+      {:ok, adopted} ->
+        text = "A cópia assumiu o lugar. Os sets, a curadoria e as marcas manuais foram mantidos."
 
-      socket
-      |> assign(comparison: nil)
-      |> resolve(adopted, :damaged, :adopt, text)
-      |> load()
-    else
+        socket
+        |> assign(comparison: nil)
+        |> resolve(adopted, :damaged, :adopt, text)
+        |> load()
+
       {:error, reason} ->
+        socket = if reason == :copy_changed, do: assign(socket, comparison: nil), else: socket
         socket |> fail(ghost.id, adopt_error(reason)) |> load()
-
-      _ ->
-        socket |> fail(ghost.id, adopt_error(:copy_changed)) |> assign(comparison: nil) |> load()
     end
   end
 
@@ -519,6 +516,15 @@ defmodule BeatgridWeb.RescueLive do
 
   defp adopt_error(:format_mismatch),
     do: "A cópia usa outro formato. A troca só aceita o mesmo formato."
+
+  defp adopt_error(:late_mark),
+    do: "Uma das marcas manuais fica no fim da cópia ou depois dele. Escolha outra gravação."
+
+  defp adopt_error(:unsafe_folder),
+    do: "Confira as pastas da biblioteca. A troca não segue atalhos para outras pastas."
+
+  defp adopt_error(:transfer_incomplete),
+    do: "Não foi possível concluir a troca. Confira os dois caminhos antes de tentar de novo."
 
   defp adopt_error(:different_take), do: "Outra versão. As marcas não servem nela."
 
