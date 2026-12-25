@@ -9,7 +9,7 @@ export function boothSounding() {
   return decks.some(sounding) || (decks.some(Boolean) && Boolean(window.__djEngine?.sessionDeck?.()))
 }
 
-function pageSounding() {
+export function pageSounding() {
   return boothSounding() || sounding(document.getElementById("player-audio"))
 }
 

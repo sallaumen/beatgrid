@@ -86,6 +86,16 @@ defmodule Beatgrid.Jobs do
     end)
   end
 
+  @doc "Whether this node takes jobs from a queue right now, with or without work in it."
+  @spec queue_state(String.t()) :: :running | :paused | :stopped
+  def queue_state(queue) do
+    case queue_status(queue) do
+      %{paused: false} -> :running
+      %{paused: true} -> :paused
+      _no_producer -> :stopped
+    end
+  end
+
   # One local GenServer call per queue that has work, none while the page is idle.
   defp queue_status(queue) do
     if Oban.Registry.whereis(Oban, {:producer, queue}),
