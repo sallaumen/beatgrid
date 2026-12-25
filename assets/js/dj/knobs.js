@@ -2,11 +2,13 @@
 // wheel, keyboard and the controller all end in the same value. `drive` says what each
 // input does to the sound; showing a value the engine already has never drives it again.
 import {paintFilter} from "./effect_feedback.js"
+import {softTakeover} from "./soft_takeover.js"
 
 const SWEEP = 270
 
 export function mountKnobs({doc, root, drive}) {
   const events = new AbortController(), {signal} = events
+  const hands = new Map() // id of the input → whether the physical knob has reached it
 
   function render(knob, input) {
     const min = Number(input.min), max = Number(input.max), value = Number(input.value)
@@ -84,13 +86,20 @@ export function mountKnobs({doc, root, drive}) {
 
   return {
     show,
-    // A physical knob at 0..1 over the whole range.
+    // A physical knob at 0..1 over the whole range. It rests anywhere while the screen goes
+    // on, so it drives only after reaching the value on screen; "away" says it has not.
     turn(id, t) {
-      const input = doc.getElementById(id), min = Number(input.min)
-      const value = Math.round(min + t * (Number(input.max) - min))
+      const input = doc.getElementById(id), min = Number(input.min), span = Number(input.max) - min
+      if (!hands.has(id)) hands.set(id, softTakeover())
+      const answer = hands.get(id)(t, Math.max(1 / 127, 1 / span), (Number(input.value) - min) / span)
+      if (answer !== "takes") return answer
+      const value = Math.round(min + t * span)
       drive[id](value / 100)
       show(id, value)
+      return answer
     },
+    // The physical knobs now stand for other inputs.
+    letGo() { hands.clear() },
     zero(id) {
       drive[id](0)
       show(id, 0)

@@ -1295,6 +1295,24 @@ test("the crossfader resting on a finished record does not start it again", asyn
   assert.deepEqual(cancelled, [])
 })
 
+for (const [ending, transition] of [
+  ["a respiro", {type: "cut", breather: true, from_ms: 56_000, to_ms: 500, gap_ms: 2500}],
+  ["the rest of a natural ending", {type: "cut", finish_at_end: true, ending_gap_ms: 500, to_ms: 0}],
+]) {
+  test(`the crossfader touched during ${ending} still opens for the next record`, async t => {
+    const {engine, a, b, hint, tick} = booth(t)
+    hint(transition)
+    a.at(56)
+    a.end()
+    engine.setCrossfader(0)
+    tick(3000)
+    await Promise.resolve()
+    tick(1000)
+    assert.equal(b.plays, 1)
+    assert.equal(engine.snapshot().xfadePos, 1)
+  })
+}
+
 test("the crossfader closed after a finished blend does not call the old record back", async t => {
   const cancelled = []
   const {engine, a, b, hint, tick} = booth(t, {transitionCancelled: e => cancelled.push(e)})
@@ -1990,6 +2008,25 @@ test("changing the backing record after the pad attack cannot replay the held ph
   tick(16)
   assert.equal(engine.scratchPosSec("b"), null)
   assert.equal(engine.snapshot().xfadePos, 0)
+})
+
+test("the scratch pad waits for a running blend, which ends whole", async t => {
+  const {engine, a, hint, tick} = await scratchBooth(t, ["blend-out", "blend-in"])
+  engine.stopAll()
+  engine.loadDeck("a", {id: "blend-out", src: "out"}, {autoplay: true})
+  hint(null, "blend-in")
+  a.at(3)
+  assert.ok(engine.fireManual("crossfade").ok)
+  await Promise.resolve()
+  tick(2000)
+  for (const deck of ["a", "b"]) {
+    assert.deepEqual(engine.startAutoScratch(deck, "baby"), {ok: false, reason: "busy"})
+    engine.stopAutoScratch(deck)
+  }
+  tick(10_000)
+  assert.equal(a.paused, true)
+  assert.equal(engine.snapshot().xfadePos, 1)
+  assert.equal(engine.startAutoScratch("a", "baby").reason === "busy", false, "and is back after it")
 })
 
 test("PLAY cannot open a second voice on a parked record under the scratch pad", async t => {
@@ -2948,6 +2985,21 @@ test("arming reserves the pair without touching either transport, even at the AU
   a.end()
   assert.equal(b.plays, 0)
   assert.deepEqual(rig.ends.map(e => e.trackId), ["one"])
+})
+
+test("Auto still makes the change of record that the DJ confirmed and a later touch withdrew", async t => {
+  const rig = booth(t), {engine, a, b, advances, ends} = rig
+  preparePassage(rig)
+  assert.ok(engine.confirmPassage().ok)
+  a.at(40)
+  engine.jogTurn("a", 1)
+  a.at(49)
+  assert.deepEqual(advances, [], "not at the rehearsed point, which has gone by")
+  a.end()
+  await Promise.resolve()
+  assert.deepEqual(advances.map(e => e.toTrackId), ["two"])
+  assert.equal(b.plays, 1)
+  assert.deepEqual(ends, [])
 })
 
 test("the incoming cue stays at its first sample when recalling the controls takes time", async t => {
