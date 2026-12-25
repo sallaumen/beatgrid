@@ -22,6 +22,26 @@ def gaps(bounds):
     return [b[i + 1] - b[i] for i in range(len(b) - 1)]
 
 
+def test_a_flat_recording_has_no_dj_change_candidates():
+    assert sa.novelty_peaks(np.ones((20, 120)), 240_000) == []
+
+
+def test_a_single_jump_splits_tracks_at_the_center_of_the_smoothed_peak():
+    features = np.zeros((20, 120))
+    features[0, :60] = 1
+    features[1, 60:] = 1
+    assert sa.detect_boundaries(features, 240_000) == [120_000]
+
+
+def test_one_jump_produces_one_candidate_even_after_smoothing():
+    features = np.zeros((20, 120))
+    features[0, :60] = 1
+    features[1, 60:] = 1
+    peaks = sa.novelty_peaks(features, 240_000)
+    assert [p["start_ms"] for p in peaks] == [120_000], peaks
+    assert peaks[0]["strength"] > 0
+
+
 def test_enforce_max_gap_splits_long_stretch():
     # a single 15-min stretch with no candidate peaks must be split below MAX_GAP
     out = sa.enforce_max_gap([0, 900_000], [], MIN_GAP, MAX_GAP, 900_000)
@@ -108,6 +128,9 @@ def load_tests(_loader, tests, _pattern):
 
 
 if __name__ == "__main__":
+    test_a_flat_recording_has_no_dj_change_candidates()
+    test_one_jump_produces_one_candidate_even_after_smoothing()
+    test_a_single_jump_splits_tracks_at_the_center_of_the_smoothed_peak()
     test_enforce_max_gap_splits_long_stretch()
     test_enforce_max_gap_prefers_a_peak()
     test_detect_boundaries_finds_real_transitions()

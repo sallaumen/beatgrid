@@ -23,6 +23,7 @@ import json
 import subprocess
 import numpy as np
 import librosa
+from scipy.signal import find_peaks
 
 MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
 MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
@@ -135,45 +136,38 @@ def enforce_max_gap(bounds, peaks, min_gap, max_gap, dur_ms):
     return bounds
 
 
+def change_peaks(feat, dur_ms, percentile, *, inclusive=False):
+    """A single jump becomes a plateau after smoothing. Keep its center once."""
+    curve = novelty_curve(feat)
+    if not curve.size:
+        return []
+    threshold = np.percentile(curve, percentile)
+    maxima, _ = find_peaks(curve, height=threshold)
+    peaks = []
+    for index in maxima:
+        strength = float(curve[index])
+        ms = int((index + 1) * COARSE_HOP_S * 1000)
+        if ms < dur_ms and (inclusive or strength > threshold):
+            peaks.append((ms, strength))
+    return sorted(peaks, key=lambda p: -p[1])
+
+
 def detect_boundaries(feat, dur_ms, min_gap=MIN_GAP_MS, max_gap=MAX_GAP_MS):
     """Real DJ-track boundaries: strong novelty peaks, spaced >= min_gap, with any
     stretch longer than max_gap force-split (so a 15-min 'track' can't happen)."""
-    s = novelty_curve(feat)
+    peaks = change_peaks(feat, dur_ms, 75)
     chosen = []
-    if s.size:
-        # Strict `> thr` so a flat/steady stretch (where the 75th pct collapses to the
-        # baseline) yields NO peaks — those regions get chopped only by the max-gap rule,
-        # not packed every min_gap.
-        thr = np.percentile(s, 75)
-        peaks = [
-            (int((i + 1) * COARSE_HOP_S * 1000), float(s[i]))
-            for i in range(1, len(s) - 1)
-            if s[i] > thr and s[i] >= s[i - 1] and s[i] >= s[i + 1]
-        ]
-        for ms, _st in sorted(peaks, key=lambda p: -p[1]):
-            if min_gap <= ms <= dur_ms - min_gap and all(abs(ms - c) >= min_gap for c in chosen):
-                chosen.append(ms)
-    else:
-        peaks = []
+    for ms, _st in peaks:
+        if min_gap <= ms <= dur_ms - min_gap and all(abs(ms - c) >= min_gap for c in chosen):
+            chosen.append(ms)
     bounds = enforce_max_gap([0] + sorted(chosen) + [dur_ms], peaks, min_gap, max_gap, dur_ms)
     return [b for b in bounds if 0 < b < dur_ms]
 
 
 def novelty_peaks(feat, dur_ms):
     """Strongest structural jumps as candidate DJ boundaries."""
-    if feat.shape[1] < 3:
-        return []
-    d = np.linalg.norm(np.diff(feat, axis=1), axis=0)  # consecutive-column distance
-    # smooth with a small moving average
-    k = 5
-    kernel = np.ones(k) / k
-    s = np.convolve(d, kernel, mode="same")
-    thr = np.percentile(s, 90)
-    peaks = []
-    for i in range(1, len(s) - 1):
-        if s[i] >= thr and s[i] >= s[i - 1] and s[i] >= s[i + 1]:
-            peaks.append((int((i + 1) * COARSE_HOP_S * 1000), float(s[i])))
-    peaks.sort(key=lambda p: -p[1])
+    peaks = [(ms, st) for ms, st in change_peaks(feat, dur_ms, 90, inclusive=True)
+             if round(st, 4) > 0]
     top = max(2, min(20, round(dur_ms / 1000 / 1200)))  # ~1 candidate / 20 min
     peaks = sorted(peaks[:top], key=lambda p: p[0])
     return [{"start_ms": ms, "strength": round(st, 4)} for ms, st in peaks]
