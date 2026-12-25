@@ -15,6 +15,9 @@ try {
       const play = HTMLMediaElement.prototype.play;
       HTMLMediaElement.prototype.play = function () { this.muted = true; return play.call(this); };
     });
+    // The media changes state before the page that listens to it: wait for the page.
+    const playButton = label => page.waitForFunction(
+      text => document.querySelector('#night-play').innerText.trim() === text, label);
     const errors = [];
     page.on('pageerror', error => errors.push(String(error)));
     await page.goto(`${base}/set/${set}`);
@@ -43,10 +46,10 @@ try {
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => { const a = document.querySelector('#player-audio'); return !a.paused && a.currentTime >= 10; });
     await page.waitForFunction(() => document.querySelector('#night-now').innerText.includes('Xote do ensaio 2'));
-    assert.equal((await page.locator('#night-play').innerText()).trim(), 'Pausar');
+    await playButton('Pausar');
     await page.keyboard.press('Space');
     await page.waitForFunction(() => document.querySelector('#player-audio').paused);
-    assert.equal((await page.locator('#night-play').innerText()).trim(), 'Tocar');
+    await playButton('Tocar');
 
     // A record without its file says so and leaves the player alone.
     const src = await page.locator('#player-audio').getAttribute('src');
