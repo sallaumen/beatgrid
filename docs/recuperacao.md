@@ -7,6 +7,12 @@ devolve o arquivo se o registro da adoção, o catálogo e os bytes no disco
 ainda concordam. Uma adoção antiga sem essa prova exige conferência manual.
 Uma nova varredura sozinha nunca autoriza a devolução.
 
+O recibo de cada aba identifica a operação que criou o botão. Se a faixa
+voltar a ficar ausente e for reparada de novo, use o recibo mais recente.
+Isso vale mesmo que o nome e os bytes sejam idênticos. Para uma cópia
+já identificada na quarentena, a adoção confere também se os bytes ainda
+correspondem à assinatura registrada.
+
 ## Ganho e espaço em disco
 
 Cada aplicação de ganho registra a assinatura do original e a da versão

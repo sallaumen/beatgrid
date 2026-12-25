@@ -360,7 +360,7 @@ defmodule Beatgrid.Operations do
     with {_gain, ""} <- Float.parse(gain_string || ""),
          %{} = track <- Tracks.get(op.track_id) do
       case latest_gain_operation(track.id) do
-        %Operation{id: ^id} -> undo_current_gain(track, op)
+        %Operation{id: ^id} = current -> undo_current_gain(track, current)
         _stale_gain -> :failed
       end
     else

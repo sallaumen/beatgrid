@@ -170,7 +170,7 @@ defmodule Beatgrid.Operations.OperationQuery do
   def adopted_since?(%Operation{} = op) do
     Repo.exists?(
       from o in Operation,
-        where: o.track_id == ^op.track_id and o.kind == :adopt,
+        where: o.track_id == ^op.track_id and o.kind == :adopt and o.id != ^op.id,
         where: ^at_or_after(op)
     )
   end

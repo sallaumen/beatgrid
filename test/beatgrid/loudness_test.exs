@@ -991,6 +991,24 @@ defmodule Beatgrid.LoudnessTest do
     end
 
     @tag :tmp_dir
+    test "retention leaves a substituted intermediate and its neighbours intact", %{tmp_dir: root} do
+      track = insert(:track, rel_path: "_Inbox/replaced.mp3")
+      write_library_file(root, track.rel_path, "original")
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+      stub(GainApplierMock, :apply, fn path, _ -> File.write(path, File.read!(path) <> "+") end)
+
+      for _ <- 1..2, do: assert({:ok, _} = Loudness.apply_gain(track))
+      saved = Operations.latest_gain_backup(track.id)
+      sibling = Path.join(Path.dirname(saved), "another.mp3")
+      write_library_file(root, saved, "replacement")
+      write_library_file(root, sibling, "unrelated")
+
+      for _ <- 1..2, do: assert({:ok, _} = Loudness.apply_gain(track))
+      assert File.read!(Path.join(root, saved)) == "replacement"
+      assert File.read!(Path.join(root, sibling)) == "unrelated"
+    end
+
+    @tag :tmp_dir
     test "prunes only a derived backup beyond the retention cap", %{tmp_dir: root} do
       prev = Application.get_env(:beatgrid, Beatgrid.Loudness)
 

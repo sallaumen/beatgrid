@@ -330,7 +330,7 @@ defmodule Beatgrid.Rescue do
            {:ok, adopted} <- Tracks.replace_recording(current, facts),
            {:ok, _job} <- LoudnessWorker.enqueue(current.id),
            {:ok, _job} <- AnalyzeWorker.enqueue(current.id, prepare: true),
-           {:ok, _op} <-
+           {:ok, receipt} <-
              Operations.record(%{
                track_id: current.id,
                kind: :adopt,
@@ -340,7 +340,7 @@ defmodule Beatgrid.Rescue do
                batch_id: Uniq.UUID.uuid7()
              }),
            :ok <- transfer(candidate.rel, current.rel_path, Map.get(candidate, :version)) do
-        {:ok, adopted}
+        {:ok, %{adopted | adoption_id: receipt.id}}
       else
         {:error, _reason} = error -> error
         _gone -> {:error, :source_missing}
@@ -371,6 +371,8 @@ defmodule Beatgrid.Rescue do
 
   defp retire_copy(%{track: twin}, ghost, facts) do
     with %Track{status: :quarantined} = locked <- Tracks.lock_at_path(twin.id, twin.rel_path),
+         true <- locked.content_sha256 == twin.content_sha256,
+         true <- is_nil(locked.content_sha256) or locked.content_sha256 == facts.content_sha256,
          {:ok, seats} <- Sets.adopt_memberships(locked.id, ghost.id),
          {:ok, _row} <-
            Tracks.update(locked, %{status: :missing, content_sha256: facts.content_sha256}) do
@@ -402,7 +404,6 @@ defmodule Beatgrid.Rescue do
   defp return_twin(rel, current) do
     case Tracks.get_by_path(rel) do
       %Track{status: :missing} = twin -> restore_twin(twin, current)
-      nil when current.loudness_measurement_origin == :restore_backup -> {:error, :copy_changed}
       nil -> {:ok, nil}
       _ -> {:error, :path_changed}
     end
@@ -432,10 +433,13 @@ defmodule Beatgrid.Rescue do
       else: {:error, :copy_changed}
   end
 
-  @doc "Undoes the track's latest adoption through its recorded operation."
+  @doc "Undoes an adoption. A receipt can only undo the exact operation that issued it."
   @spec undo_adoption(Track.t()) :: {:ok, Track.t()} | {:error, :no_adoption | :undo_failed}
-  def undo_adoption(%Track{id: id}) do
+  def undo_adoption(%Track{id: id, adoption_id: receipt}) do
     case Operations.latest_adoption(id) do
+      %Operation{id: other} when is_binary(receipt) and receipt != other ->
+        {:error, :undo_failed}
+
       %Operation{status: :applied} = operation ->
         if Operations.undo_operation(operation) == :undone,
           do: {:ok, Tracks.get(id)},

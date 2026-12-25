@@ -5,8 +5,8 @@ defmodule Beatgrid.Repo.Migrations.BindAdoptedRecordings do
   # or the order of two operations in the same millisecond.
   def up do
     alter table(:operations) do
-      add_if_not_exists :recording_sha256, :string
-      add_if_not_exists :source_sha256, :string
+      add_if_not_exists :recording_sha256, :text
+      add_if_not_exists :source_sha256, :text
       add_if_not_exists :recorded_order, :bigint
     end
 
@@ -18,8 +18,8 @@ defmodule Beatgrid.Repo.Migrations.BindAdoptedRecordings do
   def down do
     alter table(:operations) do
       remove_if_exists :recorded_order, :bigint
-      remove_if_exists :source_sha256, :string
-      remove_if_exists :recording_sha256, :string
+      remove_if_exists :source_sha256, :text
+      remove_if_exists :recording_sha256, :text
     end
   end
 end

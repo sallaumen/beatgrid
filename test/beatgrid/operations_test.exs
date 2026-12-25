@@ -150,6 +150,7 @@ defmodule Beatgrid.OperationsTest do
       record_at_tick(track, :adopt, @earlier)
       last = record_at_tick(track, :adopt, @later)
       assert Operations.latest_adoption(track.id).id == last.id
+      refute Operations.adopted_since?(last)
     end
   end
 
