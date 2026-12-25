@@ -59,6 +59,29 @@ defmodule Beatgrid.Audio.FfprobeTest do
       {:ok, audio: audio, executable: Path.join(dir, "ffprobe")}
     end
 
+    test "a relative name beginning with a dash is a single input, not an option", %{
+      tmp_dir: dir,
+      executable: bin
+    } do
+      write_script(bin, """
+      previous=
+      for arg; do
+        if [ "$previous" = "-i" ] && [ "$arg" = "-Ação [2] d'água.wav" ]; then
+          echo '{"streams":[{"codec_type":"audio","codec_name":"pcm_s16le"}],"format":{"format_name":"wav"}}'
+          exit 0
+        fi
+        previous=$arg
+      done
+      exit 2
+      """)
+
+      File.cd!(dir, fn ->
+        path = "-Ação [2] d'água.wav"
+        File.write!(path, "fixture")
+        assert {:ok, %Metadata{format_name: "wav"}} = Ffprobe.read_metadata(path)
+      end)
+    end
+
     test "retains the nonzero and malformed-output error contracts", %{
       audio: audio,
       executable: bin
