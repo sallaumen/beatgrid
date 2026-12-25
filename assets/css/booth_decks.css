@@ -593,7 +593,7 @@
 
 /* Source selection shares these live controls with the full instrument.
    The right-hand clock and keys keep their slots when the recording changes. */
-#dj-booth[data-source-focus="true"] {
+#dj-booth:is([data-source-focus="true"],[data-source-focus="night"]) {
   & [data-mixing-only],
   & .booth-deck-track [data-version-path] { display: none; }
 
@@ -666,7 +666,7 @@
 }
 
 @container deck-face (min-width: 35rem) {
-  #dj-booth[data-source-focus="true"] {
+  #dj-booth:is([data-source-focus="true"],[data-source-focus="night"]) {
     & .booth-deck-track a { font-size: var(--text-heading); }
     & .booth-deck-readout-number { font-size: var(--text-title); }
     & .booth-deck-instrument {

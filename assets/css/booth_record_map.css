@@ -80,9 +80,9 @@
 .dj-record-map:has(input:hover:enabled) .dj-record-caption { color: var(--text-primary); }
 
 @media (min-width: 64rem) and (min-height: 36rem) {
-  .dj-booth[data-source-focus="true"] .dj-wave-lane { grid-template-columns: 5.75rem minmax(0, 1fr); }
-  .dj-booth[data-source-focus="true"] .dj-wave-canvas { display: none; }
-  .dj-booth[data-source-focus="true"] .dj-record-map {
+  .dj-booth:is([data-source-focus="true"],[data-source-focus="night"]) .dj-wave-lane { grid-template-columns: 5.75rem minmax(0, 1fr); }
+  .dj-booth:is([data-source-focus="true"],[data-source-focus="night"]) .dj-wave-canvas { display: none; }
+  .dj-booth:is([data-source-focus="true"],[data-source-focus="night"]) .dj-record-map {
     height: clamp(1.75rem, 4dvh, 3rem);
     border-inline-start: 0;
   }
