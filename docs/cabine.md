@@ -64,6 +64,6 @@ ENGINE_SESSIONS=300 node --test test/js/dj_engine_sessions.test.mjs
 
 O primeiro confere se servidor e navegador concordam sobre o que está no ar e o que vem depois. O segundo confere que a sala nunca fica muda por engano e que uma música sozinha no ar toca inteira, sem resto de efeito. Quando um falha, ele mostra a semente e os últimos gestos. No CI de cada PR as noites são sempre as mesmas; de madrugada, `.github/workflows/nights.yml` toca noites inéditas.
 
-Um terceiro, `whole_booth_test.exs`, junta servidor, console e motor de verdade na mesma noite e acha o que cai entre eles. É mais lento, precisa de Node e jsdom, e roda só de madrugada (o próprio arquivo diz como repetir uma noite).
+Um terceiro, `whole_booth_test.exs`, junta servidor, console e motor de verdade na mesma noite e acha o que cai entre eles. Em cada PR, ele toca as noites 1 a 8. De madrugada, toca 100 noites novas. O próprio arquivo explica como repetir uma noite com Node e jsdom.
 
 Nenhum deles ouve o som. Mudança de timbre, volume ou eco pede ouvido, na cabine.

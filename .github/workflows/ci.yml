@@ -165,6 +165,14 @@ jobs:
       - run: mix deps.get --check-locked
       - run: mix compile --warnings-as-errors
       - run: mix ecto.create --quiet && mix ecto.migrate --quiet
+
+      - name: Play eight fixed nights on the whole booth
+        env:
+          JSDOM_MODULE: ${{ github.workspace }}/../jsdom/node_modules/jsdom
+        run: |
+          npm install --no-save --no-package-lock --prefix "$GITHUB_WORKSPACE/../jsdom" jsdom@26.1.0
+          BOOTH_SEED=1 BOOTH_SESSIONS=8 mix test --only whole_booth test/beatgrid_web/live/whole_booth_test.exs
+
       - run: mix assets.setup && mix assets.build
 
       - name: Download a request while a set plays in WebKit
