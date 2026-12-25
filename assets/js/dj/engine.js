@@ -862,6 +862,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     firedForTrack: null, // dedupes transition vs ended for one boundary
     rescue: null, // outgoing load that can still be brought back
     pendingEntry: null, // receiving deck reserved until its entry starts
+    dropBetween: false, // that entry is a drop into a record that already plays
     cancelEntry: null, // revokes an entry waiting for media playback
     waitingForNext: false, // the outgoing ended before the authorized preload was ready
     lastFireAt: null, // performance.now() of the last fired transition
@@ -1357,6 +1358,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (deck.cueState) return
       // The muted backup may have paused first, while the recording still sounded.
       if (deck.id !== state.activeDeck) {
+        // A drop back to it cannot land any more: the record on air goes on.
+        if (state.pendingEntry === deck.id) state.cancelEntry?.()
         if (state.autoOn) openOnAir()
         return releaseDeck(deck)
       }
@@ -1676,6 +1679,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       return
     }
     const wasPlaying = to.audible()
+    state.dropBetween = delayed && wasPlaying
     const entryMs = to._cued || wasPlaying || toMs == null ? to.platterTime() * 1000 : toMs
     state.pendingEntry = to.id
     if (run === cut) return receiveEntry(from, to, toMs, cue => cut(from, to, cue, event))
@@ -2413,6 +2417,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     state.waitingForNext = false
     state.rescue = null
     state.pendingEntry = null
+    state.dropBetween = false
     return ++state.transitionToken
   }
 
@@ -3412,8 +3417,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         return idle // a repeated lookahead cannot revoke a start already requested
       }
       // With both records playing, the next one waits for the outgoing deck: only an
-      // entry reserved on the deck this hint loads has to give way.
-      if (state.pendingEntry === idle) state.cancelEntry?.()
+      // entry reserved on the deck this hint loads has to give way. The console asks on
+      // every frame, so a drop between the two would never land if it gave way as well.
+      if (state.pendingEntry === idle && !state.dropBetween) state.cancelEntry?.()
       // A jog-held, auto-scratching or scratch-DROP-owned deck is IN THE DJ'S
       // HANDS — loading over it would make the release play a different track
       // than the one scratching. The scratch[].active case is the palette
