@@ -904,6 +904,49 @@ defmodule BeatgridWeb.RecSetLiveTest do
   end
 
   @tag :tmp_dir
+  test "a plan or a remix over a finished set can be undone, and Enter never replaces it", %{
+    conn: conn
+  } do
+    seated = for n <- 1..3, do: track_with("8A", 118.0 + n, tag_title: "Baile #{n}")
+    for n <- 4..8, do: track_with("8A", 118.0 + n, tag_title: "Acervo #{n}")
+    {:ok, set} = Sets.create_filled("Baile", seated)
+    {:ok, _} = Sets.connect(set, List.last(seated), %{"type" => "echo"})
+    before = Sets.entries(set)
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+    open_panel(view, "plan")
+
+    # A browser submits Enter with the first button of the form.
+    assert view
+           |> render()
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.query("#plan-set-form button[name=fill_mode]")
+           |> LazyHTML.attribute("value") == ["append", "replace"]
+
+    plan = fn mode ->
+      view
+      |> form("#plan-set-form", %{mode: "tracks", track_count: "4"})
+      |> render_submit(%{fill_mode: mode})
+    end
+
+    remix = fn -> view |> element("button[phx-click=remix]") |> render_click() end
+
+    for {edit, notice} <- [
+          {fn -> plan.("replace") end, "O plano substituiu as faixas do set."},
+          {fn -> plan.("append") end, "O plano adicionou faixas ao set."},
+          {remix, "O remix refez a ordem e as passagens."}
+        ] do
+      edit.()
+      render_async(view, 10_000)
+      refute Sets.entries(set) == before
+      assert has_element?(view, "#set-removed", notice)
+
+      view |> element("#set-undo-remove", "Desfazer") |> render_click()
+      assert Sets.entries(set) == before
+      refute has_element?(view, "#set-removed")
+    end
+  end
+
+  @tag :tmp_dir
   test "Planejar set builds a full arc-shaped, connected set", %{conn: conn} do
     for i <- 0..14, do: track_with("8A", 118.0 + i, tag_title: "T#{i}")
 

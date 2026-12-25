@@ -636,7 +636,7 @@ defmodule BeatgridWeb.RecSetLive do
         %{"set_id" => id, "token" => token},
         %{assigns: %{set: %{id: id} = set, removal: %{token: token} = removal}} = socket
       ) do
-    case Sets.restore(set, removal.entries, removal.order) do
+    case undo_edit(set, removal) do
       :ok ->
         {:noreply, socket |> assign(:removal, nil) |> reload()}
 
@@ -645,7 +645,7 @@ defmodule BeatgridWeb.RecSetLive do
          socket
          |> assign(:removal, nil)
          |> reload()
-         |> put_flash(:error, "A ordem do set mudou. Não foi possível desfazer a remoção.")}
+         |> put_flash(:error, "A ordem do set mudou. Não foi possível desfazer.")}
 
       {:error, %Beatgrid.Error{code: :set_not_found}} ->
         {:noreply, missing_set(socket)}
@@ -655,7 +655,7 @@ defmodule BeatgridWeb.RecSetLive do
          socket
          |> assign(:removal, nil)
          |> reload()
-         |> put_flash(:error, "Não foi possível desfazer: a faixa saiu da biblioteca.")}
+         |> put_flash(:error, "Não foi possível desfazer: uma faixa saiu da biblioteca.")}
     end
   end
 
@@ -1229,6 +1229,10 @@ defmodule BeatgridWeb.RecSetLive do
     end
   end
 
+  # A removal gives seats back; a plan or a remix gives the whole order back.
+  defp undo_edit(set, %{notice: _} = rewrite), do: Sets.restore_all(set, rewrite)
+  defp undo_edit(set, removal), do: Sets.restore(set, removal.entries, removal.order)
+
   defp move_block(socket, ids, position) do
     case Sets.move_block(socket.assigns.set, ids, position) do
       {:ok, _position} ->
@@ -1342,14 +1346,40 @@ defmodule BeatgridWeb.RecSetLive do
     case socket.assigns.set do
       %{id: ^id} ->
         case Sets.get(id) do
-          nil -> {:noreply, missing_set(socket)}
-          set -> {:noreply, socket |> load_set(set) |> finish_set_operation(action, verb, result)}
+          nil ->
+            {:noreply, missing_set(socket)}
+
+          set ->
+            {:noreply,
+             socket
+             |> offer_undo(rewrite_notice(action, verb), result)
+             |> load_set(set)
+             |> finish_set_operation(action, verb, result)}
         end
 
       _ ->
         {:noreply, socket}
     end
   end
+
+  # `load_set/2` withdraws the offer when another edit already changed the order.
+  defp offer_undo(socket, notice, {:ok, {:ok, %{entries: [_ | _]} = rewrite}}) do
+    assign(
+      socket,
+      :removal,
+      Map.merge(rewrite, %{notice: notice, token: Ecto.UUID.generate()})
+    )
+  end
+
+  defp offer_undo(socket, _notice, _empty_or_failed), do: socket
+
+  defp rewrite_notice(:remix, _verb), do: "O remix refez a ordem e as passagens."
+  defp rewrite_notice(:plan, "estendido"), do: "O plano adicionou faixas ao set."
+  defp rewrite_notice(:plan, _verb), do: "O plano substituiu as faixas do set."
+
+  defp undo_notice(%{notice: notice}), do: notice
+  defp undo_notice(%{entries: [_]}), do: "Faixa removida do set."
+  defp undo_notice(%{entries: entries}), do: "#{length(entries)} faixas removidas do set."
 
   defp finish_set_operation(socket, :plan, verb, {:ok, {:ok, _set}}) do
     put_flash(
@@ -2214,11 +2244,7 @@ defmodule BeatgridWeb.RecSetLive do
                   role="status"
                   class="flex items-center gap-3"
                 >
-                  <span>
-                    {if length(@removal.entries) == 1,
-                      do: "Faixa removida do set.",
-                      else: "#{length(@removal.entries)} faixas removidas do set."}
-                  </span>
+                  <span>{undo_notice(@removal)}</span>
                   <button
                     type="button"
                     id="set-undo-remove"
@@ -2234,7 +2260,7 @@ defmodule BeatgridWeb.RecSetLive do
                     phx-click="dismiss_removed"
                     phx-value-token={@removal.token}
                     phx-value-set_id={@set.id}
-                    aria-label="Fechar aviso de remoção"
+                    aria-label="Fechar aviso"
                     class="ml-auto grid size-7 place-items-center rounded-sm text-ink-muted hover:text-ink"
                   ><span class="hero-x-mark size-4" aria-hidden="true" /></button>
                 </div>
@@ -3296,15 +3322,8 @@ defmodule BeatgridWeb.RecSetLive do
         </div>
       </fieldset>
 
+      <%!-- Enter in any field submits with the first button: it must never replace the set. --%>
       <div class="flex items-center gap-2 pt-1">
-        <button
-          name="fill_mode"
-          value="replace"
-          disabled={@planning?}
-          class="booth-feedback booth-press flex-1 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
-        >
-          {if @planning?, do: "Planejando…", else: "Refazer"}
-        </button>
         <button
           name="fill_mode"
           value="append"
@@ -3312,6 +3331,14 @@ defmodule BeatgridWeb.RecSetLive do
           class="booth-feedback booth-press flex-1 rounded-md border border-white/12 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:border-primary/40 hover:text-ink disabled:opacity-40"
         >
           Adicionar
+        </button>
+        <button
+          name="fill_mode"
+          value="replace"
+          disabled={@planning?}
+          class="booth-feedback booth-press flex-1 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
+        >
+          {if @planning?, do: "Planejando…", else: "Refazer"}
         </button>
       </div>
     </form>

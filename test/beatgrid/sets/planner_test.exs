@@ -34,7 +34,10 @@ defmodule Beatgrid.Sets.PlannerTest do
     id = set.id
     Sets.subscribe_set(id)
 
-    assert {:ok, %{id: ^id}} = plan(set, %{"mode" => "tracks", "track_count" => "12"})
+    assert {:ok, %{entries: [], order: order}} =
+             plan(set, %{"mode" => "tracks", "track_count" => "12"})
+
+    assert order == Enum.map(Sets.tracks(set), & &1.id)
 
     assert_receive {:set_changed, ^id}, 500
     assert length(Sets.entries(set)) == 12
