@@ -248,6 +248,11 @@ class Station:
         self.mix("deps.get", "--check-locked")
         self.mix("assets.setup")
         self.mix("assets.build")
+        self.assets = {}
+        for path in ("/assets/js/app.js", "/assets/css/app.css"):
+            data = (self.root / ("priv/static" + path)).read_bytes()
+            require(data, "Um dos arquivos da tela está vazio.")
+            self.assets[path] = data
 
     def config(self, db):
         return f"""
@@ -296,6 +301,11 @@ class Station:
             connection.request("GET", "/")
             response = connection.getresponse()
             require(response.status == 200 and b"phx-" in response.read(), "A Biblioteca não respondeu.")
+            for path, expected in self.assets.items():
+                connection.request("GET", path)
+                response = connection.getresponse()
+                require(response.status == 200 and response.read() == expected,
+                        "A tela chegou incompleta. Falhou a conferência de " + path + ".")
         finally:
             connection.close()
 
@@ -304,7 +314,7 @@ class Station:
           endpoint = BeatgridWeb.Endpoint
           config = Application.fetch_env!(:beatgrid, endpoint)
           config = Keyword.merge(config, http: [ip: {{127,0,0,1}}, port: {self.port}], server: true,
-            watchers: [], code_reloader: false)
+            watchers: [])
           Application.put_env(:beatgrid, endpoint, config)
           backup? = Application.get_env(:beatgrid, :backup_catch_up_on_boot, true)
           quiet? = Application.get_env(:beatgrid, :quiet_on_boot, true)
@@ -429,7 +439,7 @@ def main():
         if not station.update():
             return 1
         try:
-            print(f"Atualização concluída. Abra http://127.0.0.1:{station.port}.")
+            print(f"Atualização concluída. Abra http://localhost:{station.port}/")
             print("Banco anterior guardado:", station.previous)
             print("Mantenha esta janela aberta. Para parar a cabine, pressione Ctrl+C.")
             return station.server.wait()
