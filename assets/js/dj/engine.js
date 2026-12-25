@@ -3582,7 +3582,15 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         deck.dry.gain.linearRampToValueAtTime(1, now + 0.2)
         deck.bass.gain.linearRampToValueAtTime(0, now + 0.15)
         if (!latchPreview || (!deck.audible() && !deck.playPending)) {
-          startPlatter(deck)
+          // The failed backup will never reach canplay. At the end, PLAY restarts
+          // the decoded record just as it would a native one (whole booth 7243).
+          if (deck.el.error) {
+            const head = deck.ended() ? 0 : deck.platterTime()
+            if (!playCachedCue(deck, head)) {
+              return emit("deckError", {deck: deckId, trackId: deck.trackId, wasPlaying: false})
+            }
+            deck.followRecording()
+          } else startPlatter(deck)
         }
         startOnFloor(deck)
       }
