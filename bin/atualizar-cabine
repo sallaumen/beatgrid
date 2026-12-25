@@ -316,10 +316,11 @@ class Station:
                                FROM public."{name}" t""")
         return self.query(db, " UNION ALL ".join(checks) + " ORDER BY 1")
 
-    def state(self):
-        """The library in use, with the migrations it has."""
-        versions = self.query(self.database, "SELECT version FROM schema_migrations").splitlines()
-        return "\n".join([*sorted(versions), self.inventory(self.database)])
+    def state(self, db=None):
+        """A library, by default the one in use, with the migrations it has."""
+        db = db or self.database
+        versions = self.query(db, "SELECT version FROM schema_migrations").splitlines()
+        return "\n".join([*sorted(versions), self.inventory(db)])
 
     def snapshot(self, db):
         values = self.query(db, """
@@ -635,6 +636,86 @@ class Station:
             if rel in self.existed:
                 require(dest.is_dir(), "Falta uma pasta da versão anterior.")
 
+    def closed_runs(self):
+        """Finished attempts of this very installation, oldest first, read from their journals."""
+        here = (self.database, self.db_port, self.cluster())
+        runs = []
+        for folder in self.base.iterdir():
+            journal = folder / "closed.json"
+            if (not re.fullmatch("[a-f0-9]{16}", folder.name) or folder.is_symlink()
+                    or journal.is_symlink() or not journal.is_file()):
+                continue
+            with contextlib.suppress(ValueError, KeyError, TypeError):
+                data = json.loads(journal.read_text())
+                if data["tag"] == folder.name and (data["database"], data["port"], data["cluster"]) == here:
+                    runs.append((journal.stat().st_mtime, folder, data))
+        return [(folder, data) for _, folder, data in sorted(runs, key=lambda run: run[0])]
+
+    def spare(self, folder, data):
+        """The database of a finished attempt, if its journal proves that nobody needs it."""
+        late = data["phase"] in ("activate", "boot", "verify")
+        if data["phase"] == "committed":
+            name, oid, known = "beatgrid_previous_" + folder.name, data["original"], data.get("opened")
+        else:
+            name, oid, known = "beatgrid_candidate_" + folder.name, data["candidate"], data.get("migrated")
+            if (folder / "mudancas-guardadas").exists():
+                return None
+        if not oid or self.oid(name) != oid:
+            return None
+        if data["phase"] == "committed":
+            dump = folder / "biblioteca.dump"
+            if not known or not dump.is_file() or not dump.stat().st_size or self.state(name) != known:
+                return None
+        elif late and (not known or self.inventory(name) != known):
+            return None
+        return name
+
+    def leftovers(self):
+        runs = self.closed_runs()
+        newest = [folder for folder, data in runs if data["phase"] == "committed"][-1:]
+        found = []
+        for folder, data in runs:
+            # Closed as "kept", the library in use may be this attempt's own copy.
+            if folder in newest or data["phase"] not in (*STEPS, "committed"):
+                continue
+            name = self.spare(folder, data)
+            builds = [path for path in sorted(folder.iterdir()) if path.is_dir() and not path.is_symlink()
+                      and re.fullmatch("(failed-)?(deps|_build|assets)", path.name)]
+            if name or builds:
+                size = sum(os.lstat(os.path.join(where, file)).st_size for path in builds
+                           for where, _, files in os.walk(path) for file in files)
+                if name:
+                    size += int(self.query(name, "SELECT pg_database_size(current_database())"))
+                found.append((folder, data, name, builds, size))
+        return found
+
+    def clean(self):
+        self.settings()
+        require(not self.pending.exists(), "Há uma atualização interrompida. Repita antes o comando sem --limpar.")
+        # A booth in development mode reloads its page when these files go.
+        self.stopped()
+        found = self.leftovers()
+        if not found:
+            print("Nenhuma cópia antiga para apagar. A da última atualização sempre fica.")
+            return
+        print("Cópias antigas que ninguém usa:")
+        for folder, data, name, builds, size in found:
+            day = time.strftime("%d/%m/%Y %H:%M", time.localtime((folder / "closed.json").stat().st_mtime))
+            what = "antes da atualização" if data["phase"] == "committed" else "de uma tentativa desfeita"
+            parts = ([f"banco {name}"] if name else []) + [path.name for path in builds]
+            print(f" • {day}, {what}, {size / 1024**2:.0f} MB: " + ", ".join(parts))
+        print("Ficam: a biblioteca em uso, a cópia da última atualização e todo arquivo biblioteca.dump.")
+        if input("Digite APAGAR para apagar só o que está na lista. Não tem volta: ").strip() != "APAGAR":
+            print("Nada foi apagado.")
+            return
+        for folder, data, name, builds, _ in found:
+            if name:
+                require(self.spare(folder, data) == name, "O banco " + name + " mudou. Nada mais foi apagado.")
+                self.query("postgres", f"DROP DATABASE {name}")
+            for path in builds:
+                shutil.rmtree(path)
+        print("Cópias antigas apagadas.")
+
     def completed(self, name):
         print("  OK", flush=True)
 
@@ -682,15 +763,19 @@ class Station:
 
 def main():
     mask = os.umask(0o077)
-    if len(sys.argv) > 2:
+    places = [arg for arg in sys.argv[1:] if arg != "--limpar"]
+    if len(places) > 1:
         raise Refusal("Informe apenas a pasta onde está o projeto.")
-    station = Station(Path(sys.argv[1] if len(sys.argv) == 2 else "."))
+    station = Station(Path(places[0] if places else "."))
     station.mask = mask
     with (station.base / "lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise Refusal("Já há uma atualização em andamento.") from None
+        if "--limpar" in sys.argv[1:]:
+            station.clean()
+            return 0
         print("A cabine pode tocar sem servidor. Pare o som, esvazie a fila, feche as abas e pare o aplicativo.")
         station.confirm = True
         def interrupt(number, _frame):
@@ -706,6 +791,11 @@ def main():
         if not result:
             return 1
         print("Atualização concluída. Banco anterior guardado:", station.previous)
+        with contextlib.suppress(Refusal, OSError, subprocess.TimeoutExpired):
+            size = sum(found[-1] for found in station.leftovers())
+            if size:
+                print(f"Cópias de atualizações antigas ocupam {size / 1024**2:.0f} MB. Para escolher se apaga, "
+                      "pare a cabine e use python3 bin/atualizar-cabine --limpar")
         print(f"Vou abrir a cabine neste Terminal. Espere ela responder em http://localhost:{station.port}/")
         print("Nos outros dias, abra com bin/dev.", flush=True)
         # The booth runs as on any other day: its own settings, queues and permissions. The

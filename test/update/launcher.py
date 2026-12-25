@@ -80,7 +80,7 @@ class LauncherTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             station = Mock(base=Path(tmp), port=4003, root=Path(tmp).resolve())
             opened = []
-            station.update.return_value = True
+            station.update.return_value, station.leftovers.return_value = True, []
             output = io.StringIO()
             main = module["main"]
             with patch.dict(main.__globals__, Station=lambda _: station), patch.object(
@@ -138,6 +138,9 @@ class Toy(Station):
     def mix(self, *args, start=False): pass
 
     def query(self, db, sql):
+        if sql.startswith("DROP DATABASE "):
+            self.rows.pop(self.names.pop(sql.split()[-1]))
+            return ""
         return {"SELECT version FROM schema_migrations": self.applied.get(self.oid(db), "1"),
                 "SELECT pg_database_size(current_database())": "1000"}[sql]
 
@@ -145,8 +148,12 @@ class Toy(Station):
         self.archive.write_bytes(b"PGDMP")
 
     def restore(self):
-        self.names[self.copy], self.candidate_id = "101", "101"
-        self.rows["101"] = list(self.rows["100"])
+        self.candidate_id = str(max(map(int, self.rows)) + 1)
+        self.names[self.copy] = self.candidate_id
+        self.rows[self.candidate_id] = list(self.library())
+
+    def library(self):
+        return self.rows[self.oid(self.database)]
 
     def build(self):
         for rel in self.generated:
@@ -179,7 +186,8 @@ class RecoveryTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix="cabine á ")
         self.addCleanup(tmp.cleanup)
         self.top = Path(tmp.name).resolve()
-        remote, author, self.root = self.top / "remote.git", self.top / "author", self.top / "station"
+        remote, self.author, self.root = self.top / "remote.git", self.top / "author", self.top / "station"
+        author = self.author
         git(self.top, "init", "-q", "--bare", "-b", "main", str(remote))
         git(self.top, "init", "-q", "-b", "main", str(author))
         git(author, "remote", "add", "origin", str(remote))
@@ -270,6 +278,145 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(self.names["beatgrid_dev"], "101")
         self.assertIn(first.previous, output)
 
+    def publish(self, name, text):
+        (self.author / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.author / name).write_text(text)
+        git(self.author, "add", "-A")
+        git(self.author, "commit", "-qm", "next")
+        git(self.author, "push", "-q", "origin", "main")
+
+    def test_nothing_new_leaves_the_booth_alone(self):
+        self.assertIs(self.attempt(self.station())[0], True)
+        before = dict(self.names)
+        result, output = self.attempt(self.station())
+        self.assertIsNone(result)
+        self.assertIn("já está na versão mais nova", output)
+        self.assertEqual(self.names, before)
+
+    def test_the_updater_of_the_new_version_takes_over_before_anything_changes(self):
+        installed = Path(module["__file__"]).read_text()
+        self.publish("bin/atualizar-cabine", installed + "# next\n")
+        app = self.station()
+        with patch("os.execv", side_effect=Outage) as handed, self.assertRaises(Outage):
+            self.attempt(app)
+        script = app.base / "atualizar-cabine"
+        handed.assert_called_once_with(sys.executable, [sys.executable, str(script), str(self.root)])
+        self.assertEqual(script.read_text(), installed + "# next\n")
+        self.assertEqual((git(self.root, "rev-parse", "HEAD"), app.pending.exists()), (self.old, False))
+        self.publish("bin/atualizar-cabine", installed)
+        self.assertIs(self.attempt(self.station())[0], True)
+
+    def test_an_interruption_before_the_code_moved_does_not_block_a_booth_updated_by_hand(self):
+        app = self.station()
+        app.restore = Mock(side_effect=Outage)
+        with self.assertRaises(Outage):
+            self.attempt(app)
+        self.publish("a.ex", "newer")
+        git(self.root, "pull", "-q")
+        result, output = self.attempt(self.station())
+        self.assertIsNone(result)
+        self.assertNotIn("incompleto", output)
+        self.assertIs(self.attempt(self.station())[0], None)
+
+    def test_a_database_that_stops_during_the_way_back_asks_for_the_same_command(self):
+        app = self.station()
+        app.verify = Mock(side_effect=Refusal("changed"))
+        app.rollback = Mock(side_effect=Refusal("Falhou o programa psql."))
+        result, output = self.attempt(app)
+        self.assertIsInstance(result, Refusal)
+        self.assertIn("repita o comando", output)
+        self.assertIsNone(self.attempt(self.station())[0])
+        self.assertEqual((self.names["beatgrid_dev"], git(self.root, "rev-parse", "HEAD")), ("100", self.old))
+
+    def clean(self, answer, **faults):
+        app = self.station()
+        for name, fault in faults.items():
+            setattr(app, name, fault)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), patch("builtins.input", return_value=answer) as asked:
+            try:
+                app.clean()
+            except Refusal as error:
+                print(error)
+        return asked.called, output.getvalue()
+
+    def test_old_copies_go_only_when_the_dj_types_it_and_the_newest_stays(self):
+        first = self.station()
+        self.assertIs(self.attempt(first)[0], True)
+        self.assertEqual(self.clean("APAGAR")[0], False)  # The only way back is not an old copy.
+        self.publish("a.ex", "newer")
+        second = self.station()
+        self.assertIs(self.attempt(second)[0], True)
+        self.library().append("tonight")
+        before = dict(self.names)
+
+        asked, output = self.clean("sim")
+        self.assertTrue(asked)
+        self.assertIn(first.previous, output)
+        self.assertNotIn(second.previous, output)
+        self.assertEqual(self.names, before)
+        self.assertTrue((first.run_dir / "deps").is_dir())
+
+        busy = Mock(side_effect=Refusal("A porta da cabine está ocupada."))
+        self.assertEqual(self.clean("APAGAR", stopped=busy)[0], False)
+        self.assertEqual(self.names, before)
+
+        self.clean("APAGAR")
+        self.assertEqual(set(self.names), {"beatgrid_dev", second.previous})
+        self.assertIn("tonight", self.library())
+        self.assertFalse((first.run_dir / "deps").exists())
+        self.assertTrue(first.archive.is_file() and (second.run_dir / "deps").is_dir())
+        self.assertEqual(self.clean("APAGAR")[0], False)
+
+    def test_the_database_of_an_undone_attempt_is_offered_only_untouched(self):
+        app = self.station()
+        app.verify = Mock(side_effect=Refusal("changed"))
+        self.assertIs(self.attempt(app)[0], False)
+        self.assertIn(app.copy, self.clean("não")[1])
+        copy, note = self.rows[self.names[app.copy]], app.run_dir / "mudancas-guardadas"
+        copy.append("an edit nobody wrote down")
+        self.assertNotIn(app.copy, self.clean("não")[1])
+        copy.pop()
+        note.write_text(app.copy)
+        self.assertNotIn(app.copy, self.clean("não")[1])
+        note.unlink()
+        app.pending.write_text("{}")
+        self.assertIn("Há uma atualização interrompida", self.clean("APAGAR")[1])
+        self.assertIn(app.copy, self.names)
+
+    def test_a_copy_that_may_be_needed_is_never_offered(self):
+        def late():
+            self.library().append("an edit from a forgotten tab")
+            raise Refusal("changed")
+
+        failed = self.station()
+        failed.verify = late
+        self.assertIs(self.attempt(failed)[0], False)
+        used = self.station()
+        self.assertIs(self.attempt(used)[0], True)
+        self.rows[self.names[used.previous]].append("someone opened this one again")
+        self.publish("a.ex", "newer")
+        kept = self.outage()
+        self.library().append("a party on the swapped copy")
+        self.assertIsNone(self.attempt(self.station())[0])
+        self.publish("a.ex", "newest")
+        self.assertIn(failed.copy, self.attempt(self.station())[1])
+        self.assertIn("a party on the swapped copy", self.library())
+        # Another clone's folder, one without a journal, and a link out of here.
+        foreign = kept.base / ("a" * 16)
+        for folder, journal in [(foreign, {"tag": "a" * 16, "phase": "verify", "database": "beatgrid_dev",
+                                           "port": 1, "cluster": "789", "candidate": "100", "original": "100"}),
+                                (kept.base / ("b" * 16), None)]:
+            (folder / "deps").mkdir(parents=True)
+            if journal:
+                (folder / "closed.json").write_text(json.dumps(journal))
+        (kept.base / ("c" * 16)).symlink_to(used.run_dir)
+        before = dict(self.names)
+        _, output = self.clean("APAGAR")
+        self.assertEqual(self.names, before)
+        self.assertTrue((foreign / "deps").is_dir() and (kept.base / ("b" * 16) / "deps").is_dir())
+        self.assertTrue((kept.run_dir / "deps").is_dir())
+
     def test_a_failed_check_says_where_the_later_work_is(self):
         app = self.station()
 
@@ -283,6 +430,8 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(self.library(), ["song"])
         self.assertIn("an edit from a forgotten tab", self.rows[self.names[app.copy]])
         self.assertIn(app.copy, output)
+        # The window may have closed before he read it.
+        self.assertIn(app.copy, self.attempt(self.station())[1])
 
     def test_a_reason_that_passes_asks_for_the_same_command_and_then_goes_back(self):
         self.outage()
@@ -371,7 +520,7 @@ class RecoveryTest(unittest.TestCase):
             app.run(["sh", "-c", "echo 'no route, password postgres' >&2; exit 1"])
         log = app.base / "programas.log"
         self.assertIn(str(log), str(refused.exception))
-        app.run(["sh", "-c", "echo 'port taken, password postgres' >&2"], start=True).wait(5)
+        app.run(["sh", "-c", "echo 'port taken, password postgres'"], start=True).wait(5)
         deadline = time.monotonic() + 5
         while "port taken" not in log.read_text() and time.monotonic() < deadline:
             time.sleep(.05)
