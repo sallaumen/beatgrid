@@ -12,3 +12,13 @@ O teste usa 30 gravações sintéticas e 12 ordens de sete faixas. São 72 escol
 O controle usa os pesos reais de `Sets.next_candidates`. A alternativa de pulso troca os pesos da harmonia e do andamento, de 30 e 8 para 8 e 30. A de avaliação reduz a harmonia a 15 e aumenta a nota de 2 para 17. As demais parcelas ficam iguais.
 
 O Actions executa `test/beatgrid/next_choice_test.exs` em um banco descartável. O passo de comparação usa `test/rigs/compare.mjs` para cobrar os mesmos 72 históricos, listas disponíveis e respostas nas três versões. Procure `CHOICE` no resultado do teste para ver os acertos. Os arquivos de comparação contêm só os números do catálogo sintético.
+
+## Resultado inicial
+
+| Regra | Entre as três | MRR até 12 | Sets com mais acertos que o controle |
+| --- | ---: | ---: | ---: |
+| Atual | 43,06% | 0,420 | — |
+| Mais peso ao pulso | 46,53% | 0,400 | 6 de 12 |
+| Mais peso à nota | 37,50% | 0,340 | 4 de 12 |
+
+O pulso ganhou 3,47 pontos na média e perdeu precisão nas primeiras posições. No grupo que privilegia o tom, os acertos caíram de 87,50% para 29,17%. Nenhuma alternativa passou pelo critério de troca. A regra atual continua. O teste preserva o patamar observado nas duas medidas do controle. Antes de alterar os pesos, repita a comparação com novos sets independentes. Uma música diferente da escolhida também pode funcionar na pista.

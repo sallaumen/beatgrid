@@ -144,6 +144,11 @@ defmodule Beatgrid.NextChoiceTest do
 
     assert length(rows) == 12
 
+    # Protect the measured baseline while allowing better rankings.
+    current = NextChoice.mean(Enum.map(rows, fn {_, scores} -> scores.current end))
+    assert current.hit3 >= 0.43055
+    assert current.mrr12 >= 0.41974
+
     for {name, _} <- policies do
       pairs = for {group, scores} <- rows, do: {group, scores.current, Map.fetch!(scores, name)}
 
