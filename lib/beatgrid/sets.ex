@@ -31,6 +31,7 @@ defmodule Beatgrid.Sets do
     Presets,
     RecSet,
     RecSetQuery,
+    Seam,
     SetTrack,
     TrackConnection,
     TransitionChooser,
@@ -635,6 +636,16 @@ defmodule Beatgrid.Sets do
     else
       timing
     end
+  end
+
+  @doc """
+  Preview each candidate against one reference, including the outgoing side
+  alone under the reference ID. Library rows have their songs preloaded.
+  """
+  @spec seams(Track.t(), [Track.t()]) :: %{Ecto.UUID.t() => Seam.t() | nil}
+  def seams(reference, tracks) do
+    lines = Lyrics.lines_for([reference.id | Enum.map(tracks, & &1.id)])
+    Seam.page(reference, tracks, lines)
   end
 
   @doc """
