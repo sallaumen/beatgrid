@@ -48,6 +48,65 @@ defmodule Beatgrid.Audio.MetadataTest do
       assert m.genre == nil
     end
 
+    test "reports malformed JSON structures as probe errors, not broken audio" do
+      audio = %{"codec_type" => "audio"}
+
+      for data <- [
+            [],
+            nil,
+            %{"streams" => nil},
+            %{"streams" => [false]},
+            %{"streams" => [audio], "format" => []},
+            %{"streams" => [audio], "format" => %{"tags" => "partial"}},
+            %{"streams" => [audio], "format" => %{"tags" => %{"title" => ["partial"]}}}
+          ] do
+        assert {:error, :ffprobe_bad_output} = Metadata.from_ffprobe(data)
+      end
+    end
+
+    test "uses the selected audio timeline when video outlasts the recording" do
+      data = %{
+        "streams" => [
+          %{"codec_type" => "video", "duration" => "6.000"},
+          %{"codec_type" => "audio", "duration" => "3.000"},
+          %{"codec_type" => "audio", "duration" => "5.000"}
+        ],
+        "format" => %{"duration" => "6.000"}
+      }
+
+      assert {:ok, %Metadata{duration_ms: 3000}} = Metadata.from_ffprobe(data)
+    end
+
+    test "does not store partial or negative numeric measurements" do
+      data = %{
+        "streams" => [
+          %{"codec_type" => "audio", "sample_rate" => "44100h", "channels" => -1}
+        ],
+        "format" => %{
+          "duration" => "300.5e",
+          "bit_rate" => "192000x",
+          "tags" => %{"track" => "3/12"}
+        }
+      }
+
+      assert {:ok, metadata} = Metadata.from_ffprobe(data)
+      assert metadata.duration_ms == nil
+      assert metadata.bitrate_kbps == nil
+      assert metadata.sample_rate_hz == nil
+      assert metadata.channels == nil
+      assert metadata.track_no == 3
+    end
+
+    test "rejects numeric values that cannot fit the library columns" do
+      data = %{
+        "streams" => [%{"codec_type" => "audio", "channels" => 3_000_000_000}],
+        "format" => %{"duration" => "1e307", "tags" => %{"track" => "3000000000/3000000001"}}
+      }
+
+      assert {:ok, %Metadata{duration_ms: nil, channels: nil, track_no: nil}} =
+               Metadata.from_ffprobe(data)
+    end
+
     test "returns {:error, :not_audio} when there is no audio stream" do
       json = %{
         "streams" => [%{"codec_type" => "video"}],

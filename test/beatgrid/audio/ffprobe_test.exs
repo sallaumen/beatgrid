@@ -89,8 +89,10 @@ defmodule Beatgrid.Audio.FfprobeTest do
       write_script(bin, "exit 3")
       assert {:error, :ffprobe_failed} = Ffprobe.read_metadata(audio)
 
-      write_script(bin, "printf 'not json'")
-      assert {:error, :ffprobe_bad_output} = Ffprobe.read_metadata(audio)
+      for output <- ["not json", "null", "[]", ~s({"streams":[false]})] do
+        write_script(bin, "printf '%s' '#{output}'")
+        assert {:error, :ffprobe_bad_output} = Ffprobe.read_metadata(audio)
+      end
     end
 
     test "returns a timeout from a stalled command", %{audio: audio, executable: bin} do
