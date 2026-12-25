@@ -89,7 +89,7 @@ defmodule Beatgrid.Video.FrameSampler.FfmpegCliTest do
       assert video == Path.join(actual, "video.webm")
 
       assert {:ok, [frame]} =
-               FfmpegCli.extract_frames(video, %{dir: actual, interval_ms: 30000})
+               FfmpegCli.extract_frames(video, %{dir: actual, interval_ms: 30_000})
 
       assert frame == Path.join(actual, "f00001.jpg")
     end
@@ -108,7 +108,7 @@ defmodule Beatgrid.Video.FrameSampler.FfmpegCliTest do
 
     test "an empty or incomplete frame sequence cannot give the wrong OCR times", %{working: dir} do
       fake(dir, "exit 0")
-      opts = %{dir: dir, interval_ms: 30000}
+      opts = %{dir: dir, interval_ms: 30_000}
       assert {:error, :no_frames} = FfmpegCli.extract_frames("fixture.mp4", opts)
       File.write!(Path.join(dir, "f00001.jpg"), "one")
       File.write!(Path.join(dir, "f00002.jpg"), "")
