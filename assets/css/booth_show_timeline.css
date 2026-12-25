@@ -80,6 +80,14 @@
 @media (pointer: coarse) {
   #dj-show-toggle { min-height: 2.75rem; }
 }
+/* On a phone the gestures get a line of their own, under the switch. */
+@media (width < 40rem) {
+  .dj-show-timeline {
+    grid-template: "arm clock placar history keys" auto "cues cues cues cues cues" auto "axis axis axis axis axis" .5rem /
+      5.75rem minmax(0, 1fr) auto auto auto;
+  }
+  #dj-show-cues { padding: .125rem .625rem .25rem; }
+}
 
 #dj-show-history-toggle { grid-area: history; align-self: stretch; }
 #dj-keys-toggle { grid-area: keys; align-self: stretch; }
