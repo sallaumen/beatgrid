@@ -2777,7 +2777,7 @@ defmodule BeatgridWeb.TrackLive do
         Map.merge(item, %{tone: :idle, state: "Sem voz transcrita"})
 
       true ->
-        Map.merge(item, %{tone: :ok, state: "#{length(lines)} linhas"})
+        Map.merge(item, %{tone: :ok, state: counted(length(lines), "linha", "linhas")})
     end
   end
 
