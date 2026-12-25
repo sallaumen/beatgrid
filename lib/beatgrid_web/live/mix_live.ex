@@ -2,7 +2,7 @@ defmodule BeatgridWeb.MixLive do
   @moduledoc "Curadoria: study one recorded online set — segment timeline + transition map."
   use BeatgridWeb, :live_view
 
-  import BeatgridWeb.MixPresentation, only: [format_clock: 1]
+  import BeatgridWeb.MixPresentation, only: [format_clock: 1, playable?: 1]
   import BeatgridWeb.UI
 
   alias Beatgrid.Library
@@ -33,8 +33,7 @@ defmodule BeatgridWeb.MixLive do
         {:ok,
          assign(socket,
            review_segment_id: first_untitled && first_untitled.id,
-           recordings_path:
-             if(review?, do: ~p"/sets-online?revisao=sem_titulo", else: ~p"/sets-online"),
+           recordings_params: recordings_params(params),
            page_title: mix.title || "Set",
            filter: nil,
            start_at: nil,
@@ -76,6 +75,19 @@ defmodule BeatgridWeb.MixLive do
   end
 
   def handle_params(_params, _uri, socket), do: {:noreply, socket}
+
+  defp recordings_params(%{"revisao" => "sem_titulo"}), do: %{revisao: "sem_titulo"}
+
+  defp recordings_params(params) do
+    if params["t"] || params["recortar"] || params["aba"] == "buscar" do
+      case MixPresentation.wanted_query(params) do
+        "" -> %{aba: "buscar"}
+        query -> %{aba: "buscar", q: query}
+      end
+    else
+      %{}
+    end
+  end
 
   defp parse_start(value) do
     case Integer.parse(to_string(value)) do
@@ -616,7 +628,7 @@ defmodule BeatgridWeb.MixLive do
         >
           <.link
             id="mix-back-recordings"
-            navigate={@recordings_path}
+            navigate={~p"/sets-online?#{@recordings_params}"}
             class="inline-flex w-fit items-center gap-1 text-body-sm text-ink-muted hover:text-ink @min-[80rem]:col-span-full"
           >
             <.icon name="hero-arrow-left-mini" class="size-4" /> Sets gravados
@@ -845,7 +857,7 @@ defmodule BeatgridWeb.MixLive do
                 >
                   <.link
                     id="mix-filter-all"
-                    patch={filter_path(@mix, nil)}
+                    patch={filter_path(@mix, @recordings_params, nil)}
                     aria-current={if is_nil(@filter), do: "true"}
                     class="booth-feedback inline-flex min-h-8 items-center gap-2 rounded-md px-2.5 text-body-sm text-ink-muted hover:text-ink aria-current:bg-surface-2 aria-current:font-semibold aria-current:text-ink"
                   >
@@ -854,7 +866,7 @@ defmodule BeatgridWeb.MixLive do
                   <.link
                     :for={state <- MixPresentation.states()}
                     id={"mix-filter-#{MixPresentation.state_param(state)}"}
-                    patch={filter_path(@mix, state)}
+                    patch={filter_path(@mix, @recordings_params, state)}
                     aria-current={if @filter == state, do: "true"}
                     class="booth-feedback inline-flex min-h-8 items-center gap-2 rounded-md px-2.5 text-body-sm text-ink-muted hover:text-ink aria-current:bg-surface-2 aria-current:font-semibold aria-current:text-ink"
                   >
@@ -1442,7 +1454,10 @@ defmodule BeatgridWeb.MixLive do
               class="mt-4 text-body-sm text-ink-muted"
             >
               Nenhuma faixa nesta situação.
-              <.link patch={filter_path(@mix, nil)} class="text-primary-soft underline">
+              <.link
+                patch={filter_path(@mix, @recordings_params, nil)}
+                class="text-primary-soft underline"
+              >
                 Ver todas
               </.link>
             </p>
@@ -1961,8 +1976,6 @@ defmodule BeatgridWeb.MixLive do
   defp analysis_error(socket, _reason),
     do: {:noreply, put_flash(socket, :error, "Não consegui agendar a análise. Tente de novo.")}
 
-  defp playable?(mix), do: is_nil(mix.audio_deleted_at) and is_binary(mix.audio_path)
-
   # ── Recortes ────────────────────────────────────────────────────────────────
 
   defp recorte_prefill(_mix, nil),
@@ -2219,10 +2232,14 @@ defmodule BeatgridWeb.MixLive do
     |> Enum.map(fn {part, segs} -> {part, Enum.map(segs, &by_segment[&1.id])} end)
   end
 
-  defp filter_path(mix, nil), do: ~p"/sets-online/#{mix.id}"
+  defp filter_path(mix, origin, state) do
+    params = Map.take(origin, [:aba, :q])
 
-  defp filter_path(mix, state),
-    do: ~p"/sets-online/#{mix.id}?situacao=#{MixPresentation.state_param(state)}"
+    params =
+      if state, do: Map.put(params, :situacao, MixPresentation.state_param(state)), else: params
+
+    ~p"/sets-online/#{mix.id}?#{params}"
+  end
 
   defp segment_end(seg, mix), do: seg.end_ms || mix.duration_ms
 

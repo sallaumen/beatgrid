@@ -1845,6 +1845,25 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     end
   end
 
+  test "the record the DJ loaded stays when the one it replaced leaves the queue", %{conn: conn} do
+    {set, [_a, b, c]} = set_with_tracks([{"Sai", 100.0}, {"Ruim", 104.0}, {"Depois", 104.0}])
+    manual = insert(:track, tag_title: "Escolhida", duration_ms: 100_000)
+    {manual_id, c_id} = {manual.id, c.id}
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{})
+
+    render_hook(view, "deck_loaded", %{
+      "deck" => "b",
+      "track_id" => manual.id,
+      "replaced_hint_id" => b.id
+    })
+
+    Beatgrid.Repo.update!(Ecto.Changeset.change(b, status: :quarantined))
+    Sets.broadcast_set_changed(set.id)
+    assert_push_event(view, "dj_hint", %{track: %{id: ^manual_id}, planned_track_id: ^c_id})
+  end
+
   test "saved marker edits reach a loaded deck without loading its audio again", %{conn: conn} do
     {set, [track]} = set_with_tracks([{"Um", 120.0}])
     view = open_console(conn, set)
@@ -3090,6 +3109,25 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       assert html =~ "Fora da biblioteca"
       assert html =~ "O deck B não foi alterado."
       assert has_element?(view, "#dj-queue-track-#{track.id} button[phx-value-deck=b][disabled]")
+    end
+
+    test "Auto passes over records the DJ took out of the library, before and during the set", %{
+      conn: conn
+    } do
+      [gone, a, bad, c] = Enum.map(~w(Saiu Um Dois Três), &titled/1)
+      set = health_set([gone, a, bad, c])
+      Repo.update!(Ecto.Changeset.change(gone, status: :quarantined))
+      view = open_console(conn, set)
+      {a_id, bad_id, c_id} = {a.id, bad.id, c.id}
+
+      render_click(view, "play_set", %{})
+      assert_push_event(view, "dj_load", %{track: %{id: ^a_id}, autoplay: true})
+      assert_push_event(view, "dj_hint", %{planned_track_id: ^bad_id})
+
+      Repo.update!(Ecto.Changeset.change(bad, status: :quarantined))
+      Sets.broadcast_set_changed(set.id)
+      assert_push_event(view, "dj_hint", %{planned_track_id: ^c_id})
+      assert has_element?(view, "#dj-queue-track-#{bad.id}")
     end
 
     test "a problem shows as a chip on the row and counts in the Fila header", %{conn: conn} do
