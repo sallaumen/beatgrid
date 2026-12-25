@@ -18,9 +18,9 @@ defmodule BeatgridWeb.WholeBoothTest do
   import Beatgrid.Factory
   import Phoenix.LiveViewTest
 
+  alias Beatgrid.{GroupSessions, Playback, SetGroups, Sets}
   alias Beatgrid.GroupSessions.Session
   alias Beatgrid.Library.{Track, Tracks}
-  alias Beatgrid.{GroupSessions, Playback, SetGroups, Sets}
 
   @moduletag :whole_booth
   @moduletag timeout: :infinity
