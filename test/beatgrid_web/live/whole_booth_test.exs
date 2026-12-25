@@ -46,6 +46,27 @@ defmodule BeatgridWeb.WholeBoothTest do
     end
   end
 
+  test "a browser refusing to play releases quiet mode until the DJ retries", %{conn: conn} do
+    :rand.seed(:exsss, {1, 0, 0})
+    on_exit(&Playback.deactivate_quiet_mode/0)
+
+    booth =
+      conn
+      |> open_booth(1)
+      |> hand("denyStart", true)
+      |> server("play_set", %{})
+      |> play(3_000)
+
+    refute booth.heard["playing"]
+    refute Playback.quiet_mode_active?()
+    refute assigns(booth).playing?
+
+    retried = booth |> hand("denyStart", false) |> hand("play", "active") |> play(1_000)
+    assert retried.heard["playing"]
+    assert Playback.quiet_mode_active?()
+    assert assigns(retried).playing?
+  end
+
   defp open_booth(conn, seed) do
     tracks = for n <- 1..7, do: track(n)
     sets = for name <- ["S1", "S2"], do: set(name, tracks)

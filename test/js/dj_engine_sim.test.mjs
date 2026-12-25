@@ -496,3 +496,52 @@ test("AUTO off releases a natural rest synchronously and reports its end only on
   assert.deepEqual(ends, ["one"])
   assert.ok(b.paused)
 })
+
+for (const autoplay of [false, true]) {
+  test(`a refused ${autoplay ? "autoplay" : "PLAY"} frees the booth without a pause event`, async t => {
+    const reports = []
+    const {engine, track, a} = await engineRig(t, {
+      playRefused: e => reports.push(["refused", e.deck]),
+      deckFreed: () => { if (!engine.sessionDeck()) reports.push(["idle"]) },
+      deckError: () => reports.push(["bad file"]),
+    })
+    a.play = () => Promise.reject(new DOMException("Gesture required", "NotAllowedError"))
+    engine.loadDeck("a", track("refused"), {autoplay})
+    if (!autoplay) engine.playPause("a")
+    await Promise.resolve()
+    assert.deepEqual(reports, [["refused", "a"], ["idle"]])
+    assert.equal(engine.decks.a.wantsPlayback, false)
+    assert.equal(engine.sessionDeck(), null)
+  })
+}
+
+test("a refusal after a newer PLAY cannot release that session", async t => {
+  let refuse
+  const reports = []
+  const {engine, track, a} = await engineRig(t, {
+    playRefused: () => reports.push("refused"), deckFreed: () => reports.push("idle"),
+  })
+  const play = a.play.bind(a)
+  a.play = () => new Promise((_, reject) => { refuse = reject })
+  engine.loadDeck("a", track("first"), {autoplay: true})
+  a.play = play
+  engine.playPause("a")
+  refuse(new DOMException("Gesture required", "NotAllowedError"))
+  await Promise.resolve()
+  assert.deepEqual(reports, [])
+  assert.equal(engine.sessionDeck(), "a")
+  assert.equal(engine.decks.a.wantsPlayback, true)
+})
+
+test("a second deck denied PLAY leaves the sounding record in charge", async t => {
+  const events = []
+  const {engine, b} = await onAir(t, 9, {
+    deckStarted: e => events.push(e.trackId),
+    deckFreed: () => { if (!engine.sessionDeck()) events.push("idle") },
+  })
+  b.play = () => Promise.reject(new DOMException("Gesture required", "NotAllowedError"))
+  engine.playPause("b")
+  await Promise.resolve()
+  assert.equal(engine.snapshot().activeDeck, "a")
+  assert.deepEqual(events, ["one", "two", "one"])
+})
