@@ -1259,21 +1259,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp reconcile_resync_set(%{assigns: %{set: nil, recover_client_set?: true}} = socket, id)
        when is_binary(id) do
-    with {:ok, uuid} <- Ecto.UUID.cast(id),
-         %{} = set <- BoothQueue.get(uuid) do
-      entries = BoothQueue.entries(set)
-
-      socket
-      |> subscribe_once(set.id)
-      |> assign(
-        set: set,
-        fx_set_profile: BoothQueue.profile(set),
-        entries: entries,
-        place: Place.edited(socket.assigns.place, entries)
-      )
-      |> refresh_night()
-      |> refresh_health()
-      |> push_patch(to: ~p"/discotecagem?set=#{set.id}", replace: true)
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %{} <- BoothQueue.get(id) do
+      socket |> select_set(id) |> push_patch(to: ~p"/discotecagem?set=#{id}", replace: true)
     else
       _ -> sync_client_queue(socket)
     end

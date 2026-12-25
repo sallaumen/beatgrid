@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 assert os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
@@ -49,7 +50,7 @@ class Bench(Station):
             self.query(self.database, "UPDATE tracks SET rating = 9")
         if name == "boot" and self.fault == "after_boot":
             self.query(self.database, "UPDATE tracks SET rating = 5")
-        if name == "verify" and self.fault == "no_release":
+        if name == "verify" and self.fault == "died":
             self.server.terminate()
             self.server.wait(timeout=15)
         if name == "migrate" and self.fault == "late_write":
@@ -95,10 +96,9 @@ class Blackout(Bench):
         super().swap(source, saved)
         self.cut("rename")
 
-    def release(self):
+    def finish(self, phase=None):
         self.cut("commit")
-        super().release()
-        self.cut("live")
+        super().finish(phase)
 
 
 class UpdateTest(unittest.TestCase):
@@ -222,6 +222,14 @@ class UpdateTest(unittest.TestCase):
             self.assertFalse(self.instance().update())
         self.check_old(app)
 
+    def publish(self):
+        # The same tree in another revision. An update needs one.
+        remote = self.root.parent / "upstream.git"
+        new = command("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit-tree",
+                      "main^{tree}", "-p", "main", "-m", "next", cwd=remote)
+        command("git", "update-ref", "refs/heads/main", new, cwd=remote)
+        return new
+
     def blackout(self, phase):
         child = subprocess.run([sys.executable, __file__, "outage", str(self.root), phase])
         self.assertEqual(child.returncode, -signal.SIGKILL, phase)
@@ -293,7 +301,7 @@ class UpdateTest(unittest.TestCase):
                 command("hdiutil", "detach", str(mount))
 
     def test_b_rollback(self):
-        for name in PHASES + ["truncated", "lost_mark", "late_write", "after_boot", "rating_only", "no_release"]:
+        for name in PHASES + ["truncated", "lost_mark", "late_write", "after_boot", "rating_only", "died"]:
             with self.subTest(name=name):
                 app = self.instance(name)
                 try:
@@ -302,7 +310,7 @@ class UpdateTest(unittest.TestCase):
                     app.stop()
                 phase = {
                     "truncated": "backup", "lost_mark": "boot", "late_write": "migrate",
-                    "rating_only": "migrate", "after_boot": "boot", "no_release": "verify",
+                    "rating_only": "migrate", "after_boot": "boot", "died": "verify",
                 }.get(name, name)
                 self.assertEqual(app.events, PHASES[:PHASES.index(phase)+1])
                 if name == "late_write":
@@ -327,9 +335,10 @@ class UpdateTest(unittest.TestCase):
             self.assertEqual(sorted(versions), sorted(app.versions))
             if "20261225003000" in versions:
                 self.assertEqual(app.query(app.database, "SELECT title FROM mixes WHERE wave IS NULL"), "Set gravado")
-            app.health()
+            # The server that proved the new version is gone: bin/dev opens the booth.
+            self.assertIsNone(app.server)
+            app.stopped()
             self.assertTrue(app.archive.is_file())
-            self.assertTrue((app.run_dir / "ready.live").is_file())
             self.assertIn("20261224180000", app.versions)
             self.assertIn("20261224220000", app.versions)
             print("HEALTHY 2 tracks, 1 set, 2 markers and original database retained", flush=True)
@@ -337,48 +346,49 @@ class UpdateTest(unittest.TestCase):
             app.stop()
 
 
-    def test_d_commit_before_release(self):
+    def test_d_committed(self):
+        self.publish()
         self.blackout("commit")
         app = self.instance()
         current = app.oid(app.database)
-        try:
-            self.assertTrue(app.update())
-            self.assertEqual(app.oid(app.database), current)
-            self.assertEqual(app.events, [])
-            self.assertFalse(app.pending.exists())
-            app.health()
-            print("REENTRY OK commit", flush=True)
-        finally:
-            app.stop()
-
-    def test_e_committed(self):
-        self.blackout("live")
-        app = self.instance()
-        current = app.oid(app.database)
-        # The first live worker could have scheduled another job. Its presence
-        # must not strand a committed installation at the old preflight.
+        # The DJ opened the booth with bin/dev before repeating the command. What he did, and
+        # a job still waiting, must not strand an installation that is already finished.
         app.query(app.database, """
           INSERT INTO oban_jobs(queue,worker,state,args,scheduled_at)
-          VALUES ('youtube','Download','scheduled','{}', now() + interval '1 day')
+          VALUES ('youtube','Download','scheduled','{}', now() + interval '1 day');
+          UPDATE tracks SET personal_note='ontem';
         """)
-        try:
-            self.assertTrue(app.update())
-            self.assertEqual(app.oid(app.database), current)
-            app.original = self.columns
-            self.assertEqual(app.snapshot(app.database), self.baseline)
-            self.assertEqual(app.events, [])
-            self.assertFalse(app.pending.exists())
-            app.health()
-            self.assertEqual(app.query(app.database, "SELECT count(*) FROM oban_jobs WHERE worker='Download'"), "1")
-            print("REENTRY OK live with queued work", flush=True)
-        finally:
-            app.stop()
+        self.assertTrue(app.update())
+        self.assertEqual(app.oid(app.database), current)
+        self.assertEqual(app.query(app.database, "SELECT count(*) FROM tracks WHERE personal_note='ontem'"), "2")
+        self.assertEqual(app.events, [])
+        self.assertFalse(app.pending.exists())
+        self.assertEqual(app.query(app.database, "SELECT count(*) FROM oban_jobs WHERE worker='Download'"), "1")
+        with self.assertRaisesRegex(Exception, r"pendente: Download \(scheduled\)"):
+            app.idle()
+        app.query(app.database, "UPDATE tracks SET personal_note=NULL; DELETE FROM oban_jobs WHERE worker='Download'")
+        print("REENTRY OK commit, with work done since", flush=True)
+
+    def test_e_opened_before_the_swap(self):
+        # bin/dev migrates the original database when the code is already the new one.
+        old, new = self.instance().git("rev-parse", "HEAD"), self.publish()
+        self.blackout("build")
+        app = self.instance()
+        current = app.oid(app.database)
+        app.query(app.database, "UPDATE tracks SET personal_note='antes da troca'")
+        self.assertIsNone(app.update())
+        self.assertNotEqual(old, new)
+        self.assertEqual((app.git("rev-parse", "HEAD"), app.oid(app.database)), (new, current))
+        self.assertEqual(app.query(app.database, "SELECT count(*) FROM tracks WHERE personal_note='antes da troca'"), "2")
+        self.assertFalse(app.pending.exists())
+        app.query(app.database, "UPDATE tracks SET personal_note=NULL")
+        print("REENTRY OK library used before the swap", flush=True)
 
     def test_f_used_after_the_outage(self):
         # The computer returns with the databases already swapped and the DJ opens
         # the booth as usual. Repeating the command must not hide that work.
+        self.publish()
         app = self.instance()
-        app.query(app.database, "DELETE FROM oban_jobs WHERE worker='Download'")
         self.blackout("boot")
         current = app.oid(app.database)
         app.query(app.database, "UPDATE tracks SET personal_note='depois da queda'")
@@ -388,6 +398,29 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(app.query(app.previous, "SELECT count(*) FROM tracks WHERE personal_note IS NULL"), "2")
         self.assertFalse(app.pending.exists())
         print("REENTRY OK library used after the outage", flush=True)
+
+    def test_g_old_copies(self):
+        self.publish()
+        app = self.instance()
+        self.assertTrue(app.update())
+        # A database someone opened since is not the copy the journal describes.
+        opened = [data for _, data in app.closed_runs() if data["phase"] == "committed"][-2]
+        name = "beatgrid_previous_" + opened["tag"]
+        offered = {found[2] for found in app.leftovers()}
+        self.assertIn(name, offered)
+        self.assertNotIn(app.previous, offered)
+        self.assertNotIn(app.database, offered)
+        app.query(name, "UPDATE tracks SET rating = 4")
+        self.assertNotIn(name, {found[2] for found in app.leftovers()})
+        app.query(name, "UPDATE tracks SET rating = NULL")
+        kept = app.snapshot(app.database)
+        with unittest.mock.patch("builtins.input", return_value="APAGAR"):
+            app.clean()
+        self.assertEqual(app.oid(name), "")
+        self.assertEqual(app.snapshot(app.database), kept)
+        self.assertNotEqual(app.oid(app.previous), "")
+        self.assertEqual(app.leftovers(), [])
+        print("CLEANUP OK only spare copies", flush=True)
 
 
 if __name__ == "__main__":

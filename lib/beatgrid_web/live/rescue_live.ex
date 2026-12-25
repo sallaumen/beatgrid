@@ -512,7 +512,10 @@ defmodule BeatgridWeb.RescueLive do
   defp adopt_error(:copy_corrupt),
     do: "Esta cópia também não decodifica até o fim. Nada foi trocado."
 
-  defp adopt_error(:copy_changed), do: "Esta cópia mudou. Confira o arquivo e compare de novo."
+  defp adopt_error(:copy_changed),
+    do:
+      "Esta cópia mudou. Se outro programa gravou nela, abra a faixa da cópia e use “Ler este arquivo de novo”."
+
   defp adopt_error(:source_missing), do: adopt_error(:no_candidate)
 
   defp adopt_error(:unverified_copy),

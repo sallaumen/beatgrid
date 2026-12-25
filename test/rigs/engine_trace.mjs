@@ -3,6 +3,7 @@
 // answers ten times a second. engine_diff.sh plays the same nights on two trees and compares.
 import {writeFileSync} from "node:fs"
 import test from "node:test"
+import {ear} from "./ear.mjs"
 import {decode} from "../js/support/decoded_records.mjs"
 const {ROOT, OUT} = process.env, FIRST = Number(process.env.FIRST), COUNT = Number(process.env.COUNT), STEPS = Number(process.env.STEPS || 40)
 const {loadPeaks} = await import(`${ROOT}/assets/js/dj/waveform.js`)
@@ -10,7 +11,14 @@ const {engineRig} = await import(`${ROOT}/test/js/support/sim_rig.mjs`)
 const {SimParam, SimNode} = await import(`${ROOT}/test/js/support/sim_audio.mjs`)
 const LENGTH_S = 30, TICK_MS = 10, KINDS = ["mixed", "breather", "hands", "decoded"]
 const TYPES = ["cut", "fade", "crossfade", "echo", "filter", "bass_swap", "brake", "lowpass", "scratch_cut", "spinback", "chirp", "transform", "scribble"]
-let T = () => {}, nodes = 0
+let T = () => {}, nodes = 0, shared = new Map()
+// Nodes are named by their order in this night. One from an earlier night has no fixed number:
+// a night that ended differently on one tree would rename it in every night after.
+const label = id => {
+  if (id > nodes) return id - nodes
+  if (!shared.has(id)) shared.set(id, `shared${shared.size}`)
+  return shared.get(id)
+}
 // The audio clock goes on from one night to the next: times count from the start of this one.
 let ctx = null, startS = 0
 const TIME_AT = {setValueAtTime: 1, linearRampToValueAtTime: 1, exponentialRampToValueAtTime: 1, setTargetAtTime: 1, cancelScheduledValues: 0}
@@ -18,11 +26,11 @@ for (const [method, at] of Object.entries(TIME_AT)) {
   const real = SimParam.prototype[method]
   SimParam.prototype[method] = function (...args) {
     const said = args.map((arg, i) => typeof arg !== "number" ? String(arg) : i === at ? +(arg - startS).toFixed(6) : arg)
-    T("P", this.name.replace(/#(\d+)/, (_, n) => "#" + (n - nodes)), method, ...said)
+    T("P", this.name.replace(/#(\d+)/, (_, n) => "#" + label(+n)), method, ...said)
     return real.apply(this, args)
   }
 }
-for (const m of ["connect", "disconnect"]) { const f = SimNode.prototype[m]; SimNode.prototype[m] = function (d, ...x) { T("N", m, this.id - nodes, d?.id == null ? String(d) : d.id - nodes); return f.call(this, d, ...x) } }
+for (const m of ["connect", "disconnect"]) { const f = SimNode.prototype[m]; SimNode.prototype[m] = function (d, ...x) { T("N", m, label(this.id), d?.id == null ? String(d) : label(d.id)); return f.call(this, d, ...x) } }
 const dice = seed => { let x = Math.imul(seed, 0x9e3779b9) >>> 0 || 1
   const next = () => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) / 2 ** 32 }
   return {next, pick: l => l[Math.floor(next() * l.length)]} }
@@ -39,7 +47,7 @@ for (let seed = FIRST; seed < FIRST + COUNT; seed++) test(`${seed}`, async t => 
   let engine, armed = null, rig, step = "start"
   const clean = v => JSON.stringify(v, (k, x) => typeof x === "function" ? "fn" : x instanceof SimNode ? "node" : x)
   T = (...a) => out.push(a.join(" "))
-  const sharedNodes = new SimNode({nodes: new Set()}, "probe").id; nodes = sharedNodes
+  const sharedNodes = new SimNode({nodes: new Set()}, "probe").id; nodes = sharedNodes; shared = new Map()
   t.after(() => { T = () => {} })
   const record = n => ({id: decoded ? `d${seed}:${n}` : `r${n}`, src: `r${n}`, title: `r${n}`, duration_ms: LENGTH_S * 1000, bpm: n % 4 ? 90 + n * 5 : null, markers: []})
   const after = id => Number(id.slice(decoded ? id.indexOf(":") + 1 : 1)) % 9 + 1
@@ -70,7 +78,11 @@ for (let seed = FIRST; seed < FIRST + COUNT; seed++) test(`${seed}`, async t => 
   const callbacks = Object.fromEntries(names.map(n => [n, e => { T("E", n, clean(e)); react[n]?.(e) }]))
   startS = ctx?.currentTime ?? 100 // where sim_audio.mjs starts it
   rig = await engineRig(t, callbacks); engine = rig.engine; ctx = rig.ctx
+  // A browser reads a missing delay as 0. The simulated clock does not, and loses another timer for it.
+  const later = globalThis.setTimeout
+  globalThis.setTimeout = (fn, ms = 0, ...rest) => later(fn, ms, ...rest)
   if (decoded) decode(t, ctx)
+  const heard = ear(engine, rig)
   let frame = null
   globalThis.requestAnimationFrame = fn => { frame = fn; return 1 }
   globalThis.cancelAnimationFrame = () => { frame = null }
@@ -91,6 +103,7 @@ for (let seed = FIRST; seed < FIRST + COUNT; seed++) test(`${seed}`, async t => 
     if (decoded && (engine.decks.a.entry || engine.decks.b.entry)) entries++
     rig.ctx.advance(TICK_MS / 1000); t.mock.timers.tick(TICK_MS)
     for (let i = 0; i < 8; i++) await null
+    if (at % 50 === 0) T("H", heard())
     if (at % 100) continue
     const paint = frame; frame = null; paint?.(performance.now())
     for (const el of [rig.a, rig.b]) if (!el.paused) el.dispatchEvent(new Event("timeupdate"))
