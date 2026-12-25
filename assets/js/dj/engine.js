@@ -1695,7 +1695,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
             const onAir = state.activeDeck
             restoreOutgoing(from, to, position, wasPlaying)
             // A blend before this drop had already given the floor to the other record.
-            if (onAir !== from.id) emit("transitionCancelled", {trackId: from.trackId, deck: from.id})
+            if (onAir !== from.id) {
+              if (from.el.error) takeFloor(onAir)
+              else emit("transitionCancelled", {trackId: from.trackId, deck: from.id})
+            }
           } else if (!wasPlaying) to.pause()
         }
       }
