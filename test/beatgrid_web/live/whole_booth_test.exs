@@ -7,8 +7,7 @@ defmodule BeatgridWeb.WholeBoothTest do
   and the set must go on alone for four minutes.
 
   `BoothSessionsTest` and `dj_engine_sessions.test.mjs` are faster and say more about one half.
-  This one finds what falls between them. It needs Node and jsdom, so only
-  `.github/workflows/nights.yml` plays it. To replay a night:
+  This one finds what falls between them. It needs Node and jsdom, so CI runs it separately from the default suite. To replay a night:
 
       npm install --prefix /tmp/jsdom jsdom@26.1.0
       JSDOM_MODULE=/tmp/jsdom/node_modules/jsdom BOOTH_SEED=203 \\
@@ -248,6 +247,7 @@ defmodule BeatgridWeb.WholeBoothTest do
       {"on air", place.on_air, heard["on_air"]},
       {"next", place.armed && place.armed.delivery_id, heard["next"]},
       {"auto", auto?, heard["auto"]},
+      {"loop", place.loop, heard["loop"]},
       {"quiet mode", Playback.quiet_mode_active?(), true}
     ]
   end
