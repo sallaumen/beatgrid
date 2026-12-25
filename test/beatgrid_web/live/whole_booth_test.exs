@@ -250,12 +250,17 @@ defmodule BeatgridWeb.WholeBoothTest do
     booth = play(booth, 30_000)
     booth = if booth.heard["playing"], do: booth, else: server(booth, "play_set", %{})
     booth = play(booth, 1_000)
-    if assigns(booth).place.armed && two_open?(booth), do: goes_on(booth)
+    if can_go_on?(booth), do: goes_on(booth)
   end
 
-  defp two_open?(booth) do
-    open = for %{track: track} <- assigns(booth).entries, track.id not in booth.lost, do: track.id
-    length(open) > 1
+  # A record from outside the set plays and ends there; so does a set with one file left.
+  defp can_go_on?(booth) do
+    %{place: place, entries: entries} = assigns(booth)
+
+    open =
+      for %{track: track} <- entries, track.id not in booth.lost, do: Track.playback_id(track)
+
+    length(open) > 1 && place.armed && place.armed.delivery_id in open
   end
 
   defp goes_on(booth) do
