@@ -46,7 +46,11 @@ the music never lives in this repository.
 
 ### Update on your schedule
 
-Finish your set and let **Fila de tarefas** empty. Choose **Beatgrid → Verificar atualizações…** and review the versions. Choose **Atualizar agora** to download the new version and restart, or **Cancelar** to keep playing. After setup, opening the app skips GitHub entirely. Upgrades save a database copy before migrations. Back up your music separately.
+Finish your set and let **Fila de tarefas** empty. Choose **Beatgrid → Verificar atualizações…** and review the versions. Choose **Atualizar agora** to download the new version and restart, or **Cancelar** to keep playing. After setup, opening the app skips GitHub entirely. Upgrades save a database copy before migrations. To cover disk loss, keep the entire library on another disk.
+
+**Before the party.** Go to **Manutenção → Backup da curadoria**, click **Fazer backup agora** and check that the new backup appears. The archive in `_Backups/DB` stores curation data. Recordings live in the music folders. With the queue empty and the app closed, copy the entire library folder to a separate disk, including `_Backups`. Preserve file names and subfolders.
+
+**After disk loss.** Recover the entire folder into an empty destination. Before importing or reorganizing, restore the matching curation archive into an empty database and check standalone tracks, set order and markers. Ask for help if you are unsure which database will receive the data. The restore command replaces data.
 
 - **Offline**, you can reopen an existing installation and play local files. If setup fails, reconnect and choose **Tentar abrir novamente**.
 - **Encerrar Beatgrid** stops the service. Closing your browser leaves it running. Use **Abrir Beatgrid** or [open the local library](http://localhost:4317/).
