@@ -32,7 +32,9 @@ function booth(t) {
     location: {pathname: "/discotecagem", search: ""},
     MutationObserver: class { observe() {} disconnect() {} },
   })
+  const refuse = {}
   desk.addEventListener("beatgrid:queue", ({detail}) => {
+    if (refuse[detail.track]) return detail.answer({error: refuse[detail.track]})
     queued.push(detail.undo ? "undo " + detail.undo.id : detail.track)
     detail.answer({id: detail.track, position: 2, undo: {set: "dance", id: detail.track, order: [], before: []}})
   })
@@ -55,7 +57,7 @@ function booth(t) {
     hook.updated()
   }
   const key = k => win.dispatchEvent(Object.assign(new Event("keydown", {cancelable: true}), {key: k}))
-  return {el, nodes, mount, show, key, queued, pushes, panel, tick: ms => t.mock.timers.tick(ms)}
+  return {el, nodes, refuse, mount, show, key, queued, pushes, panel, tick: ms => t.mock.timers.tick(ms)}
 }
 
 test("a request nobody answered yet survives a dropped connection", t => {
@@ -122,3 +124,29 @@ test("Modo viagem hears about a request that waits behind the card C would queue
   show(hook, "2", "Segunda")
   assert.equal(toast.textContent, "Chegou “Segunda”.")
 })
+
+for (const [name, setup, said] of [
+  ["whose song is already on air", ({refuse}) => { refuse.Primeira = "Essa é a faixa no ar." }, /no ar/],
+  ["whose file does not play", ({el}) => { el.dataset.missing = "true" }, /não toca/],
+]) {
+  test("in Modo viagem a card " + name + " gives way to the request behind it", t => {
+    const page = booth(t), {el, nodes, mount, show, key, pushes, queued, tick} = page
+    nodes["dj-trip"] = {open: true}
+    const toast = nodes["trip-toast"] = {dataset: {}, textContent: ""}
+    const hook = mount()
+    setup(page)
+    show(hook, "1", "Primeira")
+    const card = el.querySelector(".arrival-card")
+    if (el.dataset.missing) card.querySelector = () => null
+    key("c")
+    tick(60_000)
+    assert.ok(!pushes.some(([event]) => event === "dismiss"), "nobody waits: the card stays for the DJ")
+    el.dataset.waiting = "Segunda"
+    hook.updated()
+    key("c")
+    assert.match(toast.textContent, said)
+    tick(8_000)
+    assert.deepEqual(pushes.filter(([event]) => event === "dismiss"), [["dismiss", {job: "1"}]])
+    assert.deepEqual(queued, [])
+  })
+}
