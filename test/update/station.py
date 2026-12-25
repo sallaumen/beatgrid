@@ -1,5 +1,7 @@
 """Hosted PostgreSQL + real migrations, an old checkout and a loopback-only Phoenix."""
 import os
+import signal
+import sys
 import runpy
 import shutil
 import subprocess
@@ -24,7 +26,7 @@ class Bench(Station):
     port = 48913
 
     def check_origin(self):
-        assert Path(self.git("remote", "get-url", "origin")) == self.root.parent / "upstream.git"
+        assert Path(self.git("remote", "get-url", "origin")).samefile(self.root.parent / "upstream.git")
 
     def build(self):
         # The runner built this exact target. Keep its cache separate from the old checkout.
@@ -54,6 +56,35 @@ class Bench(Station):
             self.query(self.database, "UPDATE tracks SET personal_note = 'late edit'")
 
 
+class Blackout(Bench):
+    def cut(self, phase):
+        if self.fault == phase:
+            # Simulate loss of both processes. Do not unwind Station.update.
+            self.stop()
+            os.kill(os.getpid(), signal.SIGKILL)
+
+    def completed(self, name):
+        self.cut(name)
+        if self.fault == "undo" and name == "activate":
+            raise OSError("undo")
+
+    def git(self, *args):
+        result = super().git(*args)
+        if args[0] == "merge":
+            self.cut("checkout")
+        if args[0] == "reset":
+            self.cut("undo")
+        return result
+
+    def swap(self, source, saved):
+        super().swap(source, saved)
+        self.cut("rename")
+
+    def release(self):
+        super().release()
+        self.cut("live")
+
+
 class UpdateTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -77,6 +108,8 @@ class UpdateTest(unittest.TestCase):
           VALUES ('00000000-0000-4000-8000-000000000001','Ação.wav','Ação.wav','wav',
             ARRAY['{"ms":0,"type":"intro"}','{"ms":1250,"type":"manual"}']::jsonb[], now(), now(), now()),
             (gen_random_uuid(),'B.wav','B.wav','wav','{}', now(), now(), now());
+          INSERT INTO operations(id,track_id,kind,batch_id,inserted_at,updated_at)
+            SELECT gen_random_uuid(),id,'move',gen_random_uuid(),now(),now() FROM tracks;
           INSERT INTO mixes(id,source,source_url,title,status,inserted_at,updated_at)
             VALUES (gen_random_uuid(),'youtube','https://recording.invalid/1','Set gravado','ready',now(),now());
           INSERT INTO rec_sets(id,name,inserted_at,updated_at) VALUES
@@ -113,6 +146,12 @@ class UpdateTest(unittest.TestCase):
         # has not landed on the target branch yet. Only touch the restore.
         app.query(app.copy, "ALTER TABLE mixes ADD COLUMN wave bytea")
         self.assertEqual(app.snapshot(app.copy), self.baseline)
+        app.query(app.copy, "ALTER TABLE operations ADD COLUMN recording_sha256 bytea, ADD COLUMN recorded_order bigint")
+        self.assertEqual(app.snapshot(app.copy), self.baseline)
+        for column, value in [("recording_sha256", "decode('00','hex')"), ("recorded_order", "0")]:
+            app.query(app.copy, f"UPDATE operations SET {column}={value}")
+            self.assertNotEqual(app.snapshot(app.copy), self.baseline)
+            app.query(app.copy, f"UPDATE operations SET {column}=NULL")
         app.query(app.copy, "UPDATE mixes SET wave=decode('00010203', 'hex')")
         self.assertNotEqual(app.snapshot(app.copy), self.baseline)
         self.check_old(app)
@@ -133,6 +172,68 @@ class UpdateTest(unittest.TestCase):
             s.listen()
             self.assertFalse(self.instance().update())
         self.check_old(app)
+
+    def blackout(self, phase):
+        child = subprocess.run([sys.executable, __file__, "outage", str(self.root), phase])
+        self.assertEqual(child.returncode, -signal.SIGKILL, phase)
+
+    def test_a_outage(self):
+        for name in PHASES + ["checkout", "rename", "undo"]:
+            self.blackout(name)
+            app = self.instance()
+            self.assertTrue(app.pending.is_file())
+            if name == "migrate":
+                readme = self.root / "README.md"
+                content = readme.read_bytes()
+                readme.write_text("local edit")
+                with self.assertRaises(Exception):
+                    self.instance().update()
+                self.assertEqual(readme.read_text(), "local edit")
+                self.assertTrue(app.pending.is_file())
+                readme.write_bytes(content)
+            self.assertIsNone(app.update())
+            self.assertEqual(app.events, [])
+            self.assertFalse(app.pending.exists())
+            self.check_old(app)
+            print("REENTRY OK", name, flush=True)
+
+    def test_a_permissions(self):
+        app = self.instance()
+        app.base.chmod(0o500)
+        try:
+            self.assertFalse(app.update())
+            self.assertEqual(app.events, [])
+        finally:
+            app.base.chmod(0o700)
+        self.check_old(app)
+        print("PERMISSION DENIED OK", flush=True)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS bounded disk image")
+    def test_a_space(self):
+        with tempfile.TemporaryDirectory(prefix="espaço livre ") as tmp:
+            image, mount = Path(tmp) / "test.dmg", Path(tmp) / "cópia"
+            command("hdiutil", "create", "-size", "96m", "-fs", "HFS+", "-volname", "scratch", str(image))
+            command("hdiutil", "attach", "-nobrowse", "-mountpoint", str(mount), str(image))
+            try:
+                self.assertNotEqual(mount.stat().st_dev, mount.parent.stat().st_dev)
+                self.assertLess(shutil.disk_usage(mount).total, 128 * 1024**2)
+                app = self.instance()
+                app.base = mount
+                app.paths(app.tag)
+                with (mount / "padding").open("wb") as out:
+                    for _ in range(128):
+                        if shutil.disk_usage(mount).free < 3 * 1024**2:
+                            break
+                        out.write(b"x" * 1024**2)
+                        out.flush()
+                self.assertLess(shutil.disk_usage(mount).free, 3 * 1024**2)
+                self.assertFalse(app.update())
+                self.assertEqual(app.events, ["inspect"])
+                self.assertFalse(app.pending.exists())
+                self.check_old(app)
+                print("LOW SPACE OK", flush=True)
+            finally:
+                command("hdiutil", "detach", str(mount))
 
     def test_b_rollback(self):
         for name in PHASES + ["truncated", "lost_mark", "late_write", "after_boot", "rating_only", "no_release"]:
@@ -179,5 +280,26 @@ class UpdateTest(unittest.TestCase):
             app.stop()
 
 
+    def test_d_committed(self):
+        self.blackout("live")
+        app = self.instance()
+        current = app.oid(app.database)
+        try:
+            self.assertTrue(app.update())
+            self.assertEqual(app.oid(app.database), current)
+            self.assertEqual(app.snapshot(app.database), self.baseline)
+            self.assertEqual(app.events, [])
+            self.assertFalse(app.pending.exists())
+            app.health()
+            print("REENTRY OK live", flush=True)
+        finally:
+            app.stop()
+
+
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    if sys.argv[1:2] == ["outage"]:
+        instance = Blackout(Path(sys.argv[2]))
+        instance.fault = sys.argv[3]
+        instance.update()
+        sys.exit("outage was not reached")
+    unittest.main(verbosity=2, failfast=True)

@@ -21,7 +21,14 @@ O comando confere a porta, conexões ao banco, tarefas pendentes e a origem Git.
 
 A cópia é um arquivo `biblioteca.dump` na pasta indicada no Terminal. O comando restaura a cópia em outro banco e compara a biblioteca antes de atualizar o código. Só a cópia recebe as migrações. Uma troca de nomes no PostgreSQL preserva o banco original. Com as filas pausadas, a conferência final abre a Biblioteca, compara o JavaScript e o CSS recebidos com os que acabou de compilar, verifica o banco em uso e confere músicas, sets e marcas. A comparação inclui um resumo por tabela dos dados da aplicação. O histórico interno do Oban, a lista de migrações e a data de integridade do arquivo ficam fora desse resumo. A lista de migrações é conferida à parte. Uma coluna nova de forma de onda ainda vazia equivale à coluna ausente. Uma onda já guardada entra na comparação. Marcas são os pontos salvos em `tracks.cue_points`. O áudio fica onde estava. Guarde sua cópia da pasta de músicas em outro disco.
 
-Se uma etapa falhar, o comando encerra o servidor que ele próprio abriu e tenta voltar ao código e ao banco anteriores, com a cabine parada. Se o retorno for confirmado, abra a versão antiga como de costume. Se aparecer **Retorno incompleto**, se faltar energia ou se o processo for encerrado à força, mantenha tudo parado. Preserve a pasta indicada, os bancos `beatgrid_previous_…` e `beatgrid_candidate_…` que existirem e a cópia. Peça ajuda antes de outra tentativa. Não há limpeza automática dos bancos ou das pastas de ensaio.
+### O que aparece no Terminal
+
+- **Atualização concluída**. Abra o endereço indicado, confira os totais e deixe o Terminal aberto.
+- **Versão e banco anteriores mantidos**. A cabine continua parada. Abra a versão anterior ou repita o comando para tentar de novo.
+- **Caiu a energia**. Com o banco ligado e a cabine parada, repita o mesmo comando externo. Ao ler **Atualização interrompida**, espere. Ele volta à versão anterior ou, se já autorizou a abertura das filas, conclui a nova.
+- **Retorno incompleto**. Não abra a cabine. Guarde os bancos, a pasta indicada e a cópia. Peça ajuda.
+
+O registro fica em `.git/station-updates/pending.json`. Não edite o projeto durante a recuperação. A identidade do servidor e dos dois bancos protege contra uma troca indevida. Um Git com alterações incompletas ou uma identidade desconhecida exige conferência manual. O programa guarda os bancos e pastas de cada tentativa. Considere esse espaço antes de repetir. A comparação de operações aceita campos novos de gravação e ordem ainda nulos e confere cada valor preenchido.
 
 ## Mudanças visíveis no intervalo ensaiado
 
