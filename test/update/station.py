@@ -76,6 +76,15 @@ class Blackout(Bench):
             self.cut("undo")
         return result
 
+    def pg(self, binary, db, *args):
+        if self.fault == "partial_backup" and binary == "pg_dump":
+            self.archive.write_bytes(b"PGDMP")
+            self.cut(self.fault)
+        if self.fault == "partial_restore" and binary == "pg_restore":
+            self.query(self.copy, "CREATE TABLE interrupted(id bigint)")
+            self.cut(self.fault)
+        return super().pg(binary, db, *args)
+
     def migrate(self):
         if self.fault == "partial_migration":
             self.query(self.copy, "ALTER TABLE tracks ADD COLUMN interrupted bigint")
@@ -87,6 +96,7 @@ class Blackout(Bench):
         self.cut("rename")
 
     def release(self):
+        self.cut("commit")
         super().release()
         self.cut("live")
 
@@ -152,9 +162,14 @@ class UpdateTest(unittest.TestCase):
         # has not landed on the target branch yet. Only touch the restore.
         app.query(app.copy, "ALTER TABLE mixes ADD COLUMN wave bytea")
         self.assertEqual(app.snapshot(app.copy), self.baseline)
-        app.query(app.copy, "ALTER TABLE operations ADD COLUMN recording_sha256 bytea, ADD COLUMN source_sha256 bytea, ADD COLUMN recorded_order bigint")
+        app.query(app.copy, """
+          ALTER TABLE operations ADD COLUMN recording_sha256 text, ADD COLUMN source_sha256 text,
+            ADD COLUMN recorded_order bigint;
+          CREATE SEQUENCE operations_recorded_order_seq AS bigint OWNED BY operations.recorded_order;
+          ALTER TABLE operations ALTER COLUMN recorded_order SET DEFAULT nextval('operations_recorded_order_seq');
+        """)
         self.assertEqual(app.snapshot(app.copy), self.baseline)
-        for column, value in [("recording_sha256", "decode('00','hex')"), ("source_sha256", "decode('ab','hex')"), ("recorded_order", "0")]:
+        for column, value in [("recording_sha256", "''"), ("source_sha256", "'abc'"), ("recorded_order", "0")]:
             app.query(app.copy, f"UPDATE operations SET {column}={value}")
             self.assertNotEqual(app.snapshot(app.copy), self.baseline)
             app.query(app.copy, f"UPDATE operations SET {column}=NULL")
@@ -184,10 +199,18 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(child.returncode, -signal.SIGKILL, phase)
 
     def test_a_outage(self):
-        for name in PHASES + ["checkout", "partial_migration", "rename", "undo"]:
+        for name in PHASES + ["partial_backup", "partial_restore", "checkout", "partial_migration", "rename", "undo"]:
             self.blackout(name)
             app = self.instance()
             self.assertTrue(app.pending.is_file())
+            if name == "rename":
+                # A different cluster can reuse OIDs. Leave both versions intact.
+                wrong_cluster = self.instance()
+                wrong_cluster.cluster = lambda: "other"
+                with self.assertRaisesRegex(Exception, "Retorno incompleto"):
+                    wrong_cluster.update()
+                self.assertNotEqual(app.oid(app.database), self.old_id)
+                self.assertTrue(app.pending.is_file())
             if name == "migrate":
                 readme = self.root / "README.md"
                 content = readme.read_bytes()
@@ -295,7 +318,21 @@ class UpdateTest(unittest.TestCase):
             app.stop()
 
 
-    def test_d_committed(self):
+    def test_d_commit_before_release(self):
+        self.blackout("commit")
+        app = self.instance()
+        current = app.oid(app.database)
+        try:
+            self.assertTrue(app.update())
+            self.assertEqual(app.oid(app.database), current)
+            self.assertEqual(app.events, [])
+            self.assertFalse(app.pending.exists())
+            app.health()
+            print("REENTRY OK commit", flush=True)
+        finally:
+            app.stop()
+
+    def test_e_committed(self):
         self.blackout("live")
         app = self.instance()
         current = app.oid(app.database)
