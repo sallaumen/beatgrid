@@ -318,6 +318,20 @@ defmodule Beatgrid.MixesSegmentEditsTest do
       assert {second.start_ms, second.end_ms} == {450_000, nil}
     end
 
+    test "undo protects a DJ boundary only when it would remove that segment start", ctx do
+      {:ok, %{segments: [_, song]}} = Mixes.split_segment(ctx.mix, ctx.a.id, 100_000)
+      {:ok, %{undo: undo, segments: [_, second]}} = Mixes.split_segment(ctx.mix, song.id, 200_000)
+
+      {:ok, _} = Mixes.replace_dj_parts(ctx.mix, :manual, [%{start_ms: 200_000, dj_name: "DJ B"}])
+      assert {:error, %Error{code: :dj_boundary}} = Mixes.undo_segment_edit(ctx.mix, undo)
+      assert Repo.get!(Segment, second.id).start_ms == 200_000
+      assert Repo.get!(Segment, song.id).end_ms == 200_000
+
+      {:ok, _} = Mixes.replace_dj_parts(ctx.mix, :manual, [%{start_ms: 100_000, dj_name: "DJ A"}])
+      assert {:ok, _} = Mixes.undo_segment_edit(ctx.mix, undo)
+      assert positions(ctx.mix) == [{0, 0, 100_000}, {1, 100_000, 396_000}, {2, 396_000, nil}]
+    end
+
     test "undo removes the new half; a later edit makes the undo stale", ctx do
       {:ok, %{undo: undo, segments: [_first, second]}} =
         Mixes.split_segment(ctx.mix, ctx.a.id, 200_000)
