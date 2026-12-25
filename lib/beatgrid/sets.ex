@@ -1004,10 +1004,10 @@ defmodule Beatgrid.Sets do
   def remove(%RecSet{id: id}, track), do: edit_order(id, track.id, :remove)
 
   @doc "Removes a member, capturing its actual seat and the remaining order under the set lock."
-  @spec remove_for_undo(RecSet.t(), Library.Track.t()) ::
+  @spec remove_for_undo(RecSet.t(), Library.Track.t(), [Ecto.UUID.t()] | :unchecked) ::
           {:ok, %{entry: entry(), order: [Ecto.UUID.t()]}} | {:error, Error.t()}
-  def remove_for_undo(%RecSet{id: id}, track) do
-    with {:ok, undo} <- edit_order_quiet(id, track.id, {:remove, track}) do
+  def remove_for_undo(%RecSet{id: id}, track, order \\ :unchecked) do
+    with {:ok, undo} <- edit_order_quiet(id, track.id, {:remove, track}, order) do
       broadcast_set_changed(id)
       {:ok, undo}
     end
@@ -1095,10 +1095,10 @@ defmodule Beatgrid.Sets do
   surviving members when stored positions have gaps. Repeating a move to the
   same ordinal leaves the sequence untouched.
   """
-  @spec move_to_position(RecSet.t(), Ecto.UUID.t(), integer()) ::
+  @spec move_to_position(RecSet.t(), Ecto.UUID.t(), integer(), [Ecto.UUID.t()] | :unchecked) ::
           {:ok, pos_integer()} | {:error, Error.t()}
-  def move_to_position(%RecSet{id: id}, track_id, position) do
-    with :ok <- edit_order(id, track_id, {:position, position}), do: {:ok, position}
+  def move_to_position(%RecSet{id: id}, track_id, position, order \\ :unchecked) do
+    with :ok <- edit_order(id, track_id, {:position, position}, order), do: {:ok, position}
   end
 
   @doc "A clearly better place in the set for one of its records, or nil. See `Beatgrid.Sets.Fit`."
@@ -1413,8 +1413,8 @@ defmodule Beatgrid.Sets do
     end
   end
 
-  defp edit_order(set_id, track_id, action) do
-    case edit_order_quiet(set_id, track_id, action) do
+  defp edit_order(set_id, track_id, action, order \\ :unchecked) do
+    case edit_order_quiet(set_id, track_id, action, order) do
       {:ok, :changed} ->
         broadcast_set_changed(set_id)
         :ok
@@ -1431,13 +1431,21 @@ defmodule Beatgrid.Sets do
     end
   end
 
-  defp edit_order_quiet(set_id, track_id, action) do
+  defp edit_order_quiet(set_id, track_id, action, order \\ :unchecked) do
     with_locked_set(set_id, fn _set ->
       rows = RecSetQuery.lock_rows(set_id)
 
-      case Enum.find_index(rows, &(&1.track_id == track_id)) do
-        nil -> {:error, Error.new(:track_not_in_set, "Track is no longer in this set")}
-        index -> apply_order_edit(rows, index, action)
+      index = Enum.find_index(rows, &(&1.track_id == track_id))
+
+      cond do
+        order != :unchecked and Enum.map(rows, & &1.track_id) != order ->
+          {:error, Error.new(:stale_order, "The queue order has changed")}
+
+        is_nil(index) ->
+          {:error, Error.new(:track_not_in_set, "Track is no longer in this set")}
+
+        true ->
+          apply_order_edit(rows, index, action)
       end
     end)
   end

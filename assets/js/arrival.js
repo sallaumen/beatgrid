@@ -105,8 +105,28 @@ export default {
     this.since = null
   },
 
-  disconnected() { this.remember() },
-  reconnected() { this.recover(); this.updated() },
+  disconnected() {
+    clearTimeout(this.expiry)
+    this.remember()
+  },
+
+  reconnected() {
+    this.recover()
+    this.updated()
+    if (this.done && !this.pending) {
+      this.confirm()
+      this.expireLater()
+    }
+  },
+
+  expireLater() {
+    clearTimeout(this.expiry)
+    const {job} = this.el.dataset
+    if (!this.liveSocket.isConnected()) return
+    this.expiry = setTimeout(() => {
+      if (this.el.dataset.job === job && this.liveSocket.isConnected()) this.pushEvent("dismiss", {job})
+    }, 8000)
+  },
 
   tripMessage(text) {
     if (!trip()) return
@@ -132,6 +152,7 @@ export default {
     } else if (name === "pfl" && this.done) {
       this.listen()
     } else if (page.queue && ((name === "next" && !this.done) || (name === "undo" && this.done))) {
+      clearTimeout(this.expiry)
       this.pending = job
       const answer = result => {
         if (this.pending !== job || this.el.dataset.job !== job) return
@@ -143,9 +164,7 @@ export default {
         }
         this.done = result
         this.confirm()
-        this.expiry = setTimeout(() => {
-          if (this.el.dataset.job === job && this.liveSocket.isConnected()) this.pushEvent("dismiss", {job})
-        }, 8000)
+        this.expireLater()
       }
       const detail = {track, at: "next", quiet: true, undo: this.done?.undo, answer}
       booth().dispatchEvent(new CustomEvent("beatgrid:queue", {detail}))
@@ -154,11 +173,19 @@ export default {
 
   report(text) {
     const panel = byId("arrival-confirmation")
-    if (panel) panel.replaceChildren(message(text))
+    // A failed command leaves the last confirmed seat and its controls intact.
+    const status = this.done && panel?.querySelector("p")
+    if (status) {
+      status.textContent = text
+      this.expireLater()
+    } else {
+      panel?.replaceChildren(message(text))
+    }
     this.tripMessage(text)
   },
 
   confirm() {
+    this.watch?.disconnect()
     this.el.dataset.done = ""
     const panel = byId("arrival-confirmation")
     const text = "É a próxima. Nº " + this.done.position + " da fila."

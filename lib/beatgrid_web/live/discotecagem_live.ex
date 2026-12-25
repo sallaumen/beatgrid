@@ -318,12 +318,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   def handle_event(
         "queue_move",
-        %{"set_id" => set_id, "track_id" => id, "to" => to},
+        %{"set_id" => set_id, "track_id" => id, "to" => to} = params,
         %{assigns: %{set: %{id: set_id} = set}} = socket
       ) do
     with %{track: track} <- in_set_entry(socket, id),
          {:ok, position} <- queue_place(%{"to" => to}),
-         {:ok, _ordinal} <- BoothQueue.move(set, id, position, :booth) do
+         {:ok, _ordinal} <-
+           BoothQueue.move(set, id, position, Map.get(params, "order", :unchecked), :booth) do
       {:noreply, announce_queue(socket, track, :moved)}
     else
       _stale -> {:noreply, refresh_queue(socket, BoothQueue.entries(set))}
@@ -332,7 +333,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   def handle_event(
         "queue_remove",
-        %{"set_id" => set_id, "track_id" => id},
+        %{"set_id" => set_id, "track_id" => id} = params,
         %{assigns: %{set: %{id: set_id} = set, place: %{on_air: on_air}}} = socket
       ) do
     case in_set_entry(socket, id) do
@@ -340,7 +341,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         {:noreply, put_flash(socket, :error, "A faixa no ar não sai da fila.")}
 
       %{track: track} ->
-        case BoothQueue.remove(set, track, :booth) do
+        case BoothQueue.remove(set, track, Map.get(params, "order", :unchecked), :booth) do
           {:ok, undo} ->
             socket = assign(socket, queue_undo: Map.put(undo, :token, Ecto.UUID.generate()))
             {:noreply, announce_queue(socket, track, :removed)}
