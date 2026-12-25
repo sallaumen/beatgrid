@@ -165,7 +165,10 @@ class UpdateTest(unittest.TestCase):
             self.assertEqual(app.oid(app.previous), self.old_id)
             self.assertEqual(app.snapshot(app.database), self.baseline)
             self.assertEqual(app.query(app.database, "SELECT count(integrity_checked_at) FROM tracks"), "0")
-            self.assertEqual(app.query(app.database, "SELECT count(*) FROM schema_migrations WHERE version>=20261224180000"), "2")
+            versions = app.query(app.database, "SELECT version FROM schema_migrations").splitlines()
+            self.assertEqual(sorted(versions), sorted(app.versions))
+            if "20261225003000" in versions:
+                self.assertEqual(app.query(app.database, "SELECT title FROM mixes WHERE wave IS NULL"), "Set gravado")
             app.health()
             self.assertTrue(app.archive.is_file())
             self.assertTrue((app.run_dir / "ready.live").is_file())
@@ -177,4 +180,4 @@ class UpdateTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2, failfast=True)
+    unittest.main(verbosity=2)
