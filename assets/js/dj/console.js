@@ -132,11 +132,19 @@ export const DjConsole = {
           : `Leve o pitch da controladora até a posição do deck ${control.toUpperCase()} para assumir.`),
         playRefused: ({deck}) => this.notice(`O navegador recusou o PLAY no deck ${deck.toUpperCase()}. Aperte PLAY para tentar de novo.`),
         entryRefused: ({deck}) => this.notice(`O deck ${deck.toUpperCase()} não começou a tocar. Tente a passagem de novo.`),
-        transitionCancelled: ({trackId, deck}) => {
+        transitionCancelled: ({trackId, deck, failedTrackId}) => {
           this.handoff.clear()
           this.showHistory.cancelled(trackId)
+          if (failedTrackId) {
+            this.session.clearHints()
+            this.engine.clearHint()
+            if (!this.online && this.engine.decks[deck === "a" ? "b" : "a"].el.src?.startsWith("blob:")) {
+              this.reserve.drop(failedTrackId)
+            }
+          }
           this.onAir(trackId)
-          this.pushEvent("transition_cancelled", {track_id: trackId, deck})
+          this.pushEvent("transition_cancelled", {track_id: trackId, deck, failed_track_id: failedTrackId})
+          if (failedTrackId) return this.notice(`A próxima faixa falhou. O deck ${deck.toUpperCase()} continua no ar.`)
           this.notice(`✕ transição cancelada — deck ${deck.toUpperCase()} de volta ao ar`)
         },
         transitionSqueezed: ({type, factor}) => {
