@@ -660,6 +660,25 @@ defmodule Beatgrid.RescueTest do
       assert File.read!(Path.join(root(), aside)) == "the-real-audio"
     end
 
+    test "a playability check after undo cannot identify a new recording for deletion", ctx do
+      judge_files()
+      rel = Path.relative_to(ctx.conflict, root())
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :folder, rel)
+      assert {:ok, ghost} = Rescue.undo_adoption(adopted)
+      path = Path.join(root(), ghost.rel_path)
+      File.write!(path, "different recording")
+
+      assert {:ok, checked} = Rescue.check(ghost)
+      assert %{integrity_status: :ok, content_sha256: nil} = checked
+
+      assert {:error, :source_changed} =
+               Library.prepare_deletion(checked, Library.deletion_version(checked))
+
+      assert {:error, :source_changed} = Library.hard_delete(checked)
+      assert File.read!(path) == "different recording"
+      assert File.read!(ctx.conflict) == "conflict-audio"
+    end
+
     test "undoing an adoption takes the copy's size and volume with it", ctx do
       judge_files()
       stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}} end)
