@@ -22,6 +22,20 @@ defmodule Beatgrid.SetGroups.Plan do
     })
   end
 
+  @doc "First mismatch in recording order, including a tail present on only one side."
+  @spec first_difference([map()], [map()]) :: map() | nil
+  def first_difference(blocks, saved) do
+    blocks |> Enum.flat_map(& &1.tracks) |> compare_tracks(saved, 1)
+  end
+
+  defp compare_tracks([], [], _position), do: nil
+
+  defp compare_tracks([%{id: id} | planned], [%{id: id} | saved], position),
+    do: compare_tracks(planned, saved, position + 1)
+
+  defp compare_tracks(planned, saved, position),
+    do: %{position: position, planned: List.first(planned), saved: List.first(saved)}
+
   @doc "Each return to the same library ID, closest first. Both plays are excluded from the gap."
   @spec repetitions([map()]) :: [map()]
   def repetitions(blocks) do

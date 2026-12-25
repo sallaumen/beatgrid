@@ -41,6 +41,7 @@ defmodule BeatgridWeb.SetGroupLive do
         plan: nil,
         selected: nil,
         sessions: [],
+        comparison: nil,
         notice: nil
       )
 
@@ -80,7 +81,7 @@ defmodule BeatgridWeb.SetGroupLive do
         {:group_sessions_changed, id},
         %{assigns: %{plan: %{group: %{id: id}}}} = socket
       ) do
-    {:noreply, assign(socket, :sessions, GroupSessions.list(id))}
+    {:noreply, assign(socket, sessions: GroupSessions.list(id), comparison: nil)}
   end
 
   def handle_info({:group_sessions_changed, _}, socket), do: {:noreply, socket}
@@ -101,7 +102,25 @@ defmodule BeatgridWeb.SetGroupLive do
       do: {:noreply, refresh(socket)}
 
   @impl true
-  def handle_event("view_queues", _, socket), do: {:noreply, update(socket, :saved, &(!&1))}
+  def handle_event("view_queues", _, socket),
+    do: {:noreply, assign(socket, saved: !socket.assigns.saved, comparison: nil)}
+
+  def handle_event("compare_queue", %{"id" => id}, %{assigns: %{comparison: %{id: id}}} = socket),
+    do: {:noreply, assign(socket, :comparison, nil)}
+
+  def handle_event("compare_queue", %{"id" => id}, %{assigns: %{saved: true} = a} = socket) do
+    with true <- Enum.any?(a.sessions, &(&1.id == id)),
+         socket = SetChoices.subscribe(socket, [id]),
+         %{group_id: group_id} = session when group_id == a.plan.group.id <- GroupSessions.get(id) do
+      saved = GroupSessions.entries(session) |> Enum.map(& &1.track)
+      comparison = %{id: id, difference: Plan.first_difference(a.plan.blocks, saved)}
+      {:noreply, socket |> assign(:comparison, comparison) |> push_event("group:compared", %{})}
+    else
+      _ -> {:noreply, refresh(socket)}
+    end
+  end
+
+  def handle_event("compare_queue", _, socket), do: {:noreply, socket}
 
   def handle_event("repeats", _, socket) do
     open? = socket.assigns.panel != :repeats
@@ -384,7 +403,7 @@ defmodule BeatgridWeb.SetGroupLive do
                 <output class="ml-auto text-body-sm text-green" aria-live="polite">{@notice}</output>
               </div>
               <%= if @saved do %>
-                <.saved_queues sessions={@sessions} />
+                <.saved_queues sessions={@sessions} comparison={@comparison} />
               <% else %>
                 <form
                   id="link-set"
@@ -463,6 +482,9 @@ defmodule BeatgridWeb.SetGroupLive do
               target?.focus({preventScroll: true})
               target?.scrollIntoView({block: compact() && open ? "start" : "nearest"})
             })
+            this.handleEvent("group:compared", () => {
+              root.querySelector("#queue-comparison")?.scrollIntoView({block: "nearest"})
+            })
             this.handleEvent("group:linked", () => {
               const form = root.querySelector("#link-set")
               form?.reset()
@@ -483,6 +505,10 @@ defmodule BeatgridWeb.SetGroupLive do
             }
             this.handleEvent("group:renamed", closeRename)
             root.onkeydown = event => {
+              if (event.key === "Escape" && event.target.matches("[phx-click=compare_queue][aria-expanded=true]")) {
+                event.preventDefault()
+                event.target.click()
+              }
               if (event.key === "Escape" && event.target.closest("#group-rename")) closeRename()
               if (event.key === "Escape" && event.target.closest("#repeat-breakdown")) {
                 event.preventDefault()
@@ -548,29 +574,82 @@ defmodule BeatgridWeb.SetGroupLive do
     ~H"""
     <section id="saved-queues" class="mt-3 min-h-0 flex-1 desk:overflow-y-auto">
       <h3 class="font-semibold">Retomar fila salva</h3>
-      <p class="mb-2 text-body-sm text-ink-muted">A fila abre sem iniciar a reprodução.</p>
-      <.link
-        :for={session <- @sessions}
-        navigate={~p"/discotecagem?set=#{session.id}"}
-        class="flex items-center gap-2 border-t border-white/10 py-3 hover:bg-input"
-      >
-        <span class="min-w-0 flex-1">
-          <strong class="block break-words">{session.name}</strong>
-          <span class="font-mono text-body-sm text-ink-secondary">
-            <time
-              id={"created-#{session.id}"}
-              datetime={DateTime.to_iso8601(session.created)}
-              phx-hook=".LocalTime"
-            >{Calendar.strftime(session.created, "%d/%m/%Y %H:%M")} UTC</time>
-            · {String.slice(session.id, -4, 4)}
-          </span>
-        </span>
-        <span class="font-mono text-body-sm text-ink-secondary">{session.count} faixas</span>
-        <.icon name="hero-chevron-right" class="size-4 text-primary-soft" />
-      </.link>
+      <p class="mb-2 text-body-sm text-ink-muted">
+        Cada fila tem sua própria ordem. Abrir a fila não inicia a reprodução.
+      </p>
+      <div :for={session <- @sessions} class="border-t border-white/10">
+        <% open? = match?(%{id: id} when id == session.id, @comparison) %>
+        <div class="flex items-center gap-3">
+          <.link
+            navigate={~p"/discotecagem?set=#{session.id}"}
+            class="flex min-w-0 flex-1 items-center gap-2 py-3 hover:bg-input"
+          >
+            <span class="min-w-0 flex-1">
+              <strong class="block break-words">{session.name}</strong>
+              <span class="font-mono text-body-sm text-ink-secondary">
+                <time
+                  id={"created-#{session.id}"}
+                  datetime={DateTime.to_iso8601(session.created)}
+                  phx-hook=".LocalTime"
+                >{Calendar.strftime(session.created, "%d/%m/%Y %H:%M")} UTC</time>
+                · {String.slice(session.id, -4, 4)}
+              </span>
+            </span>
+            <span class="font-mono text-body-sm text-ink-secondary">{session.count} faixas</span>
+            <.icon name="hero-chevron-right" class="size-4 text-primary-soft" />
+          </.link>
+          <button
+            id={"compare-#{session.id}"}
+            type="button"
+            aria-expanded={to_string(open?)}
+            aria-label={"#{if open?, do: "Fechar comparação de", else: "Comparar"} #{session.name}, fila #{String.slice(session.id, -4, 4)}"}
+            phx-click="compare_queue"
+            phx-value-id={session.id}
+            class="booth-feedback booth-press min-h-9 min-w-18 shrink-0 rounded-sm px-1.5 text-body-sm font-semibold text-primary-soft hover:bg-input aria-expanded:bg-input"
+          >{if open?, do: "Fechar", else: "Comparar"}</button>
+        </div>
+        <div :if={open?} id="queue-comparison" role="status" class="booth-context pb-3 text-body">
+          <%= if diff = @comparison.difference do %>
+            <p class="font-semibold">Primeira diferença na faixa {diff.position}</p>
+            <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+              <dt class="text-ink-muted">Fila salva</dt>
+              <dd data-saved class="[overflow-wrap:anywhere]">
+                {if diff.saved,
+                  do:
+                    recording_label(
+                      diff.saved.tag_title || diff.saved.filename,
+                      diff.saved.tag_artist
+                    ),
+                  else: "Fim da fila"}
+              </dd>
+              <dt class="text-ink-muted">Ordem atual</dt>
+              <dd data-planned class="[overflow-wrap:anywhere]">
+                {if diff.planned,
+                  do: recording_label(diff.planned.title, diff.planned.artist),
+                  else: "Fim dos sets"}
+              </dd>
+            </dl>
+            <p :if={same_credits?(diff)} class="mt-1 text-body-sm text-ink-secondary">
+              São arquivos diferentes na Biblioteca.
+            </p>
+          <% else %>
+            <p>Mesmas faixas na mesma ordem.</p>
+          <% end %>
+        </div>
+      </div>
     </section>
     """
   end
+
+  defp recording_label(title, artist) when artist in [nil, ""], do: title
+  defp recording_label(title, artist), do: "#{title} · #{artist}"
+
+  defp same_credits?(%{planned: %{} = planned, saved: %{} = saved}) do
+    recording_label(planned.title, planned.artist) ==
+      recording_label(saved.tag_title || saved.filename, saved.tag_artist)
+  end
+
+  defp same_credits?(_), do: false
 
   defp summary(assigns) do
     ~H"""
@@ -681,7 +760,7 @@ defmodule BeatgridWeb.SetGroupLive do
           </button>
         </div>
         <p class="mt-1 text-body-sm text-ink-muted">
-          Mesma faixa da Biblioteca. O intervalo soma só o áudio entre as duas aparições.
+          Na ordem atual dos sets, o intervalo soma só o áudio entre duas aparições da mesma faixa da Biblioteca.
         </p>
       </header>
       <p :if={@returns == []} role="status" class="p-3 text-body text-ink-secondary">
