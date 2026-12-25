@@ -2,7 +2,6 @@
 """Update a stopped Beatgrid source installation. Never migrate the only copy."""
 import fcntl
 import http.client
-import json
 import os
 import re
 import secrets
@@ -30,6 +29,22 @@ CHANGES = {
 }
 
 
+PAGES = {
+    "dashboard": "Início", "library": "Biblioteca", "discotecagem": "Cabine",
+    "find": "Achar", "genres": "Gêneros", "rec_set": "Montagem de sets",
+    "night_check": "Vistoria", "night_portrait": "Retrato da noite",
+    "jobs": "Fila de tarefas", "maintenance": "Manutenção", "track": "Faixa",
+    "set_group": "Grupos de sets", "player": "Player", "rescue": "Resgate",
+    "imports": "Importações", "review": "Revisão", "dedup": "Duplicatas",
+    "mixes": "Sets gravados", "mix": "Gravação",
+}
+FEATURES = {
+    "find": "Achar reúne a busca de músicas, sets e telas.",
+    "night_check": "Vistoria confere os arquivos antes da festa.",
+    "night_portrait": "Retrato mostra a noite e permite copiar a lista de faixas.",
+}
+
+
 class Refusal(Exception):
     pass
 
@@ -51,6 +66,7 @@ def terminate(process):
 
 class Station:
     mode = "dev"
+    confirm = False
     database = "beatgrid_dev"
     port = 4003
     generated = ("deps", "_build", "priv/static/assets")
@@ -69,6 +85,7 @@ class Station:
         self.server = None
         self.db_port = 5434
         self.stage = "inspect"
+        self.prepared = set()
         self.changed = self.switching = False
 
     def run(self, args, timeout=300, extra=None, start=False):
@@ -103,18 +120,30 @@ class Station:
     def oid(self, db):
         return self.query("postgres", f"SELECT oid FROM pg_database WHERE datname='{db}'")
 
+    def inventory(self, db):
+        # Stream a commutative aggregate per table in PostgreSQL. A late edit
+        # need not touch the track count, the path or even the updated_at field.
+        tables = self.query(db, """
+          SELECT tablename FROM pg_tables WHERE schemaname='public'
+            AND tablename <> 'schema_migrations' AND tablename !~ '^oban_'
+          ORDER BY tablename""").splitlines()
+        require(tables and all(re.fullmatch("[a-z][a-z0-9_]*", name) for name in tables),
+                "O banco tem uma tabela que não consigo conferir.")
+        checks = []
+        for name in tables:
+            # The only intentional data change in this upgrade.
+            row = "(to_jsonb(t) - 'integrity_checked_at')" if name == "tracks" else "to_jsonb(t)"
+            checks.append(f"""SELECT '{name}', count(*), sum(hashtextextended({row}::text, 0))
+                               FROM public."{name}" t""")
+        return self.query(db, " UNION ALL ".join(checks) + " ORDER BY 1")
+
     def snapshot(self, db):
-        # Compare identities, cue contents and ordered membership, even at equal counts.
         values = self.query(db, """
           SELECT count(*), (SELECT count(*) FROM rec_sets),
-            coalesce(sum(cardinality(cue_points)),0),
-            md5(coalesce(string_agg(jsonb_build_array(id,rel_path,content_sha256,cue_points,
-              personal_note)::text, ',' ORDER BY id),'')),
-            (SELECT md5(coalesce(string_agg(to_jsonb(s)::text, ',' ORDER BY id),'')) FROM rec_sets s),
-            (SELECT md5(coalesce(string_agg(to_jsonb(e)::text, ',' ORDER BY id),'')) FROM rec_set_tracks e)
+                 coalesce(sum(cardinality(cue_points)),0)
           FROM tracks""").split("|")
-        require(len(values) == 6, "Contagem incompleta.")
-        return (*map(int, values[:3]), *values[3:])
+        require(len(values) == 3, "Contagem incompleta.")
+        return (*map(int, values), self.inventory(db))
 
     def require_same(self, db):
         require(self.snapshot(db) == self.before, "Músicas, sets ou marcas mudaram.")
@@ -161,8 +190,15 @@ class Station:
         self.report()
         print(f"Versão {self.old[:8]} → {self.new[:8]}. Mudanças nas telas:")
         pages = self.git("diff", "--name-only", self.old, self.new, "--", "lib/beatgrid_web/live")
-        print(", ".join(Path(p).stem.replace("_live", "").replace("_", " ") for p in pages.splitlines())
+        screens = [Path(page).stem.removesuffix("_live") for page in pages.splitlines()]
+        print(", ".join(PAGES.get(name, name.replace("_", " ")) for name in screens)
               or "Nenhum arquivo de tela alterado.")
+        new_pages = self.git("diff", "--diff-filter=A", "--name-only", self.old, self.new,
+                             "--", "lib/beatgrid_web/live")
+        for page in new_pages.splitlines():
+            description = FEATURES.get(Path(page).stem.removesuffix("_live"))
+            if description:
+                print(" •", description)
         done = set(self.query(self.database, "SELECT version FROM schema_migrations").splitlines())
         names = self.git("ls-tree", "-r", "--name-only", self.new, "priv/repo/migrations")
         self.versions = {Path(p).stem.split("_", 1)[0]: Path(p).stem for p in names.splitlines()
@@ -173,6 +209,8 @@ class Station:
         for version in pending:
             name = self.versions[version]
             print(" •", name, "—", CHANGES.get(name.split("_", 1)[1], "consulte a revisão desta migração"))
+        if self.confirm and input("Digite PARADA para confirmar e atualizar: ").strip() != "PARADA":
+            raise Refusal("Atualização cancelada.")
         self.run_dir.mkdir(mode=0o700)
         print("Cópia de segurança:", self.archive)
 
@@ -195,13 +233,16 @@ class Station:
         self.idle()
         require(self.git("rev-parse", "HEAD") == self.old and not self.git("status", "--porcelain", "-uno"),
                 "O código mudou durante a cópia.")
+        require(self.git("branch", "--show-current") == "main", "A versão local mudou.")
         self.changed = True
         self.git("merge", "--ff-only", "--no-overwrite-ignore", self.new)
         for rel in self.generated:
             folder = self.root / rel
             require(not folder.is_symlink(), "Diretório de compilação compartilhado.")
             if folder.exists():
+                require(folder.is_dir(), "Esperava uma pasta de compilação.")
                 folder.rename(self.run_dir / folder.name)
+            self.prepared.add(rel)
 
     def build(self):
         self.mix("deps.get", "--check-locked")
@@ -243,9 +284,11 @@ class Station:
         self.require_same(self.database)
         require(self.oid(self.database) == self.original_id and self.oid(self.copy) == self.candidate_id,
                 "A identidade do banco mudou.")
+        self.require_same(self.copy)
         self.switching = True
         self.swap(self.copy, self.previous)
         self.require_same(self.previous)
+        self.require_same(self.database)
 
     def health(self):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=6)
@@ -263,10 +306,33 @@ class Station:
           config = Keyword.merge(config, http: [ip: {{127,0,0,1}}, port: {self.port}], server: true,
             watchers: [], code_reloader: false)
           Application.put_env(:beatgrid, endpoint, config)
+          backup? = Application.get_env(:beatgrid, :backup_catch_up_on_boot, true)
+          quiet? = Application.get_env(:beatgrid, :quiet_on_boot, true)
           Application.put_env(:beatgrid, :backup_catch_up_on_boot, false)
+          Application.put_env(:beatgrid, :quiet_on_boot, false)
+          # Keep producers paused during the rollback window. The hosted
+          # rehearsal also uses real producers on its private database.
+          oban = Application.fetch_env!(:beatgrid, Oban)
+          queues = for {{name, limit}} <- Keyword.fetch!(oban, :queues),
+                       do: {{name, [limit: limit, paused: true]}}
+          Application.put_env(:beatgrid, Oban, Keyword.merge(oban, queues: queues, testing: :disabled))
           {{:ok, _}} = Application.ensure_all_started(:beatgrid)
           [[{self.candidate_id}]] = repo.query!("SELECT oid::bigint FROM pg_database WHERE datname=current_database()").rows
-          File.write!(hd(System.argv()), "ok", [:exclusive])
+          ready = hd(System.argv())
+          true = Enum.all?(queues, fn {{queue, _}} -> Oban.check_queue(queue: queue).paused end)
+          File.write!(ready, "ok", [:exclusive])
+          true = Enum.any?(1..3600, fn _ ->
+            Process.sleep(100)
+            File.exists?(ready <> ".accept")
+          end)
+          :ok = Oban.resume_all_queues(local_only: true)
+          true = Enum.any?(1..50, fn _ ->
+            Process.sleep(50)
+            Enum.all?(queues, fn {{queue, _}} -> not Oban.check_queue(queue: queue).paused end)
+          end)
+          if quiet?, do: Beatgrid.Playback.QuietMode.hold()
+          File.write!(ready <> ".live", "ok", [:exclusive])
+          if backup?, do: Beatgrid.Backup.catch_up()
         """
         ready = self.run_dir / "ready"
         self.server = self.mix("run", "--no-start", "--no-compile", "--no-halt", "-e", code,
@@ -278,10 +344,19 @@ class Station:
             time.sleep(.2)
         self.health()
 
+    def release(self):
+        (self.run_dir / "ready.accept").touch(exist_ok=False)
+        deadline = time.monotonic() + 10
+        while not (self.run_dir / "ready.live").exists():
+            require(self.server.poll() is None and time.monotonic() < deadline,
+                    "Não consegui liberar as filas.")
+            time.sleep(.1)
+
     def verify(self):
         self.require_same(self.database)
         require(self.server.poll() is None and self.git("rev-parse", "HEAD") == self.new,
                 "A versão preparada não está ativa.")
+        self.require_same(self.previous)
         self.report()
 
     def stop(self):
@@ -297,15 +372,16 @@ class Station:
             require(self.oid(self.database) == self.original_id, "A identidade do banco mudou.")
         if self.changed:
             current = self.git("rev-parse", "HEAD")
-            require(current in (self.old, self.new), "O código mudou durante a operação.")
+            require(self.git("branch", "--show-current") == "main" and current in (self.old, self.new),
+                    "O código mudou durante a operação.")
             if current != self.old:
                 self.git("reset", "--keep", self.old)
             for rel in self.generated:
                 saved = self.run_dir / Path(rel).name
+                dest = self.root / rel
+                if rel in self.prepared and dest.exists():
+                    dest.rename(self.run_dir / ("failed-" + dest.name))
                 if saved.is_dir():
-                    dest = self.root / rel
-                    if dest.exists():
-                        dest.rename(self.run_dir / ("failed-" + dest.name))
                     saved.rename(dest)
             require(self.git("rev-parse", "HEAD") == self.old, "A versão anterior não voltou.")
 
@@ -319,6 +395,7 @@ class Station:
                 fn = self.update_code if self.stage == "update" else getattr(self, self.stage)
                 fn()
                 self.completed(self.stage)
+            self.release()
             return True
         except (Exception, KeyboardInterrupt) as error:
             reason = str(error) if isinstance(error, Refusal) else "Etapa interrompida."
@@ -329,7 +406,7 @@ class Station:
                 print("ATENÇÃO. Retorno incompleto. Não abra o aplicativo. Preserve as duas versões e a cópia.",
                       "Banco anterior:", self.previous, "Pasta:", self.run_dir, flush=True)
                 raise Refusal("É preciso conferir a instalação antes de prosseguir.") from None
-            print("A versão e o banco anteriores foram mantidos. A cabine ficou parada.", flush=True)
+            print("Versão e banco anteriores mantidos. Nenhum servidor novo ficou aberto.", flush=True)
             return False
 
 
@@ -344,8 +421,7 @@ def main():
         except BlockingIOError:
             raise Refusal("Já há uma atualização em andamento.") from None
         print("A cabine pode tocar sem servidor. Pare o som, esvazie a fila, feche as abas e pare o aplicativo.")
-        if input("Digite PARADA para confirmar e atualizar: ").strip() != "PARADA":
-            raise Refusal("Atualização cancelada.")
+        station.confirm = True
         def interrupt(*_):
             raise KeyboardInterrupt
         signal.signal(signal.SIGTERM, interrupt)
