@@ -76,14 +76,14 @@ class Blackout(Bench):
             self.cut("undo")
         return result
 
-    def pg(self, binary, db, *args):
+    def pg(self, binary, db, *args, archive=None):
         if self.fault == "partial_backup" and binary == "pg_dump":
             self.archive.write_bytes(b"PGDMP")
             self.cut(self.fault)
-        if self.fault == "partial_restore" and binary == "pg_restore":
+        if self.fault == "partial_restore" and archive:
             self.query(self.copy, "CREATE TABLE interrupted(id bigint)")
             self.cut(self.fault)
-        return super().pg(binary, db, *args)
+        return super().pg(binary, db, *args, archive=archive)
 
     def migrate(self):
         if self.fault == "partial_migration":
@@ -169,14 +169,40 @@ class UpdateTest(unittest.TestCase):
           ALTER TABLE operations ALTER COLUMN recorded_order SET DEFAULT nextval('operations_recorded_order_seq');
         """)
         self.assertEqual(app.snapshot(app.copy), self.baseline)
+        # What the migrated copy gains later is not in the original. The whole
+        # inventory of the copy still sees it.
+        whole = app.inventory(app.copy)
         for column, value in [("recording_sha256", "''"), ("source_sha256", "'abc'"), ("recorded_order", "0")]:
             app.query(app.copy, f"UPDATE operations SET {column}={value}")
-            self.assertNotEqual(app.snapshot(app.copy), self.baseline)
+            self.assertNotEqual(app.inventory(app.copy), whole)
             app.query(app.copy, f"UPDATE operations SET {column}=NULL")
         app.query(app.copy, "UPDATE mixes SET wave=decode('00010203', 'hex')")
-        self.assertNotEqual(app.snapshot(app.copy), self.baseline)
+        self.assertNotEqual(app.inventory(app.copy), whole)
         self.check_old(app)
         print("WAVE OK null expansion and subsequent payload change", flush=True)
+
+    def test_a_later_migration(self):
+        # The script installed with the project is older than the migrations it
+        # applies next. It cannot know the name of a new table or column.
+        app = self.instance()
+        app.inspect()
+        app.backup()
+        app.restore()
+        app.query(app.copy, """
+          ALTER TABLE tracks ADD COLUMN future_note text, ADD COLUMN future_flag boolean NOT NULL DEFAULT false;
+          CREATE TABLE future_things(id uuid);
+        """)
+        app.require_same(app.copy)
+        app.query(app.copy, "UPDATE tracks SET rating = 3")
+        with self.assertRaisesRegex(Exception, "mudaram"):
+            app.require_same(app.copy)
+        app.query(app.copy, "UPDATE tracks SET rating = NULL")
+        app.require_same(app.copy)
+        app.query(app.copy, "DROP TABLE rec_set_tracks CASCADE")
+        with self.assertRaisesRegex(Exception, "Falta uma tabela"):
+            app.require_same(app.copy)
+        self.check_old(app)
+        print("LATER MIGRATION OK new table and columns, changed row and missing table", flush=True)
 
     def test_a_guards(self):
         app = self.instance()
@@ -336,6 +362,7 @@ class UpdateTest(unittest.TestCase):
         try:
             self.assertTrue(app.update())
             self.assertEqual(app.oid(app.database), current)
+            app.original = app.columns(app.previous)
             self.assertEqual(app.snapshot(app.database), self.baseline)
             self.assertEqual(app.events, [])
             self.assertFalse(app.pending.exists())
@@ -344,6 +371,21 @@ class UpdateTest(unittest.TestCase):
             print("REENTRY OK live with queued work", flush=True)
         finally:
             app.stop()
+
+    def test_f_used_after_the_outage(self):
+        # The computer returns with the databases already swapped and the DJ opens
+        # the booth as usual. Repeating the command must not hide that work.
+        app = self.instance()
+        app.query(app.database, "DELETE FROM oban_jobs WHERE worker='Download'")
+        self.blackout("boot")
+        current = app.oid(app.database)
+        app.query(app.database, "UPDATE tracks SET personal_note='depois da queda'")
+        self.assertIsNone(app.update())
+        self.assertEqual(app.oid(app.database), current)
+        self.assertEqual(app.query(app.database, "SELECT count(*) FROM tracks WHERE personal_note='depois da queda'"), "2")
+        self.assertEqual(app.query(app.previous, "SELECT count(*) FROM tracks WHERE personal_note IS NULL"), "2")
+        self.assertFalse(app.pending.exists())
+        print("REENTRY OK library used after the outage", flush=True)
 
 
 if __name__ == "__main__":

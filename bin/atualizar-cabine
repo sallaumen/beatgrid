@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Update a stopped Beatgrid source installation. Never migrate the only copy."""
+import contextlib
 import fcntl
 import http.client
 import json
@@ -11,6 +12,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -49,8 +51,22 @@ FEATURES = {
 }
 
 
+# The local database's development password, the same as in config/dev.exs.
+PASSWORD = "postgres"
+# Clients from 17 on open with a setting that server 16 refuses. Drop it from the
+# preamble alone: the same words may be the content of a row further down.
+RESTORE = """archive=$1; shift
+pg_restore -f - "$archive" |
+  LC_ALL=C sed '1,/^SET row_security = off;$/{/^SET transaction_timeout = 0;$/d;}' | "$@"
+"""
+
+
 class Refusal(Exception):
     pass
+
+
+class Later(Refusal):
+    """Nothing is broken. The same command continues once the reason is gone."""
 
 
 def require(condition, reason):
@@ -87,10 +103,13 @@ class Station:
 
     def __init__(self, root):
         self.root = root.resolve()
-        self.env = {k: os.environ[k] for k in ("HOME", "PATH")}
+        # A Git origin over SSH needs the agent of this Terminal.
+        self.env = {k: os.environ[k] for k in ("HOME", "PATH", "SSH_AUTH_SOCK") if k in os.environ}
         self.env["LANG"] = "en_US.UTF-8"
+        self.log = None
         self.base = Path(self.git("rev-parse", "--absolute-git-dir")) / "station-updates"
         self.base.mkdir(exist_ok=True, mode=0o700)
+        self.log = self.base / "programas.log"
         self.paths(secrets.token_hex(8))
         self.server = None
         self.db_port = 5434
@@ -98,6 +117,7 @@ class Station:
         self.candidate_id = None
         self.committed = False
         self.changed = self.switching = False
+        self.original = self.migrated = None
 
     def paths(self, tag):
         self.tag = tag
@@ -114,7 +134,8 @@ class Station:
     def checkpoint(self, phase):
         data = dict(phase=phase, tag=self.tag, database=self.database, port=self.db_port,
                     cluster=self.cluster_id, old=self.old, new=self.new, existed=self.existed,
-                    original=self.original_id, candidate=self.candidate_id)
+                    original=self.original_id, candidate=self.candidate_id,
+                    migrated=self.migrated)
         tmp = self.base / ("journal-" + secrets.token_hex(8))
         with tmp.open("x", encoding="utf8") as output:
             json.dump(data, output)
@@ -137,23 +158,39 @@ class Station:
             require(phase in STEPS or phase == "committed", "Etapa desconhecida.")
             self.old, self.new = data["old"], data["new"]
             self.original_id, self.candidate_id = data["original"], data["candidate"]
-            self.existed = data["existed"]
+            self.existed, self.migrated = data["existed"], data.get("migrated")
             require(all(re.fullmatch("[a-f0-9]{40}", sha) for sha in [self.old, self.new])
                     and set(self.existed) <= set(self.generated) and self.original_id.isdigit()
                     and (self.candidate_id is None or self.candidate_id.isdigit()), "Registro inválido.")
             print("Atualização interrompida.", STEPS.get(phase, "Conferência concluída"), flush=True)
             self.settings()
+            try:
+                cluster = self.cluster()
+            except (Refusal, subprocess.TimeoutExpired):
+                raise Later("O banco não respondeu. Ligue o banco e repita o comando.") from None
             require((data["database"], data["port"], data["cluster"]) ==
-                    (self.database, self.db_port, self.cluster()), "O banco mudou.")
-            if phase == "committed":
-                # Jobs can be queued as soon as we release the first worker.
-                # Only another connection or server still excludes a restart.
-                self.stopped()
-            else:
-                self.idle()
-            require(self.git("rev-parse", "HEAD") in (self.old, self.new), "A versão mudou.")
+                    (self.database, self.db_port, cluster), "O banco mudou.")
+            try:
+                if phase == "committed":
+                    # Jobs can be queued as soon as we release the first worker.
+                    # Only another connection or server still excludes a restart.
+                    self.stopped()
+                else:
+                    self.idle()
+            except Refusal as error:
+                raise Later(f"{error} Depois, repita o comando.") from None
             current = self.oid(self.database)
             swapped = current == self.candidate_id and self.oid(self.previous) == self.original_id
+            if swapped and phase != "committed" and self.inventory(self.database) != self.migrated:
+                # The new version was opened after the interruption. Going back would hide that
+                # work. A journal without this inventory cannot rule it out.
+                self.finish()
+                print("A biblioteca pode ter sido usada depois da troca dos bancos. Nada foi desfeito.")
+                print("A versão e a biblioteca em uso ficam como estão. Pode abrir a cabine.")
+                print("Banco de antes da atualização:", self.previous)
+                print("Para atualizar, repita o comando.")
+                return None
+            require(self.git("rev-parse", "HEAD") in (self.old, self.new), "A versão mudou.")
             require(current == self.original_id or swapped, "Os bancos mudaram.")
             if phase == "committed":
                 # A worker may already have written. Never undo after this boundary.
@@ -170,6 +207,8 @@ class Station:
             self.finish()
             print("Versão e banco anteriores mantidos. Para atualizar, repita o comando.")
             return None
+        except Later:
+            raise
         except (Exception, KeyboardInterrupt):
             self.stop()
             raise Refusal("Retorno incompleto. Não abra a cabine. Preserve os bancos e a pasta " +
@@ -178,16 +217,32 @@ class Station:
     def run(self, args, timeout=300, extra=None, start=False):
         process = subprocess.Popen(args, cwd=self.root, env=self.env | (extra or {}),
                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL if start else subprocess.PIPE,
-                                   stderr=None if self.mode == 'test' else subprocess.DEVNULL, start_new_session=True)
+                                   stderr=None if self.mode == 'test' else subprocess.PIPE, start_new_session=True)
         if start:
+            if process.stderr:
+                # Keep reading for as long as it runs. A full pipe would stop the server.
+                threading.Thread(target=self.note, args=(process.stderr,), daemon=True).start()
             return process
         try:
-            output, _ = process.communicate(timeout=timeout)
+            output, errors = process.communicate(timeout=timeout)
         except BaseException:
             terminate(process)
             raise
-        require(process.returncode == 0, "Falhou o programa " + args[0] + ".")
+        if process.returncode != 0:
+            self.note([" ".join(args[:2]).encode() + b"\n", errors or b"", output])
+        require(process.returncode == 0, "Falhou o programa " + args[0] + "." + self.reason())
         return output.decode("utf-8").strip()
+
+    def note(self, chunks):
+        for chunk in chunks:
+            # A full disk must not turn a failure into another one.
+            with contextlib.suppress(OSError):
+                if self.log:
+                    with open(self.log, "ab", opener=lambda path, flags: os.open(path, flags, 0o600)) as log:
+                        log.write(chunk.replace(PASSWORD.encode(), b"***"))
+
+    def reason(self):
+        return f" Motivo em {self.log}." if self.log and self.log.exists() else ""
 
     def git(self, *args):
         return self.run(["git", *args], extra={"GIT_TERMINAL_PROMPT": "0"})
@@ -195,11 +250,14 @@ class Station:
     def mix(self, *args, start=False):
         return self.run(["mix", *args], 900, extra={"MIX_ENV": self.mode}, start=start)
 
-    def pg(self, binary, db, *args):
+    def pg(self, binary, db, *args, archive=None):
         require(re.fullmatch("[a-z0-9_]+", db), "Nome de banco inválido.")
-        return self.run([binary, "-h", "127.0.0.1", "-p", str(self.db_port), "-U", "postgres",
-                         "-w", "-d", db, *args], 1800 if binary != "psql" else 60,
-                        {"PGPASSWORD": "postgres", "PGCONNECT_TIMEOUT": "5"})
+        command = [binary, "-h", "127.0.0.1", "-p", str(self.db_port), "-U", "postgres",
+                   "-w", "-d", db, *args]
+        if archive:
+            command = ["bash", "-o", "pipefail", "-c", RESTORE, "restore", str(archive), *command]
+        return self.run(command, 60 if binary == "psql" and not archive else 1800,
+                        {"PGPASSWORD": PASSWORD, "PGCONNECT_TIMEOUT": "5"})
 
     def query(self, db, sql):
         return self.pg("psql", db, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", sql)
@@ -207,24 +265,31 @@ class Station:
     def oid(self, db):
         return self.query("postgres", f"SELECT oid FROM pg_database WHERE datname='{db}'")
 
-    def inventory(self, db):
+    def columns(self, db):
+        names = self.query(db, """
+          SELECT tablename || '.' || column_name FROM pg_tables
+            JOIN information_schema.columns ON table_schema=schemaname AND table_name=tablename
+          WHERE schemaname='public' AND tablename <> 'schema_migrations' AND tablename !~ '^oban_'
+          ORDER BY 1""").splitlines()
+        require(names and all(re.fullmatch(r"[a-z][a-z0-9_]*\.[^']+", name) for name in names),
+                "O banco tem uma tabela que não consigo conferir.")
+        return names
+
+    def inventory(self, db, original=None):
         # Stream a commutative aggregate per table in PostgreSQL. A late edit
         # need not touch the track count, the path or even the updated_at field.
-        tables = self.query(db, """
-          SELECT tablename FROM pg_tables WHERE schemaname='public'
-            AND tablename <> 'schema_migrations' AND tablename !~ '^oban_'
-          ORDER BY tablename""").splitlines()
-        require(tables and all(re.fullmatch("[a-z][a-z0-9_]*", name) for name in tables),
-                "O banco tem uma tabela que não consigo conferir.")
+        # A migration may add tables and columns, with or without a default. Given the
+        # original's columns, compare only those: each must exist and keep its values.
+        here = self.columns(db)
+        original = original or here
+        require(set(original) <= set(here), "Falta uma tabela ou um campo da biblioteca.")
+        ignored = [*sorted(set(here) - set(original)), "tracks.integrity_checked_at"]
         checks = []
-        for name in tables:
-            row = "to_jsonb(t)"
-            if name == "tracks":
-                row = "(to_jsonb(t) - 'integrity_checked_at')"
-            # Only the specified additive columns can be absent in old rows.
-            for column in {"mixes": ["wave"], "operations": ["recording_sha256", "source_sha256", "recorded_order"]}.get(name, []):
-                row = f"({row} - CASE WHEN to_jsonb(t)->>'{column}' IS NULL THEN '{column}' ELSE '' END::text)"
-            checks.append(f"""SELECT '{name}', count(*), sum(hashtextextended({row}::text, 0))
+        for name in sorted({column.split(".")[0] for column in original}):
+            skip = ", ".join(f"'{column.split('.', 1)[1]}'" for column in ignored
+                             if column.startswith(name + "."))
+            checks.append(f"""SELECT '{name}', count(*),
+                                     sum(hashtextextended((to_jsonb(t) - ARRAY[{skip}]::text[])::text, 0))
                                FROM public."{name}" t""")
         return self.query(db, " UNION ALL ".join(checks) + " ORDER BY 1")
 
@@ -234,7 +299,7 @@ class Station:
                  coalesce(sum(cardinality(cue_points)),0)
           FROM tracks""").split("|")
         require(len(values) == 3, "Contagem incompleta.")
-        return (*map(int, values), self.inventory(db))
+        return (*map(int, values), self.inventory(db, self.original))
 
     def require_same(self, db):
         require(self.snapshot(db) == self.before, "Músicas, sets ou marcas mudaram.")
@@ -285,6 +350,7 @@ class Station:
         self.git("merge-base", "--is-ancestor", self.old, self.new)
         self.original_id = self.oid(self.database)
         require(self.original_id.isdigit(), "Não encontrei o banco da biblioteca.")
+        self.original = self.columns(self.database)
         self.before = self.snapshot(self.database)
         self.report()
         print(f"Versão {self.old[:8]} → {self.new[:8]}. Mudanças nas telas:")
@@ -320,8 +386,15 @@ class Station:
 
     def backup(self):
         self.idle()
-        # A lower bound, not an estimate of the space for a complete build.
-        require(shutil.disk_usage(self.run_dir).free >= 64 * 1024**2, "Libere espaço no disco.")
+        # Another build, the archive and a second database, plus 1 GB to spare. Neither
+        # lstat nor os.walk follows a link, and a folder that does not exist weighs nothing.
+        needed = 1024**3 + 2 * int(self.query(self.database, "SELECT pg_database_size(current_database())"))
+        for rel in self.generated:
+            if not (self.root / rel).is_symlink():
+                needed += sum(os.lstat(os.path.join(folder, name)).st_size
+                              for folder, _, files in os.walk(self.root / rel) for name in files)
+        require(shutil.disk_usage(self.run_dir).free >= needed,
+                f"Libere espaço no disco. A atualização precisa de {needed // 1024**3 + 1} GB livres.")
         self.pg("pg_dump", self.database, "-Fc", "-f", str(self.archive))
         sync(self.archive)
         sync(self.run_dir)
@@ -330,7 +403,9 @@ class Station:
     def restore(self):
         self.query("postgres", f"CREATE DATABASE {self.copy} TEMPLATE template0")
         self.candidate_id = self.oid(self.copy)
-        self.pg("pg_restore", self.copy, "--exit-on-error", "--single-transaction", str(self.archive))
+        # Straight from the compressed archive: no plain copy of the library on the disk.
+        self.pg("psql", self.copy, "-Xq", "--single-transaction", "-v", "ON_ERROR_STOP=1", "-f", "-",
+                archive=self.archive)
         self.require_same(self.copy)
 
     def update_code(self):
@@ -380,6 +455,9 @@ class Station:
         actual = self.query(self.copy, "SELECT version FROM schema_migrations").splitlines()
         require(set(actual) == self.versions.keys(), "A migração ficou incompleta.")
         self.require_same(self.copy)
+        # Everything the swapped database holds, new columns included. A later
+        # difference is work done on it.
+        self.migrated = self.inventory(self.copy)
 
     def swap(self, source, saved):
         # Both renames are in the SAME transaction. No DROP, schema downgrade,
@@ -458,7 +536,7 @@ class Station:
         deadline = time.monotonic() + 90
         while not ready.exists():
             require(self.server.poll() is None and time.monotonic() < deadline,
-                    "O Beatgrid não iniciou a tempo.")
+                    "O Beatgrid não iniciou a tempo." + self.reason())
             time.sleep(.2)
         self.health()
 
@@ -486,7 +564,14 @@ class Station:
         if self.switching:
             current = self.oid(self.database)
             if current == self.candidate_id and self.oid(self.previous) == self.original_id:
+                try:
+                    untouched = self.inventory(self.database) == self.migrated
+                except Exception:
+                    untouched = False
                 self.swap(self.previous, self.copy)
+                if not untouched:
+                    print("O que mudou depois da troca dos bancos não está na biblioteca atual.",
+                          "Continua guardado no banco", self.copy + ".", flush=True)
             require(self.oid(self.database) == self.original_id, "A identidade do banco mudou.")
         if self.changed:
             current = self.git("rev-parse", "HEAD")
@@ -495,7 +580,9 @@ class Station:
             if current != self.old:
                 self.git("reset", "--keep", self.old)
             self.restore_generated()
-            require(self.git("rev-parse", "HEAD") == self.old, "A versão anterior não voltou.")
+            # `git merge` can stop between two files without moving HEAD.
+            require(self.git("rev-parse", "HEAD") == self.old and not self.git("status", "--porcelain", "-uno"),
+                    "A versão anterior não voltou.")
 
     def restore_generated(self):
         for rel in self.generated:
@@ -533,6 +620,7 @@ class Station:
                     self.checkpoint(self.stage)
                 self.completed(self.stage)
             require(self.server.poll() is None, "O Beatgrid parou antes da liberação.")
+            print("Conferência concluída. Com as filas liberadas não há volta automática.", flush=True)
             self.checkpoint("committed")
             self.committed = True
             self.release()
@@ -570,7 +658,10 @@ def main():
             raise Refusal("Já há uma atualização em andamento.") from None
         print("A cabine pode tocar sem servidor. Pare o som, esvazie a fila, feche as abas e pare o aplicativo.")
         station.confirm = True
-        def interrupt(*_):
+        def interrupt(number, _frame):
+            if number == signal.SIGHUP:
+                # The window is gone. A message that fails to print must not stop the way back.
+                sys.stdout = open(os.devnull, "w")
             raise KeyboardInterrupt
         signal.signal(signal.SIGTERM, interrupt)
         signal.signal(signal.SIGHUP, interrupt)

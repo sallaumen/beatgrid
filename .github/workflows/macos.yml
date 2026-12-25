@@ -32,11 +32,15 @@ jobs:
           brew list --versions postgresql@16 || brew install postgresql@16
           bin="$(brew --prefix postgresql@16)/bin"
           echo "$bin" >> "$GITHUB_PATH"
+          # The DJ's Mac has newer clients than its server 16. The last path added comes first.
+          brew list --versions libpq || brew install libpq
+          echo "$(brew --prefix libpq)/bin" >> "$GITHUB_PATH"
           "$bin/initdb" -D "$RUNNER_TEMP/station" -U postgres --locale=C --encoding=UTF8 --auth=trust
           "$bin/pg_ctl" -D "$RUNNER_TEMP/station" -l "$RUNNER_TEMP/station.log" -o "-h 127.0.0.1 -p 5434 -k /tmp" -w start
       - name: Prepare the target and interrupt the update
         run: |
           trap 'pg_ctl -D "$RUNNER_TEMP/station" -w stop' EXIT
+          test "$(pg_restore --version | grep -oE '[0-9]+' | head -1)" -gt 16
           python3 test/update/launcher.py
           env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 MIX_ENV=test mix deps.get --check-locked
           env -i HOME="$HOME" PATH="$PATH" LANG=en_US.UTF-8 MIX_ENV=test mix assets.setup
