@@ -575,7 +575,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   def handle_event("deck_started", %{"deck" => deck, "track_id" => id}, socket)
       when deck in ["a", "b"] do
-    {:noreply, follow_started_deck(socket, deck, id)}
+    armed_here? = match?(%{deck: ^deck}, socket.assigns.place.armed)
+    {socket, next} = adopt_started_deck(socket, deck, id, {:from, socket.assigns.place.on_air})
+    {:noreply, if(armed_here?, do: arm_after_use(socket, next), else: arm(socket, next))}
   end
 
   def handle_event(
@@ -587,10 +589,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     link = {:from, socket.assigns.place.on_air}
     socket = socket |> maybe_learn_fire_point(params) |> update(:place, &Place.passed/1)
     {socket, next} = adopt_started_deck(socket, deck, to_id, link)
-
-    # The browser spent the armed record on this passage. When the DJ doubled the record
-    # on air, the next one leaves for the same passage and would pass for still armed.
-    {:noreply, arm(if(next, do: update(socket, :place, &Place.spent/1), else: socket), next)}
+    {:noreply, arm_after_use(socket, next)}
   end
 
   # Checagem pré-viagem: o que quebraria o set no meio da estrada, ANTES de sair.
@@ -1267,11 +1266,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp assign_deck(socket, "b", track),
     do: assign(socket, deck_b: track, lyrics_b: Lyrics.lines(track))
 
-  defp follow_started_deck(socket, deck, id) do
-    {socket, next} = adopt_started_deck(socket, deck, id, {:from, socket.assigns.place.on_air})
-    arm(socket, next)
-  end
-
   defp adopt_started_deck(socket, deck, id, link) do
     Playback.activate_quiet_mode()
     %{playing?: playing?, active_deck: active_deck, place: place, set: set} = socket.assigns
@@ -1467,6 +1461,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
     {change, place} = Place.arm(place, next, entries, set && set.id, choice)
     socket |> assign(place: read_pair_evidence(place)) |> tell(change)
   end
+
+  # The browser spent the armed record, by a passage or by PLAY on its deck. When the DJ
+  # doubled the record on air, the next one leaves for the same passage and would pass
+  # for still armed.
+  defp arm_after_use(socket, nil), do: arm(socket, nil)
+  defp arm_after_use(socket, next), do: socket |> update(:place, &Place.spent/1) |> arm(next)
 
   # Clears the browser whatever this process knows: after a drop only it holds a record.
   defp disarm(socket), do: socket |> update(:place, &Place.spent/1) |> tell(:clear)
