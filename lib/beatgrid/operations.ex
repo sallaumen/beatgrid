@@ -56,9 +56,9 @@ defmodule Beatgrid.Operations do
   @spec adopted_since?(Operation.t()) :: boolean()
   defdelegate adopted_since?(operation), to: OperationQuery
 
-  @doc "Whether these can be the bytes the app itself left on a catalogued file."
-  @spec wrote?(Ecto.UUID.t(), String.t()) :: boolean()
-  defdelegate wrote?(track_id, sha), to: OperationQuery
+  @doc "Whether the app rewrote this track's file before it began to record what it writes."
+  @spec wrote_unrecorded?(Ecto.UUID.t()) :: boolean()
+  defdelegate wrote_unrecorded?(track_id), to: OperationQuery
 
   @doc "The last adoption, including a failed or superseded one. Never fall back to an older copy."
   @spec latest_adoption(Ecto.UUID.t()) :: Operation.t() | nil

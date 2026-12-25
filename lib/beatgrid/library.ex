@@ -153,7 +153,11 @@ defmodule Beatgrid.Library do
 
   # Same recording, so names, marks and tempo stay. The volume and the verdict were the lost file's.
   defp bring_back(song, stage, info) do
-    facts = %{file_size_bytes: info.file_size_bytes, last_scanned_at: DateTime.utc_now(:second)}
+    facts = %{
+      written_sha256: info.content_sha256,
+      file_size_bytes: info.file_size_bytes,
+      last_scanned_at: DateTime.utc_now(:second)
+    }
 
     with {:ok, track} <- Tracks.update(song, Map.merge(Track.unmeasured(), facts)),
          :ok <- Preparation.start(track),
@@ -383,8 +387,9 @@ defmodule Beatgrid.Library do
 
   @doc "Whether `sha` is the catalogued recording, or that recording as the app rewrote it."
   @spec known_bytes?(Track.t(), String.t() | nil) :: boolean()
-  def known_bytes?(%Track{id: id, content_sha256: indexed}, sha) do
-    is_binary(indexed) and is_binary(sha) and (sha == indexed or Operations.wrote?(id, sha))
+  def known_bytes?(%Track{content_sha256: indexed, written_sha256: written} = track, sha) do
+    is_binary(indexed) and is_binary(sha) and
+      (sha in [indexed, written] or (is_nil(written) and Operations.wrote_unrecorded?(track.id)))
   end
 
   # A new warning must never silently adopt an external replacement as its own baseline.

@@ -6,7 +6,7 @@ defmodule Beatgrid.Tagging do
   adapter is `Beatgrid.Tagging.Ffmpeg`; tests use `Beatgrid.Tagging.Mock`.
   """
   alias Beatgrid.Library
-  alias Beatgrid.Library.{GenreFolders, Track, Tracks}
+  alias Beatgrid.Library.{FileInfo, GenreFolders, Track, Tracks}
 
   @adapter Application.compile_env(
              :beatgrid,
@@ -25,7 +25,7 @@ defmodule Beatgrid.Tagging do
   def write_genre(%Track{genre_folder: key} = track) do
     with %{display_name: genre} <- GenreFolders.get_by_key(key),
          :ok <- @adapter.write_genre(abs_path(track), genre) do
-      Tracks.update(track, %{tag_genre: genre})
+      record_genre(track, genre)
     else
       nil -> {:error, {:unknown_genre_folder, key}}
       {:error, _} = error -> error
@@ -38,9 +38,12 @@ defmodule Beatgrid.Tagging do
   """
   @spec restore_genre(Track.t(), String.t() | nil) :: {:ok, Track.t()} | {:error, term()}
   def restore_genre(track, genre) do
-    with :ok <- write_file(abs_path(track), genre) do
-      Tracks.update(track, %{tag_genre: genre})
-    end
+    with :ok <- write_file(abs_path(track), genre), do: record_genre(track, genre)
+  end
+
+  defp record_genre(track, genre) do
+    written = FileInfo.sha256(abs_path(track))
+    Tracks.update(track, %{tag_genre: genre, written_sha256: written})
   end
 
   @doc "Writes a genre into a file no track owns yet, such as a copy about to be published."

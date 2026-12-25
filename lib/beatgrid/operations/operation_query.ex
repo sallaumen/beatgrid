@@ -166,29 +166,19 @@ defmodule Beatgrid.Operations.OperationQuery do
   end
 
   @doc """
-  Whether these can be the bytes the app itself left on a catalogued file. Gain and genre
-  writes keep the indexed hash, which still names the recording as it was imported. A gain
-  records what it wrote; a genre write or a gain from before that record cannot say more.
+  Whether the app rewrote this track's file before it began to record what it writes. Those
+  gains and genre tags left no hash, so a difference from the catalogue proves nothing.
   """
-  @spec wrote?(Ecto.UUID.t(), String.t()) :: boolean()
-  def wrote?(track_id, sha) do
-    latest =
-      from(o in Operation,
-        where: o.track_id == ^track_id and o.kind in [:gain, :tag, :adopt],
-        order_by: ^@newest,
-        limit: 1
-      )
-
-    case Repo.one(latest) do
-      %{kind: :gain, status: :applied, recording_sha256: known} = gain when is_binary(known) ->
-        known == sha or tagged_since?(gain)
-
-      %{kind: kind} ->
-        kind in [:gain, :tag]
-
-      nil ->
-        false
-    end
+  @spec wrote_unrecorded?(Ecto.UUID.t()) :: boolean()
+  def wrote_unrecorded?(track_id) do
+    from(o in Operation,
+      where: o.track_id == ^track_id and o.kind in [:gain, :tag, :adopt],
+      order_by: ^@newest,
+      limit: 1,
+      select: o.kind
+    )
+    |> Repo.one()
+    |> Kernel.in([:gain, :tag])
   end
 
   @doc "Whether a copy took the place of the track's file after this operation, even if undone."

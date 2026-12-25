@@ -27,6 +27,9 @@ defmodule Beatgrid.Library.Track do
     field :rel_path, :string
     field :filename, :string
     field :content_sha256, :string
+    # The bytes the app last wrote here itself: gain, genre or a restored backup. The hash
+    # above still names the recording as it was catalogued.
+    field :written_sha256, :string
     field :file_size_bytes, :integer
     field :format, Ecto.Enum, values: @formats
 
@@ -111,7 +114,7 @@ defmodule Beatgrid.Library.Track do
     timestamps()
   end
 
-  @castable ~w(rel_path filename content_sha256 file_size_bytes format
+  @castable ~w(rel_path filename content_sha256 written_sha256 file_size_bytes format
                bitrate_kbps sample_rate_hz channels duration_ms
                tag_title tag_artist tag_album tag_album_artist tag_year
                tag_track_no tag_isrc tag_genre tag_comment raw_tags
@@ -169,6 +172,7 @@ defmodule Beatgrid.Library.Track do
   @spec unmeasured() :: map()
   def unmeasured do
     %{
+      written_sha256: nil,
       integrity_status: :unchecked,
       integrity_error: nil,
       integrity_checked_at: nil,
