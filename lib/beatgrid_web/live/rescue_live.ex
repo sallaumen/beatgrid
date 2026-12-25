@@ -48,7 +48,7 @@ defmodule BeatgridWeb.RescueLive do
 
   defp load(socket) do
     quarantined = Rescue.quarantined()
-    restorable = MapSet.new(for %{file?: true, track: track} <- quarantined, do: track.id)
+    restorable = restorable_ids(quarantined)
 
     assign(socket,
       progress: Rescue.progress(),
@@ -56,7 +56,7 @@ defmodule BeatgridWeb.RescueLive do
       damaged: Rescue.damaged(),
       quarantined: quarantined,
       selected: MapSet.intersection(socket.assigns.selected, restorable),
-      quiet: QuietMode.active?(),
+      quiet: QuietMode.sounding?(),
       blocked: BeatgridWeb.Navigation.blocked_count()
     )
     |> advance_check()
@@ -277,54 +277,36 @@ defmodule BeatgridWeb.RescueLive do
     selected = socket.assigns.selected
 
     selected =
-      if MapSet.member?(selected, id),
-        do: MapSet.delete(selected, id),
-        else: MapSet.put(selected, id)
+      cond do
+        not MapSet.member?(visible_ids(socket.assigns), id) -> selected
+        MapSet.member?(selected, id) -> MapSet.delete(selected, id)
+        true -> MapSet.put(selected, id)
+      end
 
     {:noreply, assign(socket, selected: selected)}
   end
 
   def handle_event("select_visible", _params, socket) do
-    %{quarantined: quarantined, query: query, availability: tab} = socket.assigns
+    ids = visible_ids(socket.assigns)
+    {:noreply, update(socket, :selected, &MapSet.union(&1, ids))}
+  end
 
-    ids =
-      for %{file?: true, track: track} <- quarantine_results(quarantined, query, tab),
-          do: track.id
-
-    {:noreply, assign(socket, selected: MapSet.union(socket.assigns.selected, MapSet.new(ids)))}
+  def handle_event("keep_visible", _params, socket) do
+    ids = visible_ids(socket.assigns)
+    {:noreply, update(socket, :selected, &MapSet.intersection(&1, ids))}
   end
 
   def handle_event("clear_selection", _params, socket),
     do: {:noreply, assign(socket, selected: MapSet.new())}
 
   def handle_event("restore_selected", params, socket) do
-    folder = if params["folder"] in socket.assigns.folders, do: params["folder"]
-    ids = MapSet.to_list(socket.assigns.selected)
-    before = Map.new(socket.assigns.quarantined, &{&1.track.id, &1.track})
-    %{restored: restored, failed: failed} = Rescue.restore_many(ids, folder)
+    selected = socket.assigns.selected
 
-    socket =
-      Enum.reduce(failed, socket, fn {id, reason}, acc ->
-        fail(acc, id, quarantine_error(reason))
-      end)
-
-    socket =
-      Enum.reduce(restored, socket, fn track, acc ->
-        undo = if Map.has_key?(before, track.id), do: :requarantine, else: :adopt
-        resolve(acc, track, :quarantine, undo, restored_text(undo))
-      end)
-
-    message =
-      if failed == [],
-        do: "#{length(restored)} faixa(s) de volta à biblioteca.",
-        else:
-          "#{length(restored)} restaurada(s); #{length(failed)} ficaram na quarentena — o motivo está em cada linha."
-
-    {:noreply,
-     socket
-     |> assign(selected: MapSet.new(), armed: nil)
-     |> put_flash(if(failed == [], do: :info, else: :error), message)
-     |> load()}
+    if MapSet.size(selected) > 0 and MapSet.subset?(selected, visible_ids(socket.assigns)) do
+      restore_selected(socket, params)
+    else
+      {:noreply, socket}
+    end
   end
 
   def handle_event("undo", %{"track" => id}, socket) do
@@ -355,6 +337,36 @@ defmodule BeatgridWeb.RescueLive do
            |> load()
        end
      end)}
+  end
+
+  defp restore_selected(socket, params) do
+    folder = if params["folder"] in socket.assigns.folders, do: params["folder"]
+    ids = MapSet.to_list(socket.assigns.selected)
+    before = Map.new(socket.assigns.quarantined, &{&1.track.id, &1.track})
+    %{restored: restored, failed: failed} = Rescue.restore_many(ids, folder)
+
+    socket =
+      Enum.reduce(failed, socket, fn {id, reason}, acc ->
+        fail(acc, id, quarantine_error(reason))
+      end)
+
+    socket =
+      Enum.reduce(restored, socket, fn track, acc ->
+        undo = if Map.has_key?(before, track.id), do: :requarantine, else: :adopt
+        resolve(acc, track, :quarantine, undo, restored_text(undo))
+      end)
+
+    message =
+      if failed == [],
+        do: "#{length(restored)} faixa(s) de volta à biblioteca.",
+        else:
+          "#{length(restored)} restaurada(s); #{length(failed)} ficaram na quarentena — o motivo está em cada linha."
+
+    {:noreply,
+     socket
+     |> assign(selected: MapSet.new(), armed: nil)
+     |> put_flash(if(failed == [], do: :info, else: :error), message)
+     |> load()}
   end
 
   defp settle_restore(socket, track, {:ok, restored}) do
@@ -433,6 +445,16 @@ defmodule BeatgridWeb.RescueLive do
   defp in_tab?(copy, "decide"), do: copy.verdict in [:fixes, :only]
   defp in_tab?(copy, tab) when tab in ["ready", "missing"], do: quarantine_status(copy) == tab
   defp in_tab?(copy, tab), do: Atom.to_string(copy.verdict) == tab
+
+  defp visible_ids(assigns) do
+    assigns.quarantined
+    |> quarantine_results(assigns.query, assigns.availability)
+    |> restorable_ids()
+  end
+
+  defp restorable_ids(copies) do
+    for %{file?: true, track: track} <- copies, into: MapSet.new(), do: track.id
+  end
 
   defp quarantine_results(quarantined, query, tab) do
     query = Normalize.normalize(query)
@@ -952,6 +974,8 @@ defmodule BeatgridWeb.RescueLive do
   @impl true
   def render(assigns) do
     damaged_term = Normalize.normalize(assigns.damaged_query)
+    copies = quarantine_results(assigns.quarantined, assigns.query, assigns.availability)
+    visible = MapSet.intersection(assigns.selected, restorable_ids(copies))
 
     assigns =
       assign(assigns,
@@ -963,8 +987,9 @@ defmodule BeatgridWeb.RescueLive do
         restorable_count: restorable_count(assigns.damaged),
         visible_damaged:
           Enum.filter(assigns.damaged, &matches_track?(&1.track, &1.backup_rel, damaged_term)),
-        visible_quarantined:
-          quarantine_results(assigns.quarantined, assigns.query, assigns.availability),
+        visible_quarantined: copies,
+        visible_count: MapSet.size(visible),
+        hidden_count: MapSet.size(assigns.selected) - MapSet.size(visible),
         needs_folder?:
           Enum.any?(
             assigns.quarantined,
@@ -1222,16 +1247,44 @@ defmodule BeatgridWeb.RescueLive do
             phx-submit="restore_selected"
             class="sticky top-0 z-10 mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-primary/35 bg-surface px-3 py-2"
           >
-            <p role="status" class="text-body font-semibold text-ink">
+            <p
+              id="quarantine-selection"
+              tabindex="-1"
+              role="status"
+              class="text-body font-semibold text-ink"
+            >
               <span class="font-mono tabular-nums">{MapSet.size(@selected)}</span>
               {if MapSet.size(@selected) == 1, do: "selecionada", else: "selecionadas"}
             </p>
+            <div :if={@hidden_count > 0} class="flex flex-wrap items-center gap-x-3 gap-y-1 text-body">
+              <p class="text-amber" role="status">{@hidden_count} fora do filtro</p>
+              <button
+                id="review-hidden"
+                type="button"
+                phx-click={
+                  JS.focus(to: "#quarantine-selection") |> JS.push("clear_quarantine_filter")
+                }
+                class={quiet_button()}
+              >Mostrar todas</button>
+              <button
+                :if={@visible_count > 0}
+                id="keep-visible"
+                type="button"
+                phx-click={JS.focus(to: "#quarantine-selection") |> JS.push("keep_visible")}
+                class={quiet_button()}
+              >
+                {if @visible_count == 1,
+                  do: "Manter só a visível",
+                  else: "Manter só as #{@visible_count} visíveis"}
+              </button>
+            </div>
             <label
               :if={@needs_folder?}
               class="flex items-center gap-2 text-body-sm text-ink-secondary"
             >
               As sem origem vão para
               <select
+                disabled={@hidden_count > 0}
                 name="folder"
                 class="h-8 rounded-md border border-white/10 bg-input px-2 font-mono text-body-sm"
               >
@@ -1241,8 +1294,9 @@ defmodule BeatgridWeb.RescueLive do
               </select>
             </label>
             <button
+              disabled={@hidden_count > 0}
               type="submit"
-              class="booth-feedback booth-press inline-flex min-h-8 items-center rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white"
+              class="booth-feedback booth-press disabled:opacity-40 inline-flex min-h-8 items-center rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white"
             >
               Restaurar {MapSet.size(@selected)}
             </button>
@@ -1250,7 +1304,14 @@ defmodule BeatgridWeb.RescueLive do
               Limpar seleção
             </button>
             <span class="ms-auto text-body-sm text-ink-muted">
-              Cada uma volta à origem. Nada é apagado.
+              <%= cond do %>
+                <% @hidden_count > 0 -> %>
+                  Confira a seleção antes de restaurar.
+                <% @needs_folder? -> %>
+                  As demais voltam à origem. Nada é apagado.
+                <% true -> %>
+                  Cada uma volta à origem. Nada é apagado.
+              <% end %>
             </span>
           </form>
 

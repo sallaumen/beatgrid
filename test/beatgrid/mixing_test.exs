@@ -76,6 +76,40 @@ defmodule Beatgrid.MixingTest do
   end
 
   describe "rank/1" do
+    test "the shortlist offers new recordings even when the closest matches are copies" do
+      current = sc_track(content_sha256: String.duplicate("a", 64))
+      sc_track(content_sha256: current.content_sha256, rating: 10)
+      other = String.duplicate("b", 64)
+      sc_track(content_sha256: other, rating: 1)
+      favorite = sc_track(content_sha256: other, rating: 9)
+      neighbor = sc_track(content_sha256: String.duplicate("c", 64), camelot: "9A")
+
+      next = Mixing.rank(prev: current, exclude: [current.id], limit: 2)
+      assert Enum.map(next, & &1.track.id) == [favorite.id, neighbor.id]
+    end
+
+    test "the same title does not identify a recording, especially with missing hashes" do
+      tracks =
+        for hash <- [nil, nil, String.duplicate("a", 64), String.duplicate("b", 64)] do
+          sc_track(tag_title: "São João", content_sha256: hash)
+        end
+
+      ids = Enum.map(tracks, & &1.id)
+
+      assert Mixing.rank(restrict_ids: ids) |> Enum.map(& &1.track.id) |> Enum.sort() ==
+               Enum.sort(ids)
+    end
+
+    test "a hard filter can leave only the lower rated copy and explicit pools retain both" do
+      hash = String.duplicate("d", 64)
+      keep = sc_track(content_sha256: hash, rating: 3)
+      omit = sc_track(content_sha256: hash, rating: 8)
+
+      assert [%{track: %{id: id}}] = Mixing.rank(restrict_ids: [keep.id])
+      assert id == keep.id
+      assert length(Mixing.rank_pool([keep, omit])) == 2
+    end
+
     test "style affinity orders candidates relative to the set's target style" do
       compatible = sc_track(energy: 0.7) |> set_folder("forro_classico")
       incompatible = sc_track(energy: 0.7) |> set_folder("mpb")

@@ -9,7 +9,8 @@ defmodule Beatgrid.Jobs.Orphans do
     * started before this server booted (a crash, a restart). Beatgrid runs on one
       node, and only the BEAM that owns the web port runs this process;
     * started by a queue producer of this boot that is gone. A producer that cannot
-      reach Postgres crashes and takes its running jobs with it.
+      reach Postgres crashes and takes its running jobs with it. One that is only slow
+      to answer is still alive, and so are its jobs: only its process says it is gone.
 
   A job with attempts left becomes available; one that must not repeat on its own
   (`max_attempts: 1`) becomes discarded, where the DJ can retry it.
@@ -22,13 +23,22 @@ defmodule Beatgrid.Jobs.Orphans do
 
   @interval :timer.seconds(30)
 
-  @doc "`booted_at` comes from the supervisor, so a restart of this process keeps it."
+  @doc """
+  `booted_at` comes from the supervisor, so a restart of this process keeps it.
+  `:oban` names another Oban instance (tests).
+  """
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: opts[:name])
 
   @impl GenServer
   def init(opts) do
-    {:ok, %{booted_at: Keyword.fetch!(opts, :booted_at), seen: MapSet.new()}, {:continue, :sweep}}
+    state = %{
+      booted_at: Keyword.fetch!(opts, :booted_at),
+      oban: Keyword.get(opts, :oban, Oban),
+      producers: %{}
+    }
+
+    {:ok, state, {:continue, :sweep}}
   end
 
   @impl GenServer
@@ -40,15 +50,28 @@ defmodule Beatgrid.Jobs.Orphans do
 
   defp sweep(state) do
     Process.send_after(self(), :sweep, @interval)
-    live = MapSet.new(Oban.check_all_queues(), & &1.uuid)
-    seen = MapSet.union(state.seen, live)
-    recover(state.booted_at, MapSet.difference(seen, live))
-    %{state | seen: seen}
-  rescue
-    # The outage that kills producers also reaches this query; the next sweep repeats it.
-    error in [DBConnection.ConnectionError, Postgrex.Error] ->
-      Logger.warning("Orphan jobs not checked: #{Exception.message(error)}")
-      state
+    state = %{state | producers: meet(state)}
+    dead = for {pid, uuid} <- state.producers, not Process.alive?(pid), do: uuid
+
+    try do
+      recover(state.booted_at, dead)
+    rescue
+      # The outage that kills producers also reaches this query; the next sweep repeats it.
+      error in [DBConnection.ConnectionError, Postgrex.Error] ->
+        Logger.warning("Orphan jobs not checked: #{Exception.message(error)}")
+    end
+
+    state
+  end
+
+  # A producer is asked for its id once. One waiting on Postgres answers a later sweep.
+  defp meet(%{oban: oban, producers: known}) do
+    for {queue, _opts} <- Oban.config(oban).queues,
+        pid = Oban.Registry.whereis(oban, {:producer, to_string(queue)}),
+        not is_map_key(known, pid),
+        %{uuid: uuid} <- [Oban.check_queue(oban, queue: queue)],
+        into: known,
+        do: {pid, uuid}
   end
 
   @doc "Recovers jobs started before `booted_at` or by one of the `dead` producers."

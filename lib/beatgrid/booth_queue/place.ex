@@ -67,16 +67,17 @@ defmodule Beatgrid.BoothQueue.Place do
     %{place | order: order(entries), predecessors: predecessors, unseated: unseated}
   end
 
-  @doc "The queue starts from its first record. The browser starts over, with nothing armed."
+  @doc "The seat a queue starts from: the first record still in the library."
+  @spec opener([Sets.entry()]) :: Sets.entry()
+  def opener([first | _] = entries),
+    do: Enum.find(entries, first, &(&1.track.status == :present))
+
+  @doc "The queue starts from its `opener/1`. The browser starts over, with nothing armed."
   @spec open(t(), [Sets.entry()]) :: t()
-  def open(place, [first | _] = entries),
-    do:
-      spent(%{
-        place
-        | order: order(entries),
-          on_air: playback_id(first.track),
-          predecessors: nil
-      })
+  def open(place, entries) do
+    on_air = playback_id(opener(entries).track)
+    spent(%{place | order: order(entries), on_air: on_air, predecessors: nil})
+  end
 
   @doc "The same queue in a new order."
   @spec edited(t(), [Sets.entry()], key() | nil) :: t()
@@ -85,16 +86,31 @@ defmodule Beatgrid.BoothQueue.Place do
 
     left =
       for {key, index} <- Enum.with_index(place.order), key not in order, into: %{} do
-        {key, place.order |> Enum.take(index) |> Enum.reverse()}
+        before = place.order |> Enum.take(index) |> Enum.reverse()
+
+        {key,
+         if(key == place.on_air, do: heir(place.order, order, index) ++ before, else: before)}
       end
 
     %{
       place
       | order: order,
         predecessors:
-          if(place.on_air, do: predecessors(place, requested), else: place.predecessors),
+          cond do
+            before = left[place.on_air] -> List.delete(before, requested)
+            place.on_air -> predecessors(place, requested)
+            true -> place.predecessors
+          end,
         unseated: place.unseated |> Map.merge(left) |> Map.drop(order)
     }
+  end
+
+  # The seat of the record on air went to another recording of the same song: a swap in the
+  # set editor, or its copy in Duplicatas. That seat has played. Only that seat changed: in a
+  # queue written again, whatever stands there is still to come.
+  defp heir(before, order, index) do
+    heir = Enum.at(order, index)
+    if heir && List.replace_at(before, index, heir) == order, do: [heir], else: []
   end
 
   @doc """
@@ -180,7 +196,15 @@ defmodule Beatgrid.BoothQueue.Place do
   def next(_place, _entries, nil), do: nil
 
   def next(place, entries, outgoing),
-    do: Sets.live_hint(entries, outgoing, place.predecessors, loop: place.loop)
+    do: Sets.live_hint(playable(entries, place), outgoing, place.predecessors, loop: place.loop)
+
+  # A record out of the library keeps its seat and never reaches the floor by itself: the DJ
+  # took it out. The one on air still marks where the queue stands.
+  defp playable(entries, place) do
+    Enum.filter(entries, fn %{track: track} ->
+      track.status == :present or playback_id(track) == place.on_air
+    end)
+  end
 
   @doc """
   The passages that follow the record on air if nobody touches the booth, at most
@@ -203,8 +227,8 @@ defmodule Beatgrid.BoothQueue.Place do
 
   @doc """
   What plays instead of `key`, which could not be played. Neither a record that
-  already failed nor the one on air: the loop would arm it over itself, or bounce
-  between broken files forever.
+  already failed or left the library, nor the one on air: the loop would arm it over
+  itself, or bounce between broken files forever.
   """
   @spec instead_of(t(), key(), [Sets.entry()], Track.t() | nil) :: map() | nil
   def instead_of(place, key, entries, outgoing) do
@@ -214,13 +238,13 @@ defmodule Beatgrid.BoothQueue.Place do
   end
 
   defp skip(place, key, entries, outgoing) do
-    playable =
+    left =
       Enum.reject(entries, fn %{track: track} ->
         id = playback_id(track)
-        id != key and id in place.failed
+        id != key and (id in place.failed or track.status != :present)
       end)
 
-    hint = Sets.hint_after(playable, key, outgoing, loop: place.loop)
+    hint = Sets.hint_after(left, key, outgoing, loop: place.loop)
     if hint && playback_id(hint.track) != place.on_air, do: hint
   end
 
@@ -228,18 +252,18 @@ defmodule Beatgrid.BoothQueue.Place do
   Arms `hint`, or nothing, and says what the browser must hear: `:keep` when it
   already holds this record, leaving the same way, for the same passage.
 
-  A record the DJ loaded over the planned one stays while the passage is the same.
-  `choice` is that record; it is the one armed here, except after a reconnect, when
-  only the browser knows it.
+  A record the DJ loaded over the planned one stays while the passage is the same, or
+  when the planned one left the queue. `choice` is that record; it is the one armed here,
+  except after a reconnect, when only the browser knows it.
   """
-  @spec arm(t(), map() | nil, String.t() | nil, choice :: map() | nil) ::
+  @spec arm(t(), map() | nil, [Sets.entry()], String.t() | nil, choice :: map() | nil) ::
           {:keep | :arm | :clear, t()}
-  def arm(place, hint, set_id, choice)
+  def arm(place, hint, entries, set_id, choice)
 
-  def arm(%{armed: nil} = place, nil, _set_id, _choice), do: {:keep, place}
-  def arm(place, nil, _set_id, _choice), do: {:clear, spent(place)}
+  def arm(%{armed: nil} = place, nil, _entries, _set_id, _choice), do: {:keep, place}
+  def arm(place, nil, _entries, _set_id, _choice), do: {:clear, spent(place)}
 
-  def arm(%{armed: held} = place, hint, set_id, choice) do
+  def arm(%{armed: held} = place, hint, entries, set_id, choice) do
     planned = playback_id(hint.track)
 
     hint =
@@ -251,7 +275,7 @@ defmodule Beatgrid.BoothQueue.Place do
         set_id: set_id,
         deck: nil
       })
-      |> keep_choice(choice)
+      |> keep_choice(choice, entries)
 
     if same?(held, hint),
       do: {:keep, %{place | armed: %{hint | deck: held.deck}}},
@@ -271,12 +295,20 @@ defmodule Beatgrid.BoothQueue.Place do
   @spec held_on(t(), String.t()) :: t()
   def held_on(place, deck), do: put_in(place.armed.deck, deck)
 
-  defp keep_choice(hint, %{delivery_id: actual, planned_track_id: planned} = choice)
+  defp keep_choice(hint, %{delivery_id: actual, planned_track_id: planned} = choice, entries)
        when actual != planned do
-    if passage(choice) == passage(hint), do: replace(hint, choice.track), else: hint
+    same_place? =
+      choice.source_track_id == hint.source_track_id and choice.set_id == hint.set_id
+
+    waiting? =
+      Enum.any?(entries, &(playback_id(&1.track) == planned and &1.track.status == :present))
+
+    if same_place? and (hint.planned_track_id == planned or not waiting?),
+      do: replace(hint, choice.track),
+      else: hint
   end
 
-  defp keep_choice(hint, _nothing_chosen), do: hint
+  defp keep_choice(hint, _nothing_chosen, _entries), do: hint
 
   # The exit stays the planned one. The entry is where the DJ left the record.
   defp replace(hint, track) do

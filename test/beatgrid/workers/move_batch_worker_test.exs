@@ -29,9 +29,11 @@ defmodule Beatgrid.Workers.MoveBatchWorkerTest do
 
     Library.subscribe_import()
 
-    assert :ok = perform_job(MoveBatchWorker, %{ids: [track.id], folder: "forro"})
+    job = build_job(MoveBatchWorker, %{ids: [track.id], folder: "forro"})
+    job_id = job.id
+    assert :ok = perform_job(job)
 
-    assert_receive {:tracks_moved, %{moved: 1, failed: 0, batch_id: batch_id}}
+    assert_receive {:tracks_moved, %{moved: 1, failed: 0, batch_id: batch_id, job_id: ^job_id}}
     assert is_binary(batch_id)
     assert Tracks.get(track.id).genre_folder == "forro"
     assert File.exists?(Path.join(root, "Forró/a.mp3"))
