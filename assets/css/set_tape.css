@@ -3,6 +3,9 @@
 .set-tape, .set-lane, .set-tape-ruler { display: none; }
 .set-row-plain { background: var(--surface); }
 
+/* The tape hangs from its row, and the row in hand passes over the ones that make room. */
+.set-order > li { position: relative; }
+
 /* A row brought into view stays clear of the ruler. */
 #set-track-scroll { scroll-padding-top: 2.25rem; }
 
@@ -11,7 +14,6 @@
     --tape: clamp(10rem, 27cqw, 28rem);
     --facts: 11.5rem;
   }
-  .set-order > li { position: relative; }
   .set-order [data-set-row] { min-height: clamp(2.5rem, var(--minutes) * 14px, 7rem); padding-block: .1875rem; }
   .set-row-plain { background: none; }
   .set-row-plain:hover { background: var(--surface-2); }
