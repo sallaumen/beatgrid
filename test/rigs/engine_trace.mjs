@@ -9,9 +9,16 @@ const {SimParam, SimNode} = await import(`${ROOT}/test/js/support/sim_audio.mjs`
 const LENGTH_S = 30, TICK_MS = 10, KINDS = ["mixed", "breather", "hands", "decoded"]
 const TYPES = ["cut", "fade", "crossfade", "echo", "filter", "bass_swap", "brake", "lowpass", "scratch_cut", "spinback", "chirp", "transform", "scribble"]
 let T = () => {}, nodes = 0
-for (const m of ["setValueAtTime", "linearRampToValueAtTime", "exponentialRampToValueAtTime", "setTargetAtTime", "cancelScheduledValues"]) {
-  const f = SimParam.prototype[m]
-  SimParam.prototype[m] = function (...x) { T("P", this.name.replace(/#(\d+)/, (_, n) => "#" + (n - nodes)), m, ...x.map(v => typeof v === "number" ? v : String(v))); return f.apply(this, x) }
+// The audio clock goes on from one night to the next: times count from the start of this one.
+let ctx = null, startS = 0
+const TIME_AT = {setValueAtTime: 1, linearRampToValueAtTime: 1, exponentialRampToValueAtTime: 1, setTargetAtTime: 1, cancelScheduledValues: 0}
+for (const [method, at] of Object.entries(TIME_AT)) {
+  const real = SimParam.prototype[method]
+  SimParam.prototype[method] = function (...args) {
+    const said = args.map((arg, i) => typeof arg !== "number" ? String(arg) : i === at ? +(arg - startS).toFixed(6) : arg)
+    T("P", this.name.replace(/#(\d+)/, (_, n) => "#" + (n - nodes)), method, ...said)
+    return real.apply(this, args)
+  }
 }
 for (const m of ["connect", "disconnect"]) { const f = SimNode.prototype[m]; SimNode.prototype[m] = function (d, ...x) { T("N", m, this.id - nodes, d?.id == null ? String(d) : d.id - nodes); return f.call(this, d, ...x) } }
 const samples = Float32Array.from({length: LENGTH_S * 400}, (_, i) => Math.sin(i / 3) * (.3 + .3 * Math.sin(i / 200)))
@@ -44,7 +51,8 @@ for (let seed = FIRST; seed < FIRST + COUNT; seed++) test(`${seed}`, async t => 
   const names = ["deckStarted", "transitionStarted", "transitionCancelled", "transitionSqueezed", "trackEnded", "deckError", "deckFreed", "durationChanged", "loopTooLong", "loopState", "punchApplied", "mixApplied",
     "oneClickFx", "fxReset", "pflState", "cueMode", "xfadePos", "echoState", "handAway", "entryRefused", "planDowngraded", "dropUnavailable", "scratchPulseUnavailable", "scratchReference", "scratchEnded", "programScore", "passageState"]
   const callbacks = Object.fromEntries(names.map(n => [n, e => { T("E", n, clean(e)); react[n]?.(e) }]))
-  rig = await engineRig(t, callbacks); engine = rig.engine
+  startS = ctx?.currentTime ?? 100 // where sim_audio.mjs starts it
+  rig = await engineRig(t, callbacks); engine = rig.engine; ctx = rig.ctx
   if (kind === "decoded") {
     rig.ctx.decodeAudioData = async () => ({duration: LENGTH_S, length: samples.length, sampleRate: 400, numberOfChannels: 2, getChannelData: () => samples})
     t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))

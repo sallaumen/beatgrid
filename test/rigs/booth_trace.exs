@@ -1,5 +1,6 @@
-# A list of everything a DJ can do, with a default for whatever is not on a deck.
-# credo:disable-for-this-file Credo.Check.Refactor.CyclomaticComplexity
+# Not a test of this tree: booth_diff.sh copies it into two. Its list of everything a DJ can do
+# is long on purpose.
+# credo:disable-for-this-file
 defmodule BeatgridWeb.BoothTraceTest do
   @moduledoc """
   Random sessions on the booth's LiveView of ONE tree, with everything it says written down:
