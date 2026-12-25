@@ -86,10 +86,11 @@ defmodule Beatgrid.BoothQueue.Place do
   end
 
   # The seat of the record on air went to another recording of the same song: a swap in the
-  # set editor, or its copy in Duplicatas. That seat has played.
+  # set editor, or its copy in Duplicatas. That seat has played. Only that seat changed: in a
+  # queue written again, whatever stands there is still to come.
   defp heir(before, order, index) do
     heir = Enum.at(order, index)
-    if length(order) == length(before) and heir not in before, do: [heir], else: []
+    if heir && List.replace_at(before, index, heir) == order, do: [heir], else: []
   end
 
   @doc """

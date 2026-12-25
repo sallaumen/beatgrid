@@ -390,6 +390,13 @@ defmodule Beatgrid.LibraryMoveTest do
                Library.quarantine_by_hand(Tracks.get(ctx.track.id), Ecto.UUID.generate())
 
       refute_receive {:set_changed, _}, 20
+
+      assert {:ok, back} =
+               Library.restore_from_quarantine(Tracks.get(ctx.track.id), "Forró/x.mp3")
+
+      assert {:ok, _} = Library.quarantine(back)
+      assert_receive {:set_changed, id} when id == set.id
+
       assert {:ok, _} = Library.hard_delete(Tracks.get(ctx.track.id))
       assert_receive {:set_changed, id} when id == set.id
     end

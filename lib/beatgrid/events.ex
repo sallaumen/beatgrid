@@ -151,8 +151,9 @@ defmodule Beatgrid.Events do
   @typedoc "Result of Resgate's background restore of every damaged track with a backup."
   @type restore_result :: %{restored: non_neg_integer(), failed: non_neg_integer()}
 
-  @typedoc "Result of a background batch move (Biblioteca: seleção → pasta)."
+  @typedoc "The initiating screen matches the Oban job before offering undo for its resulting batch."
   @type move_result :: %{
+          job_id: pos_integer(),
           moved: non_neg_integer(),
           failed: non_neg_integer(),
           batch_id: Ecto.UUID.t()

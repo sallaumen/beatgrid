@@ -505,7 +505,8 @@ defmodule Beatgrid.Library do
   @spec quarantine(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def quarantine(%Track{status: :quarantined}), do: {:error, :already_quarantined}
 
-  def quarantine(track), do: with_source(track, &quarantine_locked(&1, nil))
+  def quarantine(track),
+    do: BoothQueue.record_leaves(track, fn -> with_source(track, &quarantine_locked(&1, nil)) end)
 
   @doc "Quarantines a track the DJ chose and records its folder, so Resgate can send it back."
   @spec quarantine_by_hand(Track.t(), Ecto.UUID.t()) :: {:ok, Track.t()} | {:error, term()}
