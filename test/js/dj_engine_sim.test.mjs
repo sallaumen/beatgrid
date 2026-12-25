@@ -915,16 +915,18 @@ test("a record already open on the deck starts without opening it again, from wh
   assert.equal(engine.programDeck(), "b")
 })
 
-test("an open record the DJ parked elsewhere is sent to its place before it starts", async t => {
-  const {engine, b, track} = await onAir(t)
-  const told = []
-  // WebKit answers the old position until the seek of a stopped record lands.
-  Object.defineProperty(b, "currentTime", {configurable: true, get: () => 0, set: at => told.push(at)})
-  b.play = () => { told.push("play"); b.paused = false; return Promise.resolve() }
-  b.currentTime = 20
-  engine.loadDeck("b", track("two"), {autoplay: true})
-  assert.deepEqual(told.slice(0, 3), [20, 0, "play"])
-})
+for (const seeking of [true, false]) {
+  test(`an open record starts from its place, ${seeking ? "over a seek still on its way" : "with no seek when it is there"}`, async t => {
+    const {engine, b, track} = await onAir(t)
+    const told = []
+    // WebKit answers the old position until the seek of a stopped record lands.
+    Object.defineProperty(b, "currentTime", {configurable: true, get: () => 0, set: at => told.push(at)})
+    b.seeking = seeking
+    b.play = () => { told.push("play"); b.paused = false; return Promise.resolve() }
+    engine.loadDeck("b", track("two"), {autoplay: true})
+    assert.deepEqual(told.slice(0, 2), seeking ? [0, "play"] : ["play"])
+  })
+}
 
 for (const [why, spoil] of [["broke", b => { b.error = {code: 3} }], ["played to its end", b => { b.ended = true }], ["is still opening", b => { b.readyState = 0 }]]) {
   test(`a record that ${why} is opened again`, async t => {
