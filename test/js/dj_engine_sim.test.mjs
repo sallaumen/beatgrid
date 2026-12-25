@@ -875,3 +875,35 @@ test("a pause the browser made on its own does not move the fader", async t => {
   a.dispatchEvent(new Event("pause"))
   assert.deepEqual(moves, [])
 })
+
+test("a record already open on the deck starts without opening it again, from where the server says", async t => {
+  const {engine, b, run} = await onAir(t)
+  const next = {...{id: "two", src: "two", duration_ms: 60_000, bpm: 120}}
+  let opened = 0
+  const {load} = b
+  b.load = () => { opened++; load.call(b) }
+  engine.setRate("b", 1.04)
+  engine.cueTo("b", 3_000)
+  assert.ok(engine.loadDeck("b", next, {autoplay: true, atMs: 3_000}))
+  await Promise.resolve()
+  run(500)
+  assert.equal(opened, 0)
+  assert.ok(Math.abs(b.currentTime - 3.5) < .05, `${b.currentTime}`)
+  assert.equal(b.playbackRate, 1)
+  assert.equal(engine.programDeck(), "b")
+})
+
+for (const [why, spoil, other] of [["broke", b => { b.error = {code: 3} }], ["is still opening", b => { b.readyState = 0 }],
+  ["rests somewhere else", b => { b.currentTime = 20 }], ["is still on its way there", b => { b.seeking = true }],
+  ["is parked elsewhere, with a clock that does not say so yet", (b, engine) => { engine.decks.b._pendingSeekMs = 20_000 }],
+  ["comes from another file", () => {}, {src: "two again"}], ["is not the one on the deck", () => {}, {id: "three"}]]) {
+  test(`a record that ${why} is opened again`, async t => {
+    const {engine, b, track} = await onAir(t)
+    let opened = 0
+    const {load} = b
+    b.load = () => { opened++; b.error = null; load.call(b) }
+    spoil(b, engine)
+    engine.loadDeck("b", {...track("two"), ...other}, {autoplay: true})
+    assert.equal(opened, 1)
+  })
+}

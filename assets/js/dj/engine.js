@@ -352,8 +352,12 @@ class Deck {
   }
 
   // Loading is REFUSED while audible — the incoming track belongs on the idle deck.
-  load(track, atMs = 0, cueMs = atMs || transportCue(track)) {
+  // `keep` a file that is open here and resting at that point: opening it again is silence in the
+  // room. One that has to move is opened again: WebKit may lose a seek made over another.
+  load(track, atMs = 0, cueMs = atMs || transportCue(track), {keep = false} = {}) {
     if (this.audible()) return false
+    const open = keep && this.trackId === track.id && this.src === track.src && this.ready() && !this.el.error &&
+      !this.el.seeking && [this.el.currentTime * 1000, this.positionMs()].every(ms => Math.abs(ms - atMs) < 50)
     this.useMedia(false)
     this.playPending = false
     this.wantsPlayback = false
@@ -382,8 +386,11 @@ class Deck {
     this._seekGuard = false
     this._seekQueued = false
     const failedBackup = this.el.error
-    this.el.src = track.src
-    this.el.load()
+    if (open) this.el.playbackRate = 1
+    else {
+      this.el.src = track.src
+      this.el.load()
+    }
     // WebKit can carry a seek made without metadata into the next resource.
     if (failedBackup) this.el.currentTime = Math.max(0, atMs / 1000)
     this._pendingSeekMs = atMs
@@ -3343,7 +3350,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (state.pendingEntry === deckId) state.cancelEntry?.()
       // Only a silent breather frees a deck that still owns a live set boundary.
       if (!autoplay && sessionDeck() === deckId && !activeBreatherGap()) return false
-      if (deckBusy(deckId) || !deck.load(track, atMs, track.opening ? atMs : undefined)) return false
+      if (deckBusy(deckId) || !deck.load(track, atMs, track.opening ? atMs : undefined, {keep: autoplay})) return false
       // Replacing a reserved record withdraws the old timed handoff, even with AUTO on.
       if (!autoplay && saved?.pair.to === deckId) decks[saved.pair.from].waitForTrackEnd = true
       // A fresh load is a fresh instrument — loop off (chips/região avisados),
