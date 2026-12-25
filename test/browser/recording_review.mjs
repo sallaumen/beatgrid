@@ -47,6 +47,27 @@ async function enterReviewFromIndex(page, name) {
 }
 
 async function findWantedTrack(page) {
+  const input = page.locator('#mix-query');
+  await input.fill('varanda');
+  await page.waitForURL(url => url.searchParams.get('busca') === 'varanda');
+  const first = page.locator('#recorded-mixes article').first();
+  await input.press('ArrowDown');
+  assert.ok(await focused(first.locator('a').first()));
+  await page.keyboard.press('ArrowRight');
+  assert.ok(await focused(first.locator('[id^=mix-situation-] a').first()));
+  await page.keyboard.press('Enter');
+  await page.locator('#mix-filter-biblioteca[aria-current=true]').waitFor();
+  await page.locator('#mix-filter-all').press('Enter');
+  await page.waitForURL(url => !url.searchParams.has('situacao'));
+  await page.reload();
+  await page.locator('[data-phx-main].phx-connected').waitFor();
+  await page.locator('#mix-back-recordings').press('Enter');
+  await page.locator('#recordings-review-filter[aria-current=true]').waitFor();
+  assert.equal(await input.inputValue(), 'varanda');
+  await input.press('ArrowDown');
+  await page.keyboard.press('Escape');
+  assert.ok(await focused(input));
+
   await page.locator('#recordings-wanted-tab').press('Enter');
   await page.locator('#wanted-scroll').waitFor();
   const query = page.locator('#mix-query');

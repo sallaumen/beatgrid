@@ -6,6 +6,43 @@ defmodule BeatgridWeb.MixesLiveTest do
 
   alias Beatgrid.Workers.{MixAnalyzeWorker, MixDownloadWorker}
 
+  test "the recording search follows each entry into detail, including a filter change", %{
+    conn: conn
+  } do
+    mix = insert(:mix, title: "Baile da Aurora", status: :ready)
+    insert(:mix_segment, mix: mix, position: 0, title: nil)
+    other = insert(:mix, title: "Baile do Cais", status: :ready)
+    insert(:mix_segment, mix: other, position: 0, title: nil)
+
+    {:ok, view, _} = live(conn, ~p"/sets-online?revisao=sem_titulo")
+    view |> form("#mix-search", query: "aurora") |> render_change()
+    index = ~p"/sets-online?busca=aurora&revisao=sem_titulo"
+    assert_patch(view, index)
+    refute has_element?(view, "#recorded-mix-#{other.id}")
+
+    path = ~p"/sets-online/#{mix.id}?busca=aurora&lista=sem_titulo"
+    assert has_element?(view, "#recorded-mix-#{mix.id} a[href='#{path}']")
+
+    for state <- ["biblioteca", "fora"] do
+      assert has_element?(view, "#mix-situation-#{mix.id} a[href='#{path}&situacao=#{state}']")
+    end
+
+    review = ~p"/sets-online/#{mix.id}?busca=aurora&revisao=sem_titulo"
+    assert has_element?(view, "#review-recording-#{mix.id}[href='#{review}']")
+    {:ok, detail, _} = live(recycle(conn), review)
+    detail |> element("#mix-filter-all") |> render_click()
+    assert_patch(detail, path)
+    {:ok, restored, _} = live(recycle(conn), path)
+    assert has_element?(restored, "#mix-filter-all[aria-current=true]")
+    assert has_element?(restored, "#mix-back-recordings[href='#{index}']")
+
+    view |> element("#recordings-all-filter") |> render_click()
+    assert_patch(view, ~p"/sets-online?busca=aurora")
+    view |> element("#mix-search-clear") |> render_click()
+    assert_patch(view, ~p"/sets-online")
+    assert has_element?(view, "#recorded-mix-#{other.id}")
+  end
+
   test "the review queue opens the first untitled segment in running order and follows edits", %{
     conn: conn
   } do
