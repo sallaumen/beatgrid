@@ -167,6 +167,18 @@ defmodule Beatgrid.RescueTest do
       assert_enqueued(worker: AnalyzeWorker, args: %{track_id: track.id})
     end
 
+    test "beats still being read from the old bytes do not come back", ctx do
+      File.write!(ctx.path, "original take, tagged by another program")
+
+      expect(Beatgrid.Audio.AnalyzerMock, :analyze, fn _path ->
+        {:ok, _} = Rescue.reread(Library.Tracks.get(ctx.track.id))
+        {:ok, %{bpm: 90.0, key: 0, mode: 1, beats: [300, 967]}}
+      end)
+
+      assert {:snooze, 1} = perform_job(AnalyzeWorker, %{track_id: ctx.track.id})
+      assert %{beat_times_ms: nil, bpm_detected: nil} = Library.Tracks.get(ctx.track.id)
+    end
+
     test "a later change is refused until it is read too", ctx do
       File.write!(ctx.path, "original take, tagged by another program")
       assert {:ok, read} = Rescue.reread(ctx.track)
