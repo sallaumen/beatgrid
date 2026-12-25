@@ -393,7 +393,7 @@ defmodule Beatgrid.YouTube do
       source_playlist: "youtube",
       status: :present,
       last_scanned_at: DateTime.truncate(DateTime.utc_now(), :second),
-      tag_artist: parsed.artist,
+      tag_artist: parsed.artist || Map.get(item, :artist),
       tag_title: parsed.title,
       youtube_views: Map.get(item, :views),
       youtube_published_at: parse_upload_date(Map.get(item, :upload_date))

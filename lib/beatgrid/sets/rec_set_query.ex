@@ -163,14 +163,22 @@ defmodule Beatgrid.Sets.RecSetQuery do
   @spec track_ids_in([Ecto.UUID.t()]) :: [Ecto.UUID.t()]
   def track_ids_in([]), do: []
 
-  def track_ids_in(set_ids) do
+  def track_ids_in(set_ids), do: set_ids |> member_ids() |> Repo.all()
+
+  @doc "Distinct tracks that appear in ANY of the given sets; unknown ids are ignored."
+  @spec tracks_in([Ecto.UUID.t()]) :: [Track.t()]
+  def tracks_in([]), do: []
+
+  def tracks_in(set_ids),
+    do: Repo.all(from t in Track, where: t.id in subquery(member_ids(set_ids)))
+
+  defp member_ids(set_ids) do
     ids = for id <- set_ids, {:ok, uuid} <- [Ecto.UUID.cast(id)], do: uuid
 
     SetTrack
     |> where([st], st.rec_set_id in ^ids)
     |> distinct([st], st.track_id)
     |> select([st], st.track_id)
-    |> Repo.all()
   end
 
   @doc "The membership row of `track_id` in `set_id` — raises if it isn't a member."

@@ -1283,6 +1283,40 @@ defmodule Beatgrid.Sets do
     end
   end
 
+  @typedoc "The seats a plan or a remix replaced, as stored, and the order it left in their place."
+  @type rewrite :: %{entries: [SetTrack.t()], order: [Ecto.UUID.t()]}
+
+  @doc """
+  Puts back the whole running order that a plan or a remix replaced, exactly as it
+  was stored: the undo of `plan/2` and `remix/1`. A newer order is never overwritten.
+  """
+  @spec restore_all(RecSet.t(), rewrite()) :: :ok | {:error, term()}
+  def restore_all(%RecSet{id: id} = set, %{entries: seats, order: order}) do
+    result =
+      with_locked_set(id, fn _set ->
+        if Enum.map(RecSetQuery.lock_rows(id), & &1.track_id) == order do
+          clear_quiet(set)
+          reseat(id, seats)
+        else
+          {:error, Error.new(:stale_order, "The queue order has changed")}
+        end
+      end)
+
+    with {:ok, :restored} <- result do
+      broadcast_set_changed(id)
+      :ok
+    end
+  end
+
+  defp reseat(id, seats) do
+    Enum.reduce_while(seats, {:ok, :restored}, fn seat, done ->
+      case insert_entry(id, %{id: seat.track_id}, seat.position, seat.role, seat.transition) do
+        {:ok, _row} -> {:cont, done}
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
+
   defp restore_locked(id, seats, rows) do
     members = MapSet.new(rows, & &1.track_id)
 
@@ -1917,14 +1951,25 @@ defmodule Beatgrid.Sets do
   deduped fill → automatic transitions). The whole plan is one transaction, so
   a `:replace` that fails mid-fill rolls back to the untouched set instead of
   committing the clear and losing it. Subscribers hear one broadcast, after commit.
+  Returns what `restore_all/2` needs to put the previous order back.
   """
-  @spec plan(RecSet.t(), map()) :: {:ok, RecSet.t()} | {:error, term()}
-  def plan(%RecSet{id: id}, params) when is_map(params) do
-    with {:ok, planned} <-
-           with_locked_set(id, &apply_plan(&1, PlanConfig.from_params(params))) do
-      broadcast_set_changed(id)
-      {:ok, planned}
-    end
+  @spec plan(RecSet.t(), map()) :: {:ok, rewrite()} | {:error, term()}
+  def plan(%RecSet{id: id}, params) when is_map(params),
+    do: rewrite(id, &apply_plan(&1, PlanConfig.from_params(params)))
+
+  # The previous seats are read under the lock the edit holds, so the undo
+  # cannot miss a change another screen made just before it.
+  defp rewrite(id, edit) do
+    result =
+      with_locked_set(id, fn set ->
+        seats = RecSetQuery.lock_rows(id)
+
+        with {:ok, _set} <- edit.(set),
+             do: {:ok, %{entries: seats, order: Enum.map(RecSetQuery.rows(id), & &1.track_id)}}
+      end)
+
+    with {:ok, _rewrite} <- result, do: broadcast_set_changed(id)
+    result
   end
 
   defp apply_plan(set, config) do
@@ -1960,15 +2005,11 @@ defmodule Beatgrid.Sets do
 
   @doc """
   Rephrases the same recordings using the planner's tempo continuity, energy arc
-  and trio intentions, then reconnects the resulting sequence.
+  and trio intentions, then reconnects the resulting sequence. Returns what
+  `restore_all/2` needs to put the previous order back.
   """
-  @spec remix(RecSet.t()) :: {:ok, RecSet.t()} | {:error, Error.t()}
-  def remix(%RecSet{id: id}) do
-    with {:ok, set} <- with_locked_set(id, &remix_tracks/1) do
-      broadcast_set_changed(id)
-      {:ok, set}
-    end
-  end
+  @spec remix(RecSet.t()) :: {:ok, rewrite()} | {:error, term()}
+  def remix(%RecSet{id: id}), do: rewrite(id, &remix_tracks/1)
 
   defp remix_tracks(set) do
     rows = RecSetQuery.lock_rows(set.id)

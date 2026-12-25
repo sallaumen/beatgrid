@@ -46,7 +46,7 @@ defmodule Beatgrid.YouTube.YtDlp do
       "mp3",
       "--no-overwrites",
       "--print",
-      "after_move:%(id)s#{@sep}%(title)s#{@sep}%(webpage_url)s#{@sep}%(view_count)s#{@sep}%(upload_date)s",
+      "after_move:%(id)s#{@sep}%(title)s#{@sep}%(webpage_url)s#{@sep}%(view_count)s#{@sep}%(upload_date)s#{@sep}%(artist)s#{@sep}%(channel)s",
       "-o",
       template,
       "--",
@@ -177,6 +177,10 @@ defmodule Beatgrid.YouTube.YtDlp do
     |> String.split("\n", trim: true)
     |> Enum.flat_map(fn line ->
       case String.split(line, @sep) do
+        [id, title, url, views, upload, artist, channel] ->
+          item = item(dest_dir, id, title, url, to_int(views), nil_if_na(upload))
+          [Map.put(item, :artist, nil_if_na(artist) || topic_artist(channel))]
+
         [id, title, url, views, upload] ->
           [item(dest_dir, id, title, url, to_int(views), nil_if_na(upload))]
 
@@ -187,6 +191,15 @@ defmodule Beatgrid.YouTube.YtDlp do
           []
       end
     end)
+  end
+
+  # YouTube Music publishes a record on its artist's "<artist> - Topic" channel.
+  # Any other channel may be a label or a promo page, never a credit.
+  defp topic_artist(channel) do
+    case Regex.run(~r/^(.+) - Topic$/u, String.trim(channel)) do
+      [_, artist] -> artist
+      nil -> nil
+    end
   end
 
   defp item(dest_dir, id, title, url, views, upload) do

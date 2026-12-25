@@ -71,6 +71,23 @@ defmodule Beatgrid.YouTubeTest do
     )
   end
 
+  @tag :tmp_dir
+  test "a YouTube Music song, titled only by its name, enters with its artist" do
+    stub_metadata()
+
+    for {title, artist} <- [{"Rindo à Toa", "Falamansa"}, {"Djavan - Sina", "Djavan"}] do
+      expect(Beatgrid.YouTube.DownloaderMock, :download, fn _url, dest ->
+        path = Path.join(dest, "#{artist}.mp3")
+        File.write!(path, title)
+        {:ok, [%{path: path, title: title, url: "https://y/#{artist}", artist: "Falamansa"}]}
+      end)
+
+      assert {:ok, track} = YouTube.download_track("https://y/#{artist}", nil)
+      assert track.tag_artist == artist
+      assert Tracks.library_ids(%{search: artist}) == [track.id]
+    end
+  end
+
   describe "a download that was interrupted" do
     # Like yt-dlp: converts onto the final name and accepts a file already there.
     defp expect_attempt(bytes, result \\ :ok) do
