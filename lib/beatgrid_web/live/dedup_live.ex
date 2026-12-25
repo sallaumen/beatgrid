@@ -101,6 +101,13 @@ defmodule BeatgridWeb.DedupLive do
 
   defp visible_groups(groups, type, _obvious), do: Enum.filter(groups, &(&1.match_type == type))
 
+  defp repairable?(track, sets) do
+    track.status == :present and track.integrity_status in [:missing_file, :corrupt] and
+      (Map.has_key?(sets, track.id) or track.rating != nil or
+         track.personal_note not in [nil, ""] or track.cue_points != [] or track.tags != [] or
+         elem(Library.gold(track), 0))
+  end
+
   defp tagged?(group), do: Enum.any?(group.members, &((&1.track.tags || []) != []))
 
   defp source(track), do: if(MusicalOpening.youtube?(track), do: "YouTube", else: "Arquivo local")
@@ -1303,6 +1310,13 @@ defmodule BeatgridWeb.DedupLive do
                   chosen={member.track_id == @keeper_id}
                   recommended?={member.track_id == @recommended_id}
                 />
+                <.link
+                  :if={repairable?(member.track, @sets)}
+                  navigate={~p"/resgate#arquivo-#{member.track_id}"}
+                  class="mt-1 inline-flex min-h-8 items-center gap-1 text-body-sm font-semibold text-primary-soft hover:underline"
+                >
+                  Trocar em Recuperação <.icon name="hero-arrow-right-mini" class="size-4" />
+                </.link>
               </th>
             </tr>
           </thead>

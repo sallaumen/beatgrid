@@ -88,6 +88,14 @@ defmodule BeatgridWeb.DedupLiveTest do
   end
 
   @tag :tmp_dir
+  test "a missing member with curation points to its repair", %{conn: conn, tmp_dir: root} do
+    %{dup: copy} = exact_pair(root)
+    {:ok, _} = Tracks.update(copy, %{personal_note: "abertura", integrity_status: :missing_file})
+    {:ok, view, _} = live(conn, ~p"/dedup")
+    assert has_element?(view, "a[href='/resgate#arquivo-#{copy.id}']", "Trocar em Recuperação")
+  end
+
+  @tag :tmp_dir
   test "renders a pending group card with its members and match tag", %{conn: conn, tmp_dir: root} do
     %{group: group, keep: keep, dup: dup} = exact_pair(root)
 
