@@ -31,7 +31,12 @@ defmodule Beatgrid.Workers.MixDownloadWorker do
     with {:ok, meta} <- fetch(mix.source_url, dest),
          {:ok, saved} <- on_fetched(mix, meta, restore?) do
       Mixes.broadcast(%{mix_id: saved.id, status: saved.status})
-      :ok
+
+      # Failure to schedule a disposable trace must never repeat a download.
+      case Mixes.request_wave(saved, :download) do
+        :ok -> :ok
+        {:error, _} -> Mixes.broadcast_completion(%{mix_id: saved.id, stage: "wave_failed"})
+      end
     else
       {:error, reason} ->
         if is_integer(job.id), do: File.rmdir(dest)

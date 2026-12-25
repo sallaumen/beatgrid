@@ -9,7 +9,7 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
 
   alias Beatgrid.Mixes
   alias Beatgrid.Playback.QuietMode
-  alias Beatgrid.Workers.{MixAnalyzeWorker, MixDownloadWorker}
+  alias Beatgrid.Workers.{MixAnalyzeWorker, MixDownloadWorker, MixWaveWorker}
 
   setup :isolate_library_root
 
@@ -42,6 +42,7 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
     assert File.read!(reloaded.audio_path) == "the whole set"
     assert reloaded.duration_ms == 3_600_000
     assert_enqueued(worker: MixAnalyzeWorker, args: %{mix_id: mix.id})
+    assert_enqueued(worker: MixWaveWorker, args: %{mix_id: mix.id})
   end
 
   @tag :tmp_dir
@@ -226,6 +227,7 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
         status: :downloading,
         title: "Live Set",
         audio_path: nil,
+        wave: <<1, 2>>,
         audio_deleted_at: ~U[2026-06-30 00:00:00Z]
       )
 
@@ -240,6 +242,8 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
     assert Path.basename(reloaded.audio_path) == "abc.mp3"
     assert File.read!(reloaded.audio_path) == "the whole set"
     assert reloaded.audio_deleted_at == nil
+    refute Mixes.wave?(mix.id)
+    assert_enqueued(worker: MixWaveWorker, args: %{mix_id: mix.id})
     refute_enqueued(worker: MixAnalyzeWorker)
   end
 end

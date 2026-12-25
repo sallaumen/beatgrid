@@ -9,6 +9,7 @@ defmodule BeatgridWeb.MixLive do
   alias Beatgrid.Library.{GenreFolders, Normalize}
   alias Beatgrid.Mixes
   alias Beatgrid.Mixes.Transition
+  alias Beatgrid.Playback
   alias Beatgrid.YouTube.Link
   alias BeatgridWeb.MixPresentation
   alias BeatgridWeb.TrackNavigation
@@ -48,7 +49,8 @@ defmodule BeatgridWeb.MixLive do
            latest_cut: nil,
            folders: GenreFolders.list()
          )
-         |> assign_mix(mix)}
+         |> assign_mix(mix)
+         |> load_wave()}
     end
   end
 
@@ -103,6 +105,15 @@ defmodule BeatgridWeb.MixLive do
     {:noreply, socket |> reload_mix() |> assign(latest_cut: %{id: track_id, title: title})}
   end
 
+  def handle_info(
+        {:mix_progress, %{mix_id: id, stage: stage}},
+        %{assigns: %{mix: %{id: id}}} = socket
+      )
+      when stage in ["wave_ready", "wave_failed"] do
+    {:noreply,
+     assign(socket, wave_version: Mixes.wave_version(id), wave_failed: stage == "wave_failed")}
+  end
+
   # The batch tally stays on screen until the DJ closes it: it is the receipt of a paid run.
   def handle_info(
         {:mix_progress, %{mix_id: id, stage: "recognize_done"} = payload},
@@ -138,6 +149,8 @@ defmodule BeatgridWeb.MixLive do
   def handle_info({:mix_progress, _}, socket), do: {:noreply, socket}
 
   @impl true
+  def handle_event("retry_wave", _, socket), do: {:noreply, load_wave(socket)}
+
   def handle_event(
         "save_segment",
         %{"segment_id" => id, "artist" => artist, "title" => title},
@@ -266,7 +279,7 @@ defmodule BeatgridWeb.MixLive do
   def handle_event("merge_segment", _params, socket), do: {:noreply, socket}
 
   # The player reports where it is. Nothing is written until the DJ confirms the
-  # time shown: the full-length player's clock can drift on a long MP3.
+  # absolute recording time shown, including the current cut offset.
   def handle_event("split_at", %{"ms" => ms}, socket) when is_number(ms) do
     at_ms = round(ms)
 
@@ -712,46 +725,139 @@ defmodule BeatgridWeb.MixLive do
             </div>
           </dl>
 
-          <div
-            id="mix-study-transport"
-            class={[
-              "contents desk:mt-2 desk:grid desk:items-center desk:gap-3 @min-[80rem]:col-span-full",
-              if(timeline_available?(@mix) && (playable?(@mix) || @mix.audio_deleted_at),
-                do: "desk:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
-                else: "desk:grid-cols-1"
-              )
-            ]}
-          >
+          <div id="mix-study-transport" class="min-w-0 mt-2 @min-[80rem]:col-span-full">
             <div
-              :if={timeline_available?(@mix)}
+              :if={timeline_available?(@mix) || @wave_version}
               id="mix-timeline"
-              data-duration-ms={@mix.duration_ms}
-              class="mt-3 desk:mt-0 desk:min-w-0"
+              phx-hook=".MixPlayer"
+              data-duration-ms={wave_duration(@mix)}
+              data-segment-starts={segment_starts(@mix.segments)}
+              data-start-at={@start_at}
+              data-readonly={to_string(!playable?(@mix))}
+              data-wave-url={@wave_version && ~p"/sets-online/#{@mix.id}/waveform?v=#{@wave_version}"}
+              data-audio-url={playable?(@mix) && ~p"/sets-online/#{@mix.id}/audio"}
             >
-              <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
-                <h2
-                  id="mix-timeline-heading"
-                  tabindex="-1"
-                  class="scroll-mt-20 text-body-sm font-semibold text-ink-secondary"
-                >
-                  Linha do tempo
-                </h2>
+              <h2 id="mix-timeline-heading" tabindex="-1" class="sr-only">Linha do tempo</h2>
+              <div class="recording-controls" id="mix-player">
+                <div :if={playable?(@mix)} class="recording-keys">
+                  <button
+                    type="button"
+                    aria-label="Faixa anterior"
+                    title="Faixa anterior (↑)"
+                    data-mix-prev
+                    disabled={@mix.segments == []}
+                  >
+                    <.icon name="hero-backward-solid" class="size-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Tocar gravação"
+                    data-mix-toggle
+                    title="Tocar ou pausar (Espaço)"
+                  >
+                    <.icon name="hero-play-solid" class="size-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Próxima faixa"
+                    title="Próxima faixa (↓)"
+                    data-mix-next
+                    disabled={@mix.segments == []}
+                  >
+                    <.icon name="hero-forward-solid" class="size-4" />
+                  </button>
+                  <audio id="mix-audio" preload="none" phx-update="ignore" aria-label="Player do set" />
+                </div>
+                <span data-wave-clock class="font-mono text-heading font-semibold tabular-nums">00:00</span>
+                <div class="min-w-0 recording-current">
+                  <strong data-wave-title class="block truncate text-body-lg"></strong>
+                  <span data-wave-detail class="block truncate text-body-sm text-ink-muted"></span>
+                </div>
+                <div class="recording-actions">
+                  <button
+                    type="button"
+                    data-wave-untitled
+                    title="Próxima sem título (V)"
+                    hidden={@state_counts.untitled == 0}
+                  >{@state_counts.untitled} sem título</button>
+                  <button
+                    :if={playable?(@mix) and @mix.segments != []}
+                    type="button"
+                    id="mix-split-here"
+                    data-mix-split
+                    title="Conferir a divisão antes de gravar (S)"
+                  >
+                    <.icon name="hero-scissors" class="size-3.5" /> Dividir aqui
+                  </button>
+                </div>
+                <div role="group" aria-label="Zoom da gravação" class="recording-zoom">
+                  <button
+                    :for={
+                      {label, span} <- [
+                        {"Tudo", 0},
+                        {"1 h", 3_600_000},
+                        {"20 min", 1_200_000},
+                        {"5 min", 300_000},
+                        {"1 min", 60000}
+                      ]
+                    }
+                    type="button"
+                    data-wave-zoom={span}
+                    aria-pressed={to_string(span == 0)}
+                    hidden={span > 0 and span >= wave_duration(@mix)}
+                  >{label}</button>
+                </div>
+              </div>
+              <div class={["recording-trace", !playable?(@mix) && !@wave_version && "map-only"]}>
+                <canvas
+                  id="recording-wave"
+                  data-recording-wave
+                  phx-update="ignore"
+                  role="slider"
+                  tabindex="0"
+                  aria-label="Posição na gravação"
+                  aria-describedby="recording-keys"
+                  aria-valuemin="0"
+                  aria-valuemax={wave_duration(@mix) / 1000}
+                  aria-valuenow="0"
+                ></canvas>
+                <p :if={playable?(@mix) and is_nil(@wave_version)} role="status">
+                  <%= cond do %>
+                    <% @wave_failed -> %>
+                      Não consegui ler a onda.
+                      <button type="button" phx-click="retry_wave" class="text-primary-soft underline">Tentar de novo</button>
+                    <% @wave_wait -> %>
+                      A leitura da onda espera a cabine ficar livre.
+                    <% true -> %>
+                      Lendo a onda da gravação…
+                  <% end %>
+                </p>
+                <p role="alert" data-wave-error hidden>
+                  Não consegui carregar a onda.
+                  <button type="button" data-wave-reload class="text-primary-soft underline">Tentar de novo</button>
+                </p>
               </div>
               <div
                 data-segment-map
                 role="group"
                 aria-label="Navegar pelas faixas da linha do tempo"
-                class="relative h-7 overflow-hidden rounded-xs bg-deep"
+                class="relative h-5 overflow-hidden rounded-xs bg-deep"
               >
                 <a
                   :for={{seg, index} <- Enum.with_index(timeline_segments(@mix.segments))}
                   data-segment-marker
+                  data-start-ms={seg.start_ms}
+                  data-end-ms={seg.end_ms}
+                  data-title={seg.title}
+                  data-artist={seg.artist}
+                  data-via={to_string(seg.name_source == :fingerprint)}
+                  data-state={MixPresentation.segment_state(seg)}
                   href={"#segment-metadata-#{seg.id}"}
                   tabindex={if index == 0, do: 0, else: -1}
                   aria-label={"Ir para #{segment_title(seg)}, #{format_clock(seg.start_ms)}"}
                   title={"#{format_clock(seg.start_ms)} · #{segment_title(seg)}"}
                   class="group absolute inset-y-0 border-r border-base aria-[current=location]:after:absolute aria-[current=location]:after:inset-x-0 aria-[current=location]:after:bottom-0 aria-[current=location]:after:h-0.5 aria-[current=location]:after:bg-ink focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
-                  style={timeline_style(seg, @mix.duration_ms)}
+                  style={timeline_style(seg, max(1, wave_duration(@mix)))}
                 >
                   <span class={[
                     "pointer-events-none absolute inset-x-0 bottom-0 group-hover:brightness-125",
@@ -764,23 +870,27 @@ defmodule BeatgridWeb.MixLive do
                   ]}></span>
                 </a>
                 <div
-                  :if={playable?(@mix)}
                   data-timeline-cursor
                   class="pointer-events-none absolute inset-y-0 left-0 w-px bg-white"
                 >
                 </div>
+                <div data-wave-window hidden></div>
               </div>
-              <div class="mt-1 flex items-center justify-between gap-2 font-mono text-caption tabular-nums text-ink-muted">
-                <span>00:00</span>
+              <div class="recording-help">
                 <a
                   id="mix-to-tracks"
                   href="#mix-tracklist-heading"
-                  class="font-sans text-body-sm text-primary-soft underline"
-                >
-                  Ver faixas
-                </a>
-                <span>{format_clock(@mix.duration_ms)}</span>
+                  class="text-primary-soft underline"
+                >Ver faixas</a>
+                <span id="recording-keys">
+                  <span :if={playable?(@mix)}>Espaço toca ou pausa · ← → 15 s · Shift + ← → 1 s · S divide · </span>
+                  V sem título · + − zoom · 0 tudo · Enter no nome
+                </span>
+                <span class="font-mono">{format_clock(@mix.duration_ms)}</span>
               </div>
+              <p data-audio-error role="alert" class="text-body text-coral-soft" hidden>
+                Não consegui tocar este trecho. Confira o arquivo e tente de novo.
+              </p>
             </div>
 
             <div
@@ -797,53 +907,6 @@ defmodule BeatgridWeb.MixLive do
               >
                 Baixar áudio de novo
               </button>
-            </div>
-
-            <div
-              :if={playable?(@mix)}
-              id="mix-player"
-              phx-hook=".MixPlayer"
-              data-segment-starts={segment_starts(@mix.segments)}
-              data-start-at={@start_at}
-              class="sticky top-0 z-10 mt-3 rounded-lg border border-white/8 bg-surface px-3 py-2 desk:static desk:mt-0 desk:min-w-0"
-            >
-              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <p class="text-body-sm font-semibold text-ink-secondary">Ouvir gravação</p>
-                <div class="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    data-mix-prev
-                    class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-semibold text-ink-secondary hover:bg-white/10 hover:text-ink"
-                  >
-                    Faixa anterior
-                  </button>
-                  <button
-                    type="button"
-                    data-mix-next
-                    class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-semibold text-ink-secondary hover:bg-white/10 hover:text-ink"
-                  >
-                    Próxima faixa
-                  </button>
-                  <button
-                    :if={@mix.segments != []}
-                    type="button"
-                    id="mix-split-here"
-                    data-mix-split
-                    title="Divide a faixa em curso na posição atual do áudio. Você confere o tempo antes de gravar."
-                    class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-semibold text-ink-secondary hover:bg-white/10 hover:text-ink"
-                  >
-                    Dividir aqui
-                  </button>
-                </div>
-              </div>
-              <audio
-                id="mix-audio"
-                controls
-                preload="metadata"
-                aria-label="Player do set"
-                src={~p"/sets-online/#{@mix.id}/audio"}
-                class="w-full"
-              />
             </div>
           </div>
         </div>
@@ -920,7 +983,7 @@ defmodule BeatgridWeb.MixLive do
                 </nav>
                 <span class="ml-auto flex items-center gap-3">
                   <a
-                    :if={timeline_available?(@mix)}
+                    :if={timeline_available?(@mix) || @wave_version}
                     id="mix-to-timeline"
                     href="#mix-timeline-heading"
                     class="text-body-sm text-primary-soft underline"
@@ -947,7 +1010,7 @@ defmodule BeatgridWeb.MixLive do
               >
                 <span :if={@state_counts.untitled > 0}>
                   <.key>Enter</.key>
-                  salva e vai para a próxima sem título
+                  salva o nome e avança
                 </span>
                 <span :if={@state_counts.untitled > 0}><.key>Tab</.key>
                 pula</span>
@@ -965,12 +1028,6 @@ defmodule BeatgridWeb.MixLive do
                   15 s
                 </span>
               </p>
-              <.audd_strip
-                :if={playable?(@mix) and @mix.segments != []}
-                audd={@audd}
-                configured?={@audd?}
-                recognition={@recognition}
-              />
               <.split_confirm :if={@split} split={@split} mix={@mix} />
               <div
                 :if={@undo}
@@ -1188,7 +1245,7 @@ defmodule BeatgridWeb.MixLive do
                   </div>
 
                   <p class="mt-1.5 text-caption text-ink-faint">
-                    Use a prévia para acertar os limites. O relógio da gravação inteira pode se deslocar em MP3 longos.
+                    Use a prévia para acertar os limites do recorte.
                     Com foco na prévia: <b>I</b>
                     marca início, <b>O</b>
                     marca fim e <b>espaço</b> toca/pausa quando a região está focada.
@@ -1283,9 +1340,26 @@ defmodule BeatgridWeb.MixLive do
             </p>
 
             <div class={[
-              "mt-4 grid items-start gap-2 md:grid-cols-2 desk:mt-2",
+              "mt-4 grid items-start gap-2 md:grid-cols-2 desk:mt-1",
+              (playable?(@mix) and @mix.segments != [] and is_nil(@recorte)) && "md:grid-cols-3",
               @recorte && "desk:grid-cols-1"
             ]}>
+              <details
+                :if={playable?(@mix) and @mix.segments != []}
+                id="mix-recognition-tools"
+                phx-mounted={JS.ignore_attributes("open")}
+                open={not is_nil(@recognition)}
+                class="rounded-lg border border-white/8 bg-surface"
+              >
+                <summary class="cursor-pointer px-4 py-2 text-body-sm font-medium text-ink-secondary hover:text-ink">
+                  Reconhecer com AudD <span class="text-ink-muted">· {@audd.fresh} sem consulta</span>
+                </summary>
+                <.audd_strip
+                  audd={@audd}
+                  configured?={@audd?}
+                  recognition={@recognition}
+                />
+              </details>
               <details
                 id="mix-analysis-tools"
                 phx-mounted={JS.ignore_attributes("open")}
@@ -1501,7 +1575,7 @@ defmodule BeatgridWeb.MixLive do
                 <span class="hero-arrow-up size-3.5" aria-hidden="true" /> Início da lista
               </a>
               <a
-                :if={timeline_available?(@mix)}
+                :if={timeline_available?(@mix) || @wave_version}
                 id="mix-back-to-timeline"
                 href="#mix-timeline-heading"
                 class="inline-flex min-h-9 items-center gap-1 text-body text-primary-soft underline"
@@ -1668,11 +1742,7 @@ defmodule BeatgridWeb.MixLive do
         },
         // Moves the player without changing whether it is playing.
         position(ms) {
-          const audio = document.getElementById("mix-audio")
-          if (!audio || ms == null) return
-          const go = () => { try { audio.currentTime = Number(ms) / 1000 } catch (_) {} }
-          if (audio.readyState >= 1) go()
-          else audio.addEventListener("loadedmetadata", go, {once: true})
+          if (ms != null) this.el.dispatchEvent(new CustomEvent("mix-position", {bubbles: true, detail: Number(ms)}))
         },
         visit(row) {
           if (!row) return
@@ -1706,21 +1776,13 @@ defmodule BeatgridWeb.MixLive do
           }
         },
         rowKey(event, row) {
-          const audio = document.getElementById("mix-audio")
-          const rows = this.rows()
-          const at = rows.indexOf(row)
-          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            this.visit(rows[at + (event.key === "ArrowDown" ? 1 : -1)])
-          } else if (event.key === " " && audio) {
-            audio.paused ? audio.play().catch(() => {}) : audio.pause()
-          } else if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && audio) {
-            const step = event.key === "ArrowRight" ? 15 : -15
-            try { audio.currentTime = Math.max(0, audio.currentTime + step) } catch (_) {}
-          } else if (event.key === "Enter") {
+          // The trace owns transport keys. Keep navigation for a list without a timeline.
+          if (event.key === "Enter") {
             (row.querySelector("[data-seg-name]") || row.querySelector("summary"))?.focus()
-          } else {
-            return
-          }
+          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            const rows = this.rows()
+            this.visit(rows[rows.indexOf(row) + (event.key === "ArrowDown" ? 1 : -1)])
+          } else return
           event.preventDefault()
         },
       }
@@ -1863,103 +1925,13 @@ defmodule BeatgridWeb.MixLive do
       }
     </script>
     <script :type={Phoenix.LiveView.ColocatedHook} name=".MixPlayer">
+      import {mountRecordingPlayer} from "@/js/recording_player.js"
       export default {
         mounted() {
-          this.audio = document.getElementById("mix-audio")
-          if (!this.audio) return
-          const segmentStarts = () => {
-            return (this.el.dataset.segmentStarts || "")
-              .split(",")
-              .map((v) => Number(v))
-              .filter((v) => Number.isFinite(v))
-              .sort((a, b) => a - b)
-          }
-          const seekToMs = (ms) => {
-            const go = () => { try { this.audio.currentTime = ms / 1000 } catch (_) {} ; this.audio.play().catch(() => {}) }
-            if (this.audio.readyState >= 1) go()
-            else { this.audio.addEventListener("loadedmetadata", go, { once: true }); this.audio.load() }
-          }
-          const seekSegment = (direction) => {
-            const starts = segmentStarts()
-            if (starts.length === 0) return
-            const currentMs = this.audio.currentTime * 1000
-            if (direction === "next") {
-              const next = starts.find((start) => start > currentMs + 750)
-              seekToMs(next == null ? starts[starts.length - 1] : next)
-            } else {
-              const currentIndex = starts.findIndex((start, index) => {
-                const next = starts[index + 1]
-                return currentMs >= start - 750 && (next == null || currentMs < next - 750)
-              })
-              const previousIndex = currentIndex <= 0 ? 0 : currentIndex - 1
-              seekToMs(starts[previousIndex] || starts[0])
-            }
-          }
-          this.onPrev = (e) => {
-            if (!e.target.closest("[data-mix-prev]")) return
-            seekSegment("prev")
-          }
-          this.onNext = (e) => {
-            if (!e.target.closest("[data-mix-next]")) return
-            seekSegment("next")
-          }
-          this.onClick = (e) => {
-            const btn = e.target.closest("[data-seg-play]")
-            if (!btn || !this.audio) return
-            const t = Number(btn.dataset.startMs) / 1000
-            const go = () => { try { this.audio.currentTime = t } catch (_) {} ; this.audio.play().catch(() => {}) }
-            if (this.audio.readyState >= 1) go()
-            else { this.audio.addEventListener("loadedmetadata", go, { once: true }); this.audio.load() }
-          }
-          this.onTime = () => {
-            const ms = this.audio.currentTime * 1000
-            const timeline = document.getElementById("mix-timeline")
-            const cursor = timeline?.querySelector("[data-timeline-cursor]")
-            const duration = Number(timeline?.dataset.durationMs)
-            if (cursor && duration > 0) cursor.style.left = Math.min(ms / duration * 100, 100) + "%"
-            document.querySelectorAll("[data-seg]").forEach((row) => {
-              const s = Number(row.dataset.startMs)
-              const e = Number(row.dataset.endMs)
-              row.classList.toggle("seg-playing", !Number.isNaN(e) && ms >= s && ms < e)
-            })
-          }
-          // The server only opens a confirmation with this time; nothing is cut yet.
-          this.onSplit = (e) => {
-            if (!e.target.closest("[data-mix-split]")) return
-            this.pushEvent("split_at", {ms: Math.round(this.audio.currentTime * 1000)})
-          }
-          // A link from the index opens the set at a point. It positions, never plays.
-          const startAt = Number(this.el.dataset.startAt)
-          if (startAt > 0) {
-            const place = () => { try { this.audio.currentTime = startAt / 1000 } catch (_) {} }
-            if (this.audio.readyState >= 1) place()
-            else this.audio.addEventListener("loadedmetadata", place, { once: true })
-          }
-          document.addEventListener("click", this.onClick)
-          document.addEventListener("click", this.onPrev)
-          document.addEventListener("click", this.onNext)
-          document.addEventListener("click", this.onSplit)
-          this.audio.addEventListener("timeupdate", this.onTime)
-          this.onPlay = () => {
-            document.getElementById("recorte-player")?.pause()
-            document.getElementById("mix-split-preview")?.pause()
-          }
-          this.audio.addEventListener("play", this.onPlay)
-          // "play" does not bubble: capture it to keep one source audible at a time.
-          this.onPreviewPlay = (e) => { if (e.target.id === "mix-split-preview") this.audio.pause() }
-          document.addEventListener("play", this.onPreviewPlay, true)
+          this.player = mountRecordingPlayer(this.el, ms => this.pushEvent("split_at", {ms}))
         },
-        destroyed() {
-          document.removeEventListener("click", this.onSplit)
-          document.removeEventListener("play", this.onPreviewPlay, true)
-          document.removeEventListener("click", this.onClick)
-          document.removeEventListener("click", this.onPrev)
-          document.removeEventListener("click", this.onNext)
-          if (this.audio) {
-            this.audio.removeEventListener("timeupdate", this.onTime)
-            this.audio.removeEventListener("play", this.onPlay)
-          }
-        },
+        updated() { this.player.update() },
+        destroyed() { this.player.destroy() },
       }
     </script>
     """
@@ -1992,7 +1964,13 @@ defmodule BeatgridWeb.MixLive do
         socket |> put_flash(:error, "Set não encontrado.") |> push_navigate(to: ~p"/sets-online")
 
       mix ->
-        assign_mix(socket, mix)
+        previous = socket.assigns.mix
+        socket = assign_mix(socket, mix)
+
+        if previous.audio_path != mix.audio_path or
+             previous.audio_deleted_at != mix.audio_deleted_at,
+           do: load_wave(socket),
+           else: socket
     end
   end
 
@@ -2010,8 +1988,27 @@ defmodule BeatgridWeb.MixLive do
     )
   end
 
+  defp load_wave(socket) do
+    mix = socket.assigns.mix
+    version = Mixes.wave_version(mix.id)
+    failed = connected?(socket) and is_nil(version) and Mixes.request_wave(mix) != :ok
+
+    assign(socket,
+      wave_version: version,
+      wave_failed: failed,
+      wave_wait: Playback.quiet_mode_active?()
+    )
+  end
+
   defp timeline_available?(mix),
-    do: is_integer(mix.duration_ms) and mix.duration_ms > 0 and mix.segments != []
+    do:
+      playable?(mix) or
+        (is_integer(mix.duration_ms) and mix.duration_ms > 0 and mix.segments != [])
+
+  defp wave_duration(%{duration_ms: ms}) when is_integer(ms) and ms > 0, do: ms
+
+  defp wave_duration(mix),
+    do: mix.segments |> Enum.map(&(&1.end_ms || 0)) |> Enum.max(fn -> 0 end)
 
   defp recorte_origin(nil), do: "recorte-open-free"
   defp recorte_origin(segment_id), do: "recorte-open-#{segment_id}"
@@ -2404,7 +2401,7 @@ defmodule BeatgridWeb.MixLive do
       <p class="basis-full text-caption text-ink-muted">
         {if split_valid?(@split, @segment, @mix),
           do:
-            "O relógio da gravação inteira pode se deslocar em MP3 longos. A prévia é cortada no servidor e começa exatamente onde a segunda metade vai começar: ouça antes de dividir. O arquivo de áudio não é alterado.",
+            "A prévia é cortada no servidor e começa exatamente onde a segunda metade vai começar: ouça antes de dividir. O arquivo de áudio não é alterado.",
           else:
             "A divisão precisa ficar a pelo menos 5 s do início e do fim da faixa (#{format_clock(@segment.start_ms)}–#{format_clock(segment_end(@segment, @mix))})."}
       </p>

@@ -306,6 +306,52 @@ defmodule BeatgridWeb.MixLiveTest do
     refute html =~ "180:00"
   end
 
+  test "an old recording gets one trace request, and wave events preserve the name editor", %{
+    conn: conn
+  } do
+    mix = insert(:mix, status: :ready, audio_path: "recording.mp3", duration_ms: 120_000)
+
+    seg =
+      insert(:mix_segment,
+        mix: mix,
+        title: nil,
+        artist: nil,
+        position: 0,
+        start_ms: 0,
+        end_ms: 120_000
+      )
+
+    {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}")
+    assert has_element?(view, "canvas[data-recording-wave][role=slider]")
+    assert has_element?(view, "#segment-name-#{seg.id}")
+    {:ok, _again, _} = live(conn, ~p"/sets-online/#{mix.id}")
+    assert [_] = all_enqueued(worker: Beatgrid.Workers.MixWaveWorker)
+    send(view.pid, {:mix_progress, %{mix_id: mix.id, stage: "wave_failed"}})
+    assert has_element?(view, "[phx-click=retry_wave]")
+    :ok = Beatgrid.Mixes.save_wave(mix.id, mix.audio_path, <<1, 2, 3>>)
+    send(view.pid, {:mix_progress, %{mix_id: mix.id, stage: "wave_ready"}})
+    assert has_element?(view, "#mix-timeline[data-wave-url]")
+    assert has_element?(view, "#segment-name-#{seg.id}")
+    refute has_element?(view, "[phx-click=retry_wave]")
+  end
+
+  test "a retained trace without audio is navigable but cannot be played or split", %{conn: conn} do
+    mix =
+      insert(:mix,
+        status: :ready,
+        audio_path: nil,
+        audio_deleted_at: DateTime.utc_now() |> DateTime.truncate(:second),
+        duration_ms: 30_000,
+        wave: <<0, 1>>
+      )
+
+    {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}")
+    assert has_element?(view, "#mix-timeline[data-wave-url][data-readonly=true] canvas")
+    refute has_element?(view, "#mix-audio")
+    refute has_element?(view, "[data-mix-split]")
+    assert [] = all_enqueued(worker: Beatgrid.Workers.MixWaveWorker)
+  end
+
   test "shows the player bar + per-segment play buttons when audio is present", %{conn: conn} do
     mix = insert(:mix, status: :ready, audio_path: "/tmp/_Mixes/x.mp3", audio_deleted_at: nil)
     insert(:mix_segment, mix: mix, position: 0, start_ms: 0, end_ms: 60_000)

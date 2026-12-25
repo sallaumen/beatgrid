@@ -23,7 +23,8 @@ defmodule Beatgrid.Mixes do
     MixDjAudioWorker,
     MixDjVisionWorker,
     MixDownloadWorker,
-    MixRecognizeWorker
+    MixRecognizeWorker,
+    MixWaveWorker
   }
 
   @adapter Application.compile_env(
@@ -102,6 +103,65 @@ defmodule Beatgrid.Mixes do
 
   @spec get_mix(binary()) :: Mix.t() | nil
   defdelegate get_mix(id), to: MixQuery, as: :get
+
+  @spec wave(binary()) :: binary() | nil
+  defdelegate wave(id), to: MixQuery
+
+  @spec wave?(binary()) :: boolean()
+  defdelegate wave?(id), to: MixQuery
+
+  @spec wave_version(binary()) :: String.t() | nil
+  defdelegate wave_version(id), to: MixQuery
+
+  @doc "Queue the first read of a recording. Playback can defer the mixes queue."
+  @spec request_wave(Mix.t(), :open | :download) :: :ok | {:error, term()}
+  def request_wave(mix, source \\ :open)
+
+  def request_wave(%Mix{audio_path: path, audio_deleted_at: nil} = mix, source)
+      when is_binary(path) do
+    if wave?(mix.id) do
+      :ok
+    else
+      with {:ok, _job} <- MixWaveWorker.enqueue(mix, source), do: :ok
+    end
+  end
+
+  def request_wave(%Mix{}, _source), do: :ok
+
+  @doc "A rename can replace a file without changing its path or size. Ignore read access time."
+  @spec wave_source(String.t()) :: {:ok, map()} | {:error, :no_audio}
+  def wave_source(path) do
+    case File.stat(path, time: :posix) do
+      {:ok, %{type: :regular} = stat} ->
+        {:ok, Map.take(stat, [:major_device, :minor_device, :inode, :size, :mtime, :ctime])}
+
+      _ ->
+        {:error, :no_audio}
+    end
+  end
+
+  @doc "Publish only for the cache that was decoded. The audio can be released during a read."
+  @spec save_wave(binary(), String.t(), binary(), map() | nil) :: :ok | {:error, :audio_changed}
+  def save_wave(id, path, levels, source \\ nil)
+      when is_binary(path) and is_binary(levels) and byte_size(levels) > 0 do
+    current =
+      from m in Mix,
+        where: m.id == ^id and m.audio_path == ^path and is_nil(m.audio_deleted_at),
+        where: is_nil(m.wave)
+
+    # Check the file again under the UPDATE lock. No lock is held during decoding.
+    result =
+      Repo.transact(fn ->
+        with {1, _} <- Repo.update_all(current, set: [wave: levels]),
+             true <- is_nil(source) or wave_source(path) == {:ok, source} do
+          {:ok, :saved}
+        else
+          _ -> {:error, :audio_changed}
+        end
+      end)
+
+    with {:ok, :saved} <- result, do: :ok
+  end
 
   @spec get_with_segments(binary()) :: Mix.t() | nil
   defdelegate get_with_segments(id), to: MixQuery
