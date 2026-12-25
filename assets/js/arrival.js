@@ -20,11 +20,9 @@ const receiptKey = "beatgrid:arrival-receipt"
 const openKey = "beatgrid:arrival-open"
 
 // Only an acknowledged edit can bring Undo back. Never replay a command.
-function takeReceipt(since) {
+function readReceipt(since) {
   try {
-    const data = sessionStorage.getItem(receiptKey)
-    sessionStorage.removeItem(receiptKey)
-    const saved = JSON.parse(data)
+    const saved = JSON.parse(sessionStorage.getItem(receiptKey))
     if (saved?.since === since && saved?.done?.undo?.set === byId("dj-console")?.dataset.setId &&
         saved?.done?.undo && Array.isArray(saved.done.undo.order) && Array.isArray(saved.done.undo.before) &&
         Date.now() - since < 120000) return saved
@@ -85,15 +83,19 @@ export default {
 
   updated() {
     this.context()
+    const {waiting, title} = this.el.dataset
     if (this.job !== this.el.dataset.job) {
       this.reset()
       this.job = this.el.dataset.job
-      if (this.job) this.tripMessage("Chegou “" + this.el.dataset.title + "”." +
-        (this.context().queue && this.el.dataset.wave ? " C toca em seguida." : ""))
+      if (this.job) this.tripMessage("Chegou “" + title + "”." + (this.playable() ? " C toca em seguida." : ""))
+    } else if (waiting && waiting !== this.waiting && trip()) {
+      // This screen shows no card, only its last message. While that names the card, or its
+      // receipt runs, C still means it. Later, C has to mean the song announced now.
+      if (this.done || this.pending || this.named(title)) {
+        this.tripMessage("Chegou “" + waiting + "”. " +
+          (this.playable() && !this.done && !this.pending ? "C ainda toca “" + title + "”." : "Espera depois de “" + title + "”."))
+      } else this.pushEvent("newest", {job: this.job})
     }
-    // The card stays, so C still means the song on it. Say who came and is waiting.
-    const {waiting, title} = this.el.dataset
-    if (waiting && waiting !== this.waiting) this.tripMessage("Chegou “" + waiting + "”. Espera depois de “" + title + "”.")
     this.waiting = waiting
     if (this.job && this.restoring) {
       const {job, track, done} = this.restoring
@@ -125,33 +127,36 @@ export default {
   },
 
   remember() {
+    // What the last drop took and the server has not given back yet still stands.
+    if (this.recovering) return
     this.since ||= Date.now()
+    const {job, jobs, track} = this.el.dataset
+    // Every request nobody answered comes back. The answered one needs its receipt.
+    const open = (jobs || "").split(" ").filter(id => id && !(this.done && id === job))
     try {
       sessionStorage.setItem(keyForRecovery, String(this.since))
-      // A card nobody answered comes back too, without a receipt.
-      if (this.el.dataset.job && !this.done && !this.restoring) sessionStorage.setItem(openKey, this.el.dataset.job)
+      sessionStorage.setItem(openKey, open.join(" "))
       if (this.done && !this.pending) {
-        const {job, track} = this.el.dataset
         sessionStorage.setItem(receiptKey, JSON.stringify({since: this.since, job, track, done: this.done}))
-      } else if (!this.restoring) sessionStorage.removeItem(receiptKey)
+      } else sessionStorage.removeItem(receiptKey)
     } catch {}
   },
 
   recover() {
-    let since = this.since, open
+    let since = this.since, open = ""
     try {
-      open = Number(sessionStorage.getItem(openKey))
-      sessionStorage.removeItem(openKey)
+      open = sessionStorage.getItem(openKey) || ""
       since ||= Number(sessionStorage.getItem(keyForRecovery))
-      sessionStorage.removeItem(keyForRecovery)
     } catch {}
-    if (since) {
-      const saved = takeReceipt(since)
-      if (!this.done && !this.pending) this.restoring = saved
-      const job = saved ? Number(saved.job) : open
-      this.pushEvent("recover", job ? {since, job} : {since})
-    }
-    this.since = null
+    if (!since) return
+    const saved = readReceipt(since)
+    if (!this.done && !this.pending) this.restoring = saved
+    this.recovering = true
+    this.pushEvent("recover", {since, jobs: [saved?.job, ...open.split(" ")].map(Number).filter(Boolean)}, () => {
+      this.recovering = false
+      this.since = null
+      try { for (const key of [keyForRecovery, openKey, receiptKey]) sessionStorage.removeItem(key) } catch {}
+    })
   },
 
   disconnected() {
@@ -181,6 +186,13 @@ export default {
   // must not keep the request behind it out of reach.
   giveWay() {
     if (trip() && this.waiting && !this.done) this.expireLater()
+  },
+
+  playable() { return this.context().queue && this.el.dataset.wave },
+
+  named(title) {
+    const toast = byId("trip-toast")
+    return toast?.dataset.show === "true" && toast.textContent.includes("“" + title + "”")
   },
 
   tripMessage(text) {

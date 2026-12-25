@@ -46,7 +46,8 @@ function booth(t) {
   const mount = onPush => {
     const hook = Object.assign(Object.create(Arrival), {
       el, liveSocket: {isConnected: () => true},
-      pushEvent(name, args) { pushes.push([name, args]); onPush?.(name, args) },
+      // A handler that returns false never got its answer: the connection fell again.
+      pushEvent(name, args, reply) { pushes.push([name, args]); if (onPush?.(name, args) !== false) reply?.() },
     })
     hook.mounted()
     t.after(() => hook.destroyed())
@@ -64,8 +65,9 @@ test("a request nobody answered yet survives a dropped connection", t => {
   const {el, mount, show, pushes} = booth(t)
   const hook = mount((name, args) => {
     // ArrivalLive.handle_event("recover"): results after `since`, or the very job named.
-    if (name === "recover" && args.job === 1) Object.assign(el.dataset, {job: "1", track: "song"})
+    if (name === "recover" && args.jobs.includes(1)) Object.assign(el.dataset, {job: "1", track: "song"})
   })
+  el.dataset.jobs = "1"
   show(hook, "1", "song")
   hook.disconnected()
   // The new server process renders no card.
@@ -75,6 +77,44 @@ test("a request nobody answered yet survives a dropped connection", t => {
   hook.reconnected()
   hook.updated()
   assert.equal(el.dataset.job, "1", "recover asked for " + JSON.stringify(pushes))
+})
+
+const drop = (el, hook) => {
+  hook.disconnected()
+  for (const name of ["job", "jobs", "track", "waiting"]) delete el.dataset[name]
+  hook.updated()
+}
+
+test("a long outage right after C keeps the requests that waited, and never offers the answered one again", t => {
+  const {el, mount, show, key, pushes, queued, tick} = booth(t)
+  const hook = mount()
+  Object.assign(el.dataset, {jobs: "1 2 3", waiting: "Terceira"})
+  show(hook, "1", "Primeira")
+  key("c")
+  assert.deepEqual(queued, ["Primeira"])
+  const since = Date.now()
+  drop(el, hook)
+  tick(10 * 60_000)
+  hook.reconnected()
+  assert.deepEqual(pushes.at(-1), ["recover", {since, jobs: [2, 3]}])
+})
+
+test("a second drop before the answer still remembers who was waiting", t => {
+  const {el, mount, show, key, pushes, tick} = booth(t)
+  const hook = mount(name => name !== "recover")
+  Object.assign(el.dataset, {jobs: "1 2", waiting: "Segunda"})
+  show(hook, "1", "Primeira")
+  key("c")
+  drop(el, hook)
+  tick(1_000)
+  hook.reconnected()
+  const asked = pushes.at(-1)
+  assert.deepEqual(asked[1].jobs, [1, 2], "the receipt is still good, so its card comes back first")
+  tick(1_000)
+  drop(el, hook)
+  tick(1_000)
+  hook.reconnected()
+  assert.deepEqual(pushes.at(-1), asked)
 })
 
 test("a link in the arrival card opens beside a booth that is playing", t => {
@@ -104,25 +144,55 @@ test("a link in the arrival card opens beside a booth that is playing", t => {
   }
 })
 
-test("Modo viagem hears about a request that waits behind the card C would queue", t => {
-  const {el, nodes, mount, show, key, queued, tick} = booth(t)
+test("in Modo viagem C answers the request the screen named last", t => {
+  const {el, nodes, mount, show, key, queued, pushes, tick} = booth(t)
   nodes["dj-trip"] = {open: true}
   const toast = nodes["trip-toast"] = {dataset: {}, textContent: ""}
+  el.dataset.wave = "/wave"
+  const hook = mount((name, args) => {
+    // ArrivalLive.handle_event("newest"): the last arrival takes the card, the other waits.
+    if (name !== "newest" || args.job !== "1") return
+    Object.assign(el.dataset, {jobs: "2 1", waiting: "Primeira"})
+    show(hook, "2", "Segunda")
+  })
+  el.dataset.jobs = "1"
+  show(hook, "1", "Primeira")
+  assert.equal(toast.textContent, "Chegou “Primeira”. C toca em seguida.")
+  tick(60_000)
+  Object.assign(el.dataset, {jobs: "1 2", waiting: "Segunda"})
+  hook.updated()
+  assert.equal(toast.textContent, "Chegou “Segunda”. C toca em seguida.")
+  assert.equal(toast.dataset.show, "true")
+  key("c")
+  assert.deepEqual(queued, ["Segunda"])
+  tick(8_000)
+  assert.deepEqual(pushes.at(-1), ["dismiss", {job: "2"}])
+  // Nobody lost the first one: it takes the card back.
+  Object.assign(el.dataset, {jobs: "1"})
+  delete el.dataset.waiting
+  show(hook, "1", "Primeira")
+  assert.equal(toast.textContent, "Chegou “Primeira”. C toca em seguida.")
+})
+
+test("a request arriving while Modo viagem still names another never changes what C plays", t => {
+  const {el, nodes, mount, show, key, queued, pushes, tick} = booth(t)
+  nodes["dj-trip"] = {open: true}
+  const toast = nodes["trip-toast"] = {dataset: {}, textContent: ""}
+  el.dataset.wave = "/wave"
   const hook = mount()
   show(hook, "1", "Primeira")
-  assert.match(toast.textContent, /Primeira/)
-  tick(60_000)
-  // The server keeps the card and names the newest request behind it.
+  tick(1_000)
   el.dataset.waiting = "Segunda"
   hook.updated()
-  const told = toast.dataset.show === "true" && toast.textContent
+  assert.equal(toast.textContent, "Chegou “Segunda”. C ainda toca “Primeira”.")
   key("c")
-  assert.match(String(told), /Segunda/, "nothing was said, and C queued " + queued)
-  assert.match(toast.textContent, /Primeira.*próxima/)
-  // The waiting song takes the card: announced once, as the card.
-  delete el.dataset.waiting
-  show(hook, "2", "Segunda")
-  assert.equal(toast.textContent, "Chegou “Segunda”.")
+  assert.deepEqual(queued, ["Primeira"])
+  // Its receipt is on the card, so the next arrival waits for it to run out.
+  tick(5_000)
+  el.dataset.waiting = "Terceira"
+  hook.updated()
+  assert.equal(toast.textContent, "Chegou “Terceira”. Espera depois de “Primeira”.")
+  assert.ok(!pushes.some(([name]) => name === "newest"))
 })
 
 for (const [name, setup, said] of [

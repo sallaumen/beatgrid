@@ -66,10 +66,10 @@ defmodule Beatgrid.YouTube do
     end
   end
 
-  @doc "Retained results since the last connection, with the open card and what waits behind it, oldest first."
-  @spec recent_arrivals(DateTime.t(), non_neg_integer()) :: [Events.download_result()]
-  def recent_arrivals(since, receipt_job \\ 0) do
-    for job <- ArrivalQuery.recent(since, receipt_job),
+  @doc "Retained results of the jobs named, in that order, then those since the last connection."
+  @spec recent_arrivals(DateTime.t(), [pos_integer()]) :: [Events.download_result()]
+  def recent_arrivals(since, jobs \\ []) do
+    for job <- ArrivalQuery.recent(since, jobs),
         do: message(job.id, job.priority, job.result)
   end
 

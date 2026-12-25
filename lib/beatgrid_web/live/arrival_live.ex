@@ -61,25 +61,46 @@ defmodule BeatgridWeb.ArrivalLive do
     end
   end
 
+  # Modo viagem shows no card, so C has to mean the request it announced last. The one
+  # nobody answered waits behind it instead of being dismissed.
+  def handle_event("newest", %{"job" => id}, socket) do
+    case socket.assigns do
+      %{card: %{job_id: job} = card, waiting: [_ | _] = waiting} ->
+        if to_string(job) == id do
+          {newest, older} = List.pop_at(waiting, -1)
+          socket = assign(socket, card: newest, waiting: [card | older])
+          {:noreply, refresh_card(socket, newest.outcome)}
+        else
+          {:noreply, socket}
+        end
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  # The reply tells the browser it can forget what it was keeping for us.
   def handle_event("recover", %{"since" => ms} = params, socket) when is_integer(ms) do
+    # A request can predate the outage. Recover just the ones the browser still holds,
+    # never widen the window to unrelated, already dismissed downloads.
+    jobs =
+      for id <- List.wrap(params["jobs"]),
+          is_integer(id) and id in 1..9_007_199_254_740_991,
+          do: id
+
     case DateTime.from_unix(ms, :millisecond) do
       {:ok, since} ->
-        # A confirmed seat can predate the outage. Recover just its own card,
-        # never widen the window to unrelated, already dismissed downloads.
-        job = params["job"]
-        receipt_job = if is_integer(job) and job in 1..9_007_199_254_740_991, do: job, else: 0
-
-        # Replaying the chronological tail cannot dislodge a newer live result.
+        # Replaying the tail cannot dislodge a newer live result.
         messages =
           since
-          |> YouTube.recent_arrivals(receipt_job)
+          |> YouTube.recent_arrivals(jobs)
           |> Enum.reverse()
           |> Enum.take_while(&(key(&1) not in socket.assigns.seen))
 
-        {:noreply, Enum.reduce(Enum.reverse(messages), socket, &receive_result/2)}
+        {:reply, %{}, Enum.reduce(Enum.reverse(messages), socket, &receive_result/2)}
 
       {:error, _} ->
-        {:noreply, socket}
+        {:reply, %{}, socket}
     end
   end
 
@@ -276,6 +297,7 @@ defmodule BeatgridWeb.ArrivalLive do
       phx-hook="Arrival"
       data-track={@card && @card.track_id}
       data-job={@card && @card.job_id}
+      data-jobs={@card && Enum.map_join([@card | @waiting], " ", & &1.job_id)}
       data-title={@card && @card.title}
       data-wave={@card && @card.wave}
       data-missing={@card && to_string(@card.missing)}
@@ -353,9 +375,8 @@ defmodule BeatgridWeb.ArrivalLive do
           da que toca{if @card.relation.key, do: ", " <> @card.relation.key}
         </p>
         <p :if={!@card.missing} class="arrival-no-set">Abra um set para tocar em seguida.</p>
-        <div class="arrival-actions">
+        <div :if={!@card.missing} class="arrival-actions">
           <button
-            :if={!@card.missing}
             type="button"
             data-action="next"
             aria-keyshortcuts="C"
@@ -372,7 +393,6 @@ defmodule BeatgridWeb.ArrivalLive do
             <kbd>L</kbd><span>Pôr num set</span>
           </button>
           <button
-            :if={!@card.missing}
             type="button"
             data-action="preview"
             aria-keyshortcuts="F"
