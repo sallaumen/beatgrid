@@ -12,6 +12,13 @@ defmodule Beatgrid.Rescue.SameTake do
   @duration_tolerance_ms 2_000
   @minimum_percent 90
 
+  @doc "A clean decode may supply a corrected duration when the header ends too early."
+  @spec duration_ms(integer() | nil, :ok | {:ok, pos_integer()}) :: integer() | nil
+  def duration_ms(header, :ok), do: header
+
+  def duration_ms(_header, {:ok, measured}) when is_integer(measured) and measured > 0,
+    do: measured
+
   @doc "Compares sorted beat grids without shifting either. Length is new minus old, in ms."
   @spec compare(recording(), recording()) :: verdict()
   def compare(old, new) do

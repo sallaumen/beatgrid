@@ -6,6 +6,12 @@ defmodule Beatgrid.Rescue.SameTakeTest do
   @beats Enum.map(1..10, &(&1 * 600))
   @ghost %{duration_ms: 10_000, beat_times_ms: @beats}
 
+  test "uses the duration verified by a complete decode over a short header" do
+    assert SameTake.duration_ms(170_000, :ok) == 170_000
+    assert SameTake.duration_ms(170_000, {:ok, 180_000}) == 180_000
+    assert SameTake.duration_ms(nil, :ok) == nil
+  end
+
   test "matches at the original timestamps, not after shifting the recording" do
     assert SameTake.compare(@ghost, @ghost) == {:same, 100}
     assert SameTake.compare(@ghost, shifted(30)) == {:same, 100}
