@@ -38,8 +38,20 @@ defmodule Beatgrid.Backup.DumperCliTest do
       password: "fixture-password"
     ]
 
+    validator = Path.join(dir, "pg_restore")
+
+    File.write!(validator, """
+    #!/bin/sh
+    [ "$#" = 3 ] && [ "$1" = --exit-on-error ] && [ "$2" = --file=/dev/null ] && [ "$3" = "#{dest}" ] || exit 11
+    exit 0
+    """)
+
+    File.chmod!(validator, 0o755)
     assert :ok = DumperCli.dump(cfg, dest)
     assert File.read!(dest) == "fixture"
+
+    File.write!(validator, "#!/bin/sh\nprintf 'unexpected end of file' >&2; exit 1\n")
+    assert {:error, {:invalid_archive, 1, "unexpected end of file"}} = DumperCli.dump(cfg, dest)
 
     File.write!(executable, "#!/bin/sh\nprintf failure >&2; exit 3\n")
     assert {:error, {:pg_dump_exit, 3, "failure"}} = DumperCli.dump(cfg, dest)
