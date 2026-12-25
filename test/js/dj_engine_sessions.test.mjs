@@ -211,9 +211,12 @@ for (const [i, gesture] of ["release", "phrase", "hand", "jump", "revoke"].entri
     test(`unpainted landing ${seed} ${side} ${curve} ${gesture}`, async t => {
       const {pick} = dice(seed)
       scratchWorklet(t)
-      const starts = []
+      const starts = [], frames = new Map()
       const {engine, ctx, track, run} = await engineRig(t, {transitionStarted: e => starts.push(e.type)})
       decode(t, ctx)
+      let serial = 0
+      t.mock.method(globalThis, "requestAnimationFrame", fn => { frames.set(++serial, fn); return serial })
+      t.mock.method(globalThis, "cancelAnimationFrame", id => frames.delete(id))
       const into = side === "a" ? "b" : "a"
       const entry = side === "a" ? 1 : 0
       const type = pick(SCRATCH)
@@ -231,6 +234,10 @@ for (const [i, gesture] of ["release", "phrase", "hand", "jump", "revoke"].entri
       assert.deepEqual(starts, [type])
       run(10)
       assert.equal(engine.snapshot().xfadePos, 1 - entry)
+      if (side === "b") {
+        for (const frame of [...frames.values()]) frame(performance.now())
+        assert.ok(engine.snapshot().xfadePos > 0 && engine.snapshot().xfadePos < 1, "one partial paint")
+      }
       const hand = pick([.14, .35, .62, .89])
       if (gesture === "jump") {
         engine.armHint({track: outgoing, source_track_id: incoming.id,
