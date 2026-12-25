@@ -150,6 +150,50 @@ defmodule BeatgridWeb.SetGroupLiveTest do
     assert SetGroups.plan(group.id).count == 2
   end
 
+  test "a delayed Undo checks each occurrence even when the recordings are identical", %{
+    conn: conn
+  } do
+    a = insert(:track, tag_title: "Volta", status: :present)
+    b = insert(:track, tag_title: "B", status: :present)
+    {:ok, set} = Sets.create_filled("MPB", [a, b])
+    {:ok, group} = SetGroups.create("Ensaio", :planner)
+    SetGroups.link(group.id, set.id, 30, :planner)
+    {:ok, session} = GroupSessions.start(group.id, :planner)
+    {:ok, view, _} = live(conn, ~p"/discotecagem?set=#{session.id}")
+    order = fn -> Enum.map(GroupSessions.entries(session), &Track.playback_id(&1.track)) end
+    [first, second] = order.()
+
+    render_hook(view, "queue_add", %{
+      "set_id" => session.id,
+      "track_id" => a.id,
+      "at" => "next",
+      "quiet" => true,
+      "order" => [first, second]
+    })
+
+    [request, ^first, ^second] = order.()
+    assert_reply view, %{id: ^request, position: 1}
+
+    # A second arrival card still sees the two original occurrences.
+    render_hook(view, "queue_add", %{
+      "set_id" => session.id,
+      "track_id" => a.id,
+      "at" => "next",
+      "quiet" => true,
+      "order" => [first, second]
+    })
+
+    assert order.() == [request, first, second]
+    assert_reply view, %{error: "A fila mudou. Confira a ordem."}
+
+    undo = %{"set_id" => session.id, "track_id" => request, "order" => order.()}
+
+    {:ok, _} = GroupSessions.move(session, request, 2, :booth)
+    render_hook(view, "queue_remove", undo)
+    assert order.() == [first, request, second]
+    assert has_element?(view, "#dj-queue-track-#{request}[data-position='2']")
+  end
+
   test "the booth identifies each play, survives reload, and edits only the performance", %{
     conn: conn
   } do

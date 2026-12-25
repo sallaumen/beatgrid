@@ -222,13 +222,7 @@ mix phx.server                       # http://localhost:4003
 
 Mix separates builds by Elixir version, OTP major version and environment. You can also start the server with `iex -S mix phx.server`. Scripts should use the default build path to keep this isolation.
 
-**To update an existing installation**, stop the previous server with `System.stop()` in IEx. With PostgreSQL running, use:
-
-```sh
-git pull --ff-only && bin/dev
-```
-
-The command uses the asdf versions when available, fetches the dependencies in `mix.lock`, applies pending migrations and starts Phoenix with IEx on port `4003`. To select another available port, use `PORT=4002 bin/dev`. If Hex reports that your personal session expired, renew it with `mix hex.user auth`. Beatgrid's Hex packages are public.
+To update an existing source installation, follow the [verified upgrade guide in Portuguese](docs/atualizacao-cabine.md). Start from the old version. The command restores the backup separately and keeps the original database through the library check.
 
 Enter optional credentials in the project’s `.env` and restart the server.
 

@@ -365,7 +365,6 @@ defmodule Beatgrid.Sets do
 
   # A passage is worth hearing before the gig past these jumps.
   @loudness_jump_lu 3.0
-  @tempo_jump_ratio 0.08
 
   @type passage_risk :: :fallback_exit | :voice_clash | :loudness_jump | :tempo_jump
   @type passage_reading :: %{
@@ -394,7 +393,7 @@ defmodule Beatgrid.Sets do
       loudness_jump: is_number(loudness_delta) and abs(loudness_delta) >= @loudness_jump_lu,
       tempo_jump:
         is_number(bpm_delta) and not breather?(entry) and
-          abs(bpm_delta) > from.bpm * @tempo_jump_ratio
+          Fit.tempo_jump?(from.bpm, into.bpm)
     ]
 
     %{
@@ -1004,11 +1003,14 @@ defmodule Beatgrid.Sets do
   @spec remove(RecSet.t(), Library.Track.t()) :: :ok
   def remove(%RecSet{id: id}, track), do: edit_order(id, track.id, :remove)
 
+  @type queue_order ::
+          [Ecto.UUID.t()] | :unchecked | {:seat, Ecto.UUID.t(), Ecto.UUID.t(), [Ecto.UUID.t()]}
+
   @doc "Removes a member, capturing its actual seat and the remaining order under the set lock."
-  @spec remove_for_undo(RecSet.t(), Library.Track.t()) ::
+  @spec remove_for_undo(RecSet.t(), Library.Track.t(), queue_order()) ::
           {:ok, %{entry: entry(), order: [Ecto.UUID.t()]}} | {:error, Error.t()}
-  def remove_for_undo(%RecSet{id: id}, track) do
-    with {:ok, undo} <- edit_order_quiet(id, track.id, {:remove, track}) do
+  def remove_for_undo(%RecSet{id: id}, track, order \\ :unchecked) do
+    with {:ok, undo} <- edit_order_quiet(id, track.id, {:remove, track}, order) do
       broadcast_set_changed(id)
       {:ok, undo}
     end
@@ -1096,10 +1098,10 @@ defmodule Beatgrid.Sets do
   surviving members when stored positions have gaps. Repeating a move to the
   same ordinal leaves the sequence untouched.
   """
-  @spec move_to_position(RecSet.t(), Ecto.UUID.t(), integer()) ::
+  @spec move_to_position(RecSet.t(), Ecto.UUID.t(), integer(), queue_order()) ::
           {:ok, pos_integer()} | {:error, Error.t()}
-  def move_to_position(%RecSet{id: id}, track_id, position) do
-    with :ok <- edit_order(id, track_id, {:position, position}), do: {:ok, position}
+  def move_to_position(%RecSet{id: id}, track_id, position, order \\ :unchecked) do
+    with :ok <- edit_order(id, track_id, {:position, position}, order), do: {:ok, position}
   end
 
   @doc "A clearly better place in the set for one of its records, or nil. See `Beatgrid.Sets.Fit`."
@@ -1129,12 +1131,20 @@ defmodule Beatgrid.Sets do
   Makes `track` the set's Próxima: right after `after_track_id` (the record on air),
   joining the set first when it is not a member. If the playing record was removed,
   follow its nearest surviving predecessor. With neither, start at the first record.
-  Returns the one-based position the track now holds.
+  Returns the one-based position. Requests with a checked order also get the
+  membership identity while the rows are still locked.
   """
-  @spec play_next(RecSet.t(), Library.Track.t(), Ecto.UUID.t() | nil, [Ecto.UUID.t()] | nil) ::
-          {:ok, pos_integer()} | {:error, Error.t()}
-  def play_next(set, track, after_track_id, predecessors \\ nil) do
-    queue_track(set, track, fn rows, index ->
+  @spec play_next(
+          RecSet.t(),
+          Library.Track.t(),
+          Ecto.UUID.t() | nil,
+          [Ecto.UUID.t()] | nil,
+          [Ecto.UUID.t()] | :unchecked
+        ) ::
+          {:ok, pos_integer() | %{position: pos_integer(), seat: Ecto.UUID.t()}}
+          | {:error, Error.t()}
+  def play_next(set, track, after_track_id, predecessors \\ nil, order \\ :unchecked) do
+    queue_track(set, track, order, fn rows, index ->
       anchor = predecessor_position(rows, [after_track_id | predecessors || []], & &1.track_id)
       if index < anchor, do: anchor, else: anchor + 1
     end)
@@ -1145,16 +1155,16 @@ defmodule Beatgrid.Sets do
           {:ok, pos_integer()} | {:error, Error.t()}
   def queue_at(set, track, position), do: queue_track(set, track, fn _, _ -> position end)
 
-  defp queue_track(%RecSet{id: id}, track, target) do
+  defp queue_track(%RecSet{id: id}, track, order \\ :unchecked, target) do
     result =
       with_locked_set(id, fn _set ->
         rows = RecSetQuery.lock_rows(id)
-        queue_member(rows, id, track, target)
+        with :ok <- check_order(rows, order), do: queue_member(rows, id, track, target)
       end)
 
-    with {:ok, {position, changed?}} <- result do
+    with {:ok, {position, changed?, seat}} <- result do
       if changed?, do: broadcast_set_changed(id)
-      {:ok, position}
+      if order == :unchecked, do: {:ok, position}, else: {:ok, %{position: position, seat: seat}}
     end
   end
 
@@ -1165,7 +1175,7 @@ defmodule Beatgrid.Sets do
 
     with {:ok, members} <- ensure_member(rows, id, track, index),
          {:ok, change} <- apply_order_edit(members, slot, {:position, position}) do
-      {:ok, {position, is_nil(index) or change == :changed}}
+      {:ok, {position, is_nil(index) or change == :changed, Enum.at(members, slot).id}}
     end
   end
 
@@ -1414,8 +1424,8 @@ defmodule Beatgrid.Sets do
     end
   end
 
-  defp edit_order(set_id, track_id, action) do
-    case edit_order_quiet(set_id, track_id, action) do
+  defp edit_order(set_id, track_id, action, order \\ :unchecked) do
+    case edit_order_quiet(set_id, track_id, action, order) do
       {:ok, :changed} ->
         broadcast_set_changed(set_id)
         :ok
@@ -1432,13 +1442,30 @@ defmodule Beatgrid.Sets do
     end
   end
 
-  defp edit_order_quiet(set_id, track_id, action) do
+  defp check_order(_rows, :unchecked), do: :ok
+
+  defp check_order(rows, {:seat, track_id, seat_id, order}) do
+    if Enum.any?(rows, &(&1.track_id == track_id and &1.id == seat_id)),
+      do: check_order(rows, order),
+      else: {:error, Error.new(:stale_order, "The request was replaced")}
+  end
+
+  defp check_order(rows, order) do
+    if Enum.map(rows, & &1.track_id) == order,
+      do: :ok,
+      else: {:error, Error.new(:stale_order, "The queue order has changed")}
+  end
+
+  defp edit_order_quiet(set_id, track_id, action, order \\ :unchecked) do
     with_locked_set(set_id, fn _set ->
       rows = RecSetQuery.lock_rows(set_id)
 
-      case Enum.find_index(rows, &(&1.track_id == track_id)) do
+      with :ok <- check_order(rows, order),
+           index when is_integer(index) <- Enum.find_index(rows, &(&1.track_id == track_id)) do
+        apply_order_edit(rows, index, action)
+      else
         nil -> {:error, Error.new(:track_not_in_set, "Track is no longer in this set")}
-        index -> apply_order_edit(rows, index, action)
+        error -> error
       end
     end)
   end

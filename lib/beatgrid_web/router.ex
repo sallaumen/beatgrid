@@ -52,6 +52,7 @@ defmodule BeatgridWeb.Router do
     get "/audio/:id/waveform", AudioController, :waveform
     get "/audio/:id", AudioController, :show
     get "/sets-online/:id/audio", AudioController, :mix
+    get "/sets-online/:id/waveform", AudioController, :mix_waveform
   end
 
   # Other scopes may use custom stacks.

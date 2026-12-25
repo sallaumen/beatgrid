@@ -300,7 +300,7 @@ defmodule BeatgridWeb.JobsLive do
   defp worker_destination("ImportWorker"), do: {~p"/importados?origem=local", "Arquivos locais"}
 
   defp worker_destination(worker)
-       when worker in ~w(MixDownloadWorker MixAnalyzeWorker MixDjAudioWorker MixDjVisionWorker MixRecognizeWorker MixCutWorker),
+       when worker in ~w(MixDownloadWorker MixAnalyzeWorker MixWaveWorker MixDjAudioWorker MixDjVisionWorker MixRecognizeWorker MixCutWorker),
        do: {~p"/sets-online", "Sets gravados"}
 
   defp worker_destination(worker), do: MaintenanceNavigation.destination(worker)
@@ -1307,6 +1307,7 @@ defmodule BeatgridWeb.JobsLive do
     "LoudnessWorker" => "Medir loudness",
     "MarkerAnalyzeWorker" => "Detectar marcadores",
     "MixAnalyzeWorker" => "Analisar set online",
+    "MixWaveWorker" => "Ler onda da gravação",
     "MixDjAudioWorker" => "Reconhecer por áudio (set online)",
     "MixDjVisionWorker" => "Ler telão do set online",
     "MixDownloadWorker" => "Baixar set online",

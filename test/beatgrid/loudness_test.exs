@@ -918,15 +918,17 @@ defmodule Beatgrid.LoudnessTest do
       write_library_file(root, track.rel_path, "original")
       stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
 
-      [oldest, middle, newest] =
-        for version <- ["first gain", "second gain", "third gain"] do
+      [original, expired, middle, newest] =
+        for version <- ["gain A", "first gain", "second gain", "third gain"] do
           batch_id = Uniq.UUID.uuid7()
           expect(GainApplierMock, :apply, fn path, 6.0 -> File.write(path, version) end)
           assert {:ok, _} = Loudness.apply_gain(track, batch_id: batch_id)
           batch_id
         end
 
-      [pruned] = Operations.list_by(batch_id: oldest, kind: :gain)
+      [anchor] = Operations.list_by(batch_id: original, kind: :gain)
+      assert File.read!(Path.join(root, anchor.to)) == "original"
+      [pruned] = Operations.list_by(batch_id: expired, kind: :gain)
       refute File.exists?(Path.join(root, pruned.to))
       assert {:ok, %{undone: 1}} = Operations.undo_batch(newest)
       assert File.read!(Path.join(root, track.rel_path)) == "second gain"
@@ -941,7 +943,73 @@ defmodule Beatgrid.LoudnessTest do
     end
 
     @tag :tmp_dir
-    test "prunes old backup batches beyond the retention cap", %{tmp_dir: root} do
+    test "a substituted backup cannot overwrite the current recording", %{tmp_dir: root} do
+      track = insert(:track, rel_path: "_Inbox/backup.mp3")
+      write_library_file(root, track.rel_path, "original")
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+      expect(GainApplierMock, :apply, fn path, _ -> File.write(path, "gain") end)
+      assert {:ok, _} = Loudness.apply_gain(track)
+      gain = Operations.latest_gain_operation(track.id)
+      write_library_file(root, gain.to, "replacement")
+      assert :failed = Operations.undo_operation(gain)
+      assert File.read!(Path.join(root, track.rel_path)) == "gain"
+      assert File.read!(Path.join(root, gain.to)) == "replacement"
+    end
+
+    @tag :tmp_dir
+    test "a lower random suffix does not prune the newest backup", %{tmp_dir: root} do
+      track = insert(:track, rel_path: "_Inbox/repeated.mp3")
+      write_library_file(root, track.rel_path, "original")
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+
+      for suffix <- [3, 2, 1] do
+        batch = "019b76da-a800-7000-8000-00000000000#{suffix}"
+        expect(GainApplierMock, :apply, fn path, _ -> File.write(path, "gain #{suffix}") end)
+        assert {:ok, _} = Loudness.apply_gain(track, batch_id: batch)
+      end
+
+      [newest] = Operations.list_by(batch_id: "019b76da-a800-7000-8000-000000000001")
+      assert File.read(Path.join(root, newest.to)) == {:ok, "gain 2"}
+      assert :undone = Operations.undo_operation(newest)
+      assert File.read!(Path.join(root, track.rel_path)) == "gain 2"
+    end
+
+    @tag :tmp_dir
+    test "a new recording at the same path starts its own retention chain", %{tmp_dir: root} do
+      track = insert(:track, rel_path: "_Inbox/replaced.mp3")
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+
+      for source <- ["one", "two", "three"] do
+        write_library_file(root, track.rel_path, source)
+        expect(GainApplierMock, :apply, fn path, _ -> File.write(path, "gain " <> source) end)
+        assert {:ok, _} = Loudness.apply_gain(track)
+      end
+
+      backups = Operations.list_by(track_id: track.id, kind: :gain)
+      payloads = Enum.map(backups, &File.read(Path.join(root, &1.to)))
+      assert Enum.sort(payloads) == [ok: "one", ok: "three", ok: "two"]
+    end
+
+    @tag :tmp_dir
+    test "retention leaves a substituted intermediate and its neighbours intact", %{tmp_dir: root} do
+      track = insert(:track, rel_path: "_Inbox/replaced.mp3")
+      write_library_file(root, track.rel_path, "original")
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+      stub(GainApplierMock, :apply, fn path, _ -> File.write(path, File.read!(path) <> "+") end)
+
+      for _ <- 1..2, do: assert({:ok, _} = Loudness.apply_gain(track))
+      saved = Operations.latest_gain_backup(track.id)
+      sibling = Path.join(Path.dirname(saved), "another.mp3")
+      write_library_file(root, saved, "replacement")
+      write_library_file(root, sibling, "unrelated")
+
+      for _ <- 1..2, do: assert({:ok, _} = Loudness.apply_gain(track))
+      assert File.read!(Path.join(root, saved)) == "replacement"
+      assert File.read!(Path.join(root, sibling)) == "unrelated"
+    end
+
+    @tag :tmp_dir
+    test "prunes only a derived backup beyond the retention cap", %{tmp_dir: root} do
       prev = Application.get_env(:beatgrid, Beatgrid.Loudness)
 
       Application.put_env(
@@ -964,16 +1032,22 @@ defmodule Beatgrid.LoudnessTest do
           loudness_attempted_at: ~U[2026-01-01 00:00:00Z]
         )
 
-      expect(GainApplierMock, :apply, 2, fn _path, _gain -> :ok end)
+      for version <- ["one", "two", "three"] do
+        expect(GainApplierMock, :apply, fn path, _gain -> File.write(path, version) end)
+      end
 
-      expect(LoudnessMock, :measure, 4, fn _path ->
+      expect(LoudnessMock, :measure, 6, fn _path ->
         {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}}
       end)
 
       assert {:ok, updated} = Loudness.apply_gain(track)
-      assert {:ok, _} = Loudness.apply_gain(updated)
+      assert {:ok, second} = Loudness.apply_gain(updated)
+      assert {:ok, _} = Loudness.apply_gain(second)
 
-      assert [_only_newest_batch] = File.ls!(Path.join([root, "_Backups", "Gain", track.id]))
+      [newest, expired, original] = Operations.list_by(track_id: track.id, kind: :gain)
+      assert File.read!(Path.join(root, newest.to)) == "two"
+      refute File.exists?(Path.join(root, expired.to))
+      assert File.read!(Path.join(root, original.to)) == "original-audio"
     end
   end
 

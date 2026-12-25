@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import {engineRig} from "./support/sim_rig.mjs"
 import {DjConsole} from "../../assets/js/dj/console.js"
 import {createSetSession} from "../../assets/js/dj/set_session.js"
 
@@ -18,6 +19,25 @@ test("a load queued over a failed record starts when its deck is free", () => {
   const {hook, loads} = booth()
   hook.retryPendingLoad()
   assert.deepEqual(loads, ["two"])
+})
+
+test("a late answer to an AUTO ending cannot start over a newer choice", () => {
+  for (const change of ["auto off", "stop", "play and pause", "change record"]) {
+    const snap = {activeDeck: "a", a: {trackId: "one"}, auto: true}
+    const session = createSetSession("baile")
+    const engine = {snapshot: () => snap, loadDeck: () => assert.fail(change)}
+    const hook = Object.assign(Object.create(DjConsole), {session, engine})
+    session.tookFloor("one", true)
+    session.ended()
+    const reply = {deck: "b", autoplay: true, after_end: "one", track: {id: "two"}}
+    session.loadWaits(reply)
+    if (change === "auto off") snap.auto = false
+    if (change === "stop") snap.activeDeck = null
+    if (change === "play and pause") session.tookFloor("one", true)
+    if (change === "change record") snap.a.trackId = "three"
+    assert.ok(hook.applyLoad(reply))
+    assert.equal(session.pendingLoad, null)
+  }
 })
 
 test("a record the DJ put on the floor withdraws the queued load", () => {
@@ -188,6 +208,26 @@ test("the A key without a server both logs and announces the new AUTO setting", 
   assert.equal(auto(), false)
   assert.deepEqual(history, ["AUTO desligado"])
   assert.deepEqual(notices, history)
+})
+
+test("the server learns AUTO is off before the natural rest releases the record", async t => {
+  const sent = [], {hook} = booth()
+  const {engine, run, track, a} = await engineRig(t, {
+    trackEnded: e => hook.pushEvent("track_ended", {track_id: e.trackId}),
+  })
+  Object.assign(hook, {engine, log() {}, toast() {}, pushEvent: (...message) => sent.push(message)})
+  engine.setAuto(true)
+  engine.loadDeck("a", track("one"), {autoplay: true})
+  await Promise.resolve()
+  engine.armHint({track: track("two"), transition: {type: "cut", finish_at_end: true, ending_gap_ms: 500}})
+  a.currentTime = a.duration
+  a.ended = a.paused = true
+  a.dispatchEvent(new Event("ended"))
+  run(200)
+  assert.equal(engine.snapshot().breather.fromTrackId, "one")
+  hook.actAuto()
+  assert.deepEqual(sent, [["set_auto", {on: false}], ["track_ended", {track_id: "one"}]])
+  assert.equal(engine.snapshot().auto, false)
 })
 
 test("repeat remembers each click for this page when the browser refuses storage", () => {

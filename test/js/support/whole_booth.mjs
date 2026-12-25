@@ -85,6 +85,7 @@ const records = ["dj-audio-a", "dj-audio-b", "dj-cue-audio"].map(id => {
     }, LOADS_MS)
   }
   el.play = () => {
+    if (denyStart) return Promise.reject(new DOMException("Gesture required", "NotAllowedError"))
     if (sim.error) return Promise.reject(Object.assign(new Error("NotSupportedError"), {name: "NotSupportedError"}))
     if (sim.ended) sim.currentTime = 0
     sim.paused = sim.ended = false
@@ -154,10 +155,17 @@ const breakFile = deck => {
   say(el, "error")
   el.error = null
 }
+let denyStart = false
 const gestures = {
+  denyStart: on => {
+    denyStart = on
+    // A decoded start can sound even though its native backup was refused.
+    if (on) delete ctx.decodeAudioData
+  },
   play: which => click($("dj-play-" + (which === "active" ? active() || "a" : active() === "a" ? "b" : "a"))),
   key: key => document.body.dispatchEvent(new window.KeyboardEvent("keydown", {key, bubbles: true, cancelable: true})),
   seek: seconds => { if (active()) $("dj-audio-" + active()).currentTime = seconds },
+  cueAt: ms => hook.engine.cueTo(active(), ms),
   fader: value => { $("dj-xfader").value = value; say($("dj-xfader"), "input") },
   fire: n => { const buttons = [...document.querySelectorAll("#dj-transitions [data-dj-fire]")]; click(buttons[n % buttons.length]) },
   jog: () => {
@@ -167,7 +175,7 @@ const gestures = {
   },
   breakOnAir: () => breakFile(active()), breakIdle: () => breakFile(active() === "a" ? "b" : "a"),
   lose: id => missing.add(id),
-  click: event => click(document.querySelector(event === "loop" ? "#dj-set-loop" : `[phx-click="${event}"]`)),
+  click: event => click(document.querySelector({auto: "[data-dj-auto]", loop: "#dj-set-loop"}[event] ?? `[phx-click="${event}"]`)),
   cut: () => { online = false; hook.disconnected() }, back: () => { online = true; hook.reconnected() },
   handsOff: () => { silentMs = longestSilenceMs = 0 },
 }

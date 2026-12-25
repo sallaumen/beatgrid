@@ -8,6 +8,7 @@ defmodule Beatgrid.Loudness do
   alias Beatgrid.Audio.GainApplierCli
   alias Beatgrid.Library
   alias Beatgrid.Library.{FileCopy, FileInfo, Track, Tracks}
+  alias Beatgrid.Loudness.Backups
   alias Beatgrid.Operations
   alias Beatgrid.Operations.Operation
   alias Beatgrid.Playback.QuietMode
@@ -55,7 +56,7 @@ defmodule Beatgrid.Loudness do
   # and future Settings overrides apply without a recompile).
   @default_backup_keep_batches 2
 
-  @doc "How many gain-backup batches to keep per track (config-driven; default 2)."
+  @doc "Recent gain backups per recording. The first original is always kept."
   @spec backup_keep_batches() :: pos_integer()
   def backup_keep_batches do
     Application.get_env(:beatgrid, __MODULE__, [])[:backup_keep_batches] ||
@@ -419,7 +420,10 @@ defmodule Beatgrid.Loudness do
 
         if abs(gain) < gain_tolerance_db() do
           reading = %{loudness_lufs: lufs, true_peak_dbtp: peak, loudness_attempted_at: now}
-          with_current_source(track, paths.original, &keep_level(&1, reading))
+
+          with_current_source(track, paths.original, fn current, _sha ->
+            keep_level(current, reading)
+          end)
         else
           snapshot = %{
             track
@@ -460,7 +464,7 @@ defmodule Beatgrid.Loudness do
          :ok <- check_boost(gain, peak),
          :ok <- prepare_publication(paths.stage, paths.ready),
          {:ok, updated} <- publish_gain(track, paths, gain, batch_id, {lufs, peak}) do
-      prune_backups(track)
+      Backups.prune(track, backup_keep_batches())
       {:ok, updated}
     end
   end
@@ -484,12 +488,17 @@ defmodule Beatgrid.Loudness do
       gain_applied_at: track.loudness_attempted_at
     }
 
-    with_current_source(track, paths.original, fn current ->
+    recording = FileInfo.sha256(paths.ready)
+    attrs = Map.put(attrs, :written_sha256, recording)
+
+    with_current_source(track, paths.original, fn current, source ->
       changes = Map.merge(original_snapshot_attrs(current, track), attrs)
 
-      with {:ok, backup_path} <- safe_library_path(paths.backup_rel),
+      with true <- is_binary(recording) || {:error, :source_changed},
+           {:ok, backup_path} <- safe_library_path(paths.backup_rel),
            {:ok, updated} <- Tracks.update(current, changes),
-           {:ok, _op} <- record_gain_operation(current, gain, paths.backup_rel, batch_id),
+           {:ok, _op} <-
+             record_gain_operation(current, gain, paths.backup_rel, batch_id, {source, recording}),
            :ok <- File.mkdir_p(Path.dirname(backup_path)),
            :ok <- File.rename(paths.original, backup_path),
            :ok <- File.rename(paths.ready, abs_path(track)) do
@@ -510,7 +519,7 @@ defmodule Beatgrid.Loudness do
            true <-
              (is_binary(digest) and FileInfo.sha256(abs_path(track)) == digest) ||
                {:error, :source_changed} do
-        publish.(current)
+        publish.(current, digest)
       end
     end)
   end
@@ -560,6 +569,7 @@ defmodule Beatgrid.Loudness do
            :ok <- File.mkdir_p(Path.dirname(target)),
            :ok <- FileCopy.copy(backup, stage),
            :ok <- non_empty_file(stage),
+           :ok <- verify_source(stage, op.source_sha256),
            :ok <- keep_genre(track, op, stage),
            {:ok, lufs, peak} <- restore_readings(stage) do
         attrs = %{
@@ -567,6 +577,7 @@ defmodule Beatgrid.Loudness do
           true_peak_dbtp: peak,
           loudness_attempted_at: DateTime.utc_now(:second),
           loudness_measurement_origin: :restore_backup,
+          written_sha256: FileInfo.sha256(stage),
           gain_applied_db: nil,
           gain_applied_at: nil
         }
@@ -577,6 +588,14 @@ defmodule Beatgrid.Loudness do
     after
       File.rm(stage)
     end
+  end
+
+  # A legacy backup has no digest. The existing file must go to quarantine
+  # on that path, regardless of what the catalogue says about its gain.
+  defp verify_source(_stage, nil), do: :ok
+
+  defp verify_source(stage, sha) do
+    if FileInfo.sha256(stage) == sha, do: :ok, else: {:error, :backup_changed}
   end
 
   # The backup predates any genre filed after the gain, and undoing the gain must
@@ -600,11 +619,13 @@ defmodule Beatgrid.Loudness do
              Tracks.lock_at_path(track.id, track.rel_path) || {:error, :source_changed},
            true <- current.status == :present || {:error, :track_unavailable},
            true <- current.tag_genre == track.tag_genre || {:error, :source_changed},
-           %Operation{id: ^expected_id} <- Operations.latest_gain_operation(current.id),
+           %Operation{id: ^expected_id} = gain <- Operations.latest_gain_operation(current.id),
+           true <- not is_nil(facts) or not Operations.adopted_since?(gain),
+           :ok <- Operations.supersede_adoption(gain),
            {:ok, current} <- reread(current, facts),
            {:ok, updated} <- Tracks.update(current, Map.merge(attrs, new_verdict(current))),
            {:ok, _} <- record_restore.(),
-           :ok <- swap_in(stage, current) do
+           :ok <- swap_in(stage, current, gain.recording_sha256) do
         {:ok, updated}
       else
         {:error, _reason} = error -> error
@@ -627,25 +648,31 @@ defmodule Beatgrid.Loudness do
 
   defp new_verdict(_track), do: %{}
 
-  # The levelled copy can be made again from the backup. A damaged file, or one that
-  # never got this gain (put back by hand, adopted), may exist nowhere else.
-  defp swap_in(stage, %Track{gain_applied_db: gain, integrity_status: integrity} = track)
-       when is_nil(gain) or gain == 0.0 or integrity in [:corrupt, :missing_file],
-       do: Library.replace_file(stage, track.rel_path)
+  # Only the exact bytes produced by this gain are replaceable. A later
+  # scan can describe an entirely different file at this path.
+  defp swap_in(stage, track, sha) do
+    levelled =
+      track.gain_applied_db not in [nil, 0.0] and
+        track.integrity_status not in [:corrupt, :missing_file]
 
-  defp swap_in(stage, track) do
-    keep_for_players(track)
-    File.rename(stage, abs_path(track))
+    if levelled, do: keep_for_players(track)
+
+    if levelled and is_binary(sha) and FileInfo.sha256(abs_path(track)) == sha do
+      File.rename(stage, abs_path(track))
+    else
+      Library.replace_file(stage, track.rel_path)
+    end
   end
 
   # A second name for the levelled copy while something plays; `playing_path/2` finds it.
   # Best effort: a disk without hard links only loses this.
   defp keep_for_players(track) do
     current = abs_path(track)
+    size = file_size(current)
 
     if QuietMode.active?() do
       File.mkdir_p(undone_dir())
-      File.ln(current, undone_path(track, file_size(current)))
+      if size, do: File.ln(current, undone_path(track, size))
     else
       File.rm_rf(undone_dir())
     end
@@ -660,22 +687,6 @@ defmodule Beatgrid.Loudness do
       original_true_peak_dbtp: track.true_peak_dbtp,
       original_loudness_measured_at: track.loudness_attempted_at
     }
-  end
-
-  # Retention: keep only the newest N backup batches per track so `_Backups/Gain`
-  # never grows unbounded. batch_id is a UUIDv7, so lexicographic order IS
-  # chronological. A pruned batch can no longer be restored — safe, because the
-  # UI only ever offers the LATEST batch for undo.
-  defp prune_backups(track) do
-    with {:ok, dir} <- safe_library_path(Path.join(["_Backups", "Gain", track.id])),
-         {:ok, batches} <- File.ls(dir) do
-      batches
-      |> Enum.sort(:desc)
-      |> Enum.drop(backup_keep_batches())
-      |> Enum.each(fn batch -> File.rm_rf(Path.join(dir, batch)) end)
-    end
-
-    :ok
   end
 
   defp non_empty_file(path) do
@@ -694,12 +705,14 @@ defmodule Beatgrid.Loudness do
       else: {:error, :invalid_backup_path}
   end
 
-  defp record_gain_operation(track, gain, backup_rel_path, batch_id) do
+  defp record_gain_operation(track, gain, backup_rel_path, batch_id, {source, recording}) do
     Operations.record(%{
       track_id: track.id,
       kind: :gain,
       from: to_string(gain),
       to: backup_rel_path,
+      source_sha256: source,
+      recording_sha256: recording,
       batch_id: batch_id
     })
   end

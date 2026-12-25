@@ -259,7 +259,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
          )
          |> refresh_night()
          |> push_event("dj_stop", %{})
-         |> push_event("dj_auto", %{on: socket.assigns.auto?})
          |> push_event("dj_load", %{
            deck: "a",
            track: track_payload(first.track),
@@ -280,11 +279,32 @@ defmodule BeatgridWeb.DiscotecagemLive do
         %{"set_id" => set_id, "track_id" => id} = params,
         %{assigns: %{set: %{id: set_id} = set}} = socket
       ) do
+    quiet = params["quiet"] == true
+
     with {:ok, place} <- queue_place(params),
          %{} = track <- get_track(id),
-         {:ok, added} <- queue_add(socket.assigns, track, place) do
-      {:noreply, announce_queue(socket, added, if(place == :next, do: :next, else: :added))}
+         false <- quiet and on_air_recording?(socket, track.id),
+         {:ok, added, seat} <- queue_add(socket.assigns, track, place) do
+      socket = announce_queue(socket, added, if(quiet or place == :next, do: :next, else: :added))
+
+      if quiet do
+        key = playback_id(added)
+        entry = in_set_entry(socket, key)
+        {:reply, %{id: key, position: entry && entry.position, seat: seat}, socket}
+      else
+        {:noreply, socket}
+      end
     else
+      true ->
+        {:reply, %{error: "Essa é a faixa no ar."}, socket}
+
+      {:error, %{code: :stale_order}} when quiet ->
+        {:reply, %{error: "A fila mudou. Confira a ordem."},
+         refresh_queue(socket, BoothQueue.entries(set))}
+
+      _when_missing when quiet ->
+        {:reply, %{error: "Não foi possível colocar na fila."}, socket}
+
       :invalid ->
         {:noreply, socket}
 
@@ -301,12 +321,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   def handle_event(
         "queue_move",
-        %{"set_id" => set_id, "track_id" => id, "to" => to},
+        %{"set_id" => set_id, "track_id" => id, "to" => to} = params,
         %{assigns: %{set: %{id: set_id} = set}} = socket
       ) do
     with %{track: track} <- in_set_entry(socket, id),
          {:ok, position} <- queue_place(%{"to" => to}),
-         {:ok, _ordinal} <- BoothQueue.move(set, id, position, :booth) do
+         {:ok, _ordinal} <-
+           BoothQueue.move(set, id, position, queue_order(params), :booth) do
       {:noreply, announce_queue(socket, track, :moved)}
     else
       _stale -> {:noreply, refresh_queue(socket, BoothQueue.entries(set))}
@@ -315,7 +336,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   def handle_event(
         "queue_remove",
-        %{"set_id" => set_id, "track_id" => id},
+        %{"set_id" => set_id, "track_id" => id} = params,
         %{assigns: %{set: %{id: set_id} = set, place: %{on_air: on_air}}} = socket
       ) do
     case in_set_entry(socket, id) do
@@ -323,7 +344,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         {:noreply, put_flash(socket, :error, "A faixa no ar não sai da fila.")}
 
       %{track: track} ->
-        case BoothQueue.remove(set, track, :booth) do
+        case BoothQueue.remove(set, track, queue_order(params), :booth) do
           {:ok, undo} ->
             socket = assign(socket, queue_undo: Map.put(undo, :token, Ecto.UUID.generate()))
             {:noreply, announce_queue(socket, track, :removed)}
@@ -597,10 +618,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
     {:noreply, assign(socket, playing?: false)}
   end
 
-  def handle_event("toggle_auto", _params, socket) do
-    auto = not socket.assigns.auto?
-    {:noreply, socket |> assign(auto?: auto) |> push_event("dj_auto", %{on: auto})}
-  end
+  def handle_event("set_auto", %{"on" => on}, socket) when is_boolean(on),
+    do: {:noreply, assign(socket, auto?: on)}
 
   def handle_event("set_loop", %{"on" => loop}, socket) when is_boolean(loop),
     do: {:noreply, set_loop(socket, loop)}
@@ -643,12 +662,20 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # O DJ cancelou a transição que acabou de disparar (tecla X): a faixa
   # resgatada volta a ser o ponteiro do set e a dica seguinte é re-armada — o
   # deck derrubado acabou de silenciar, então o preload o reencontra livre.
-  def handle_event("transition_cancelled", %{"track_id" => id, "deck" => deck}, socket)
+  def handle_event("transition_cancelled", %{"track_id" => id, "deck" => deck} = params, socket)
       when deck in ["a", "b"] do
-    {socket, next} =
-      adopt_started_deck(socket, deck, id, {:back_from, socket.assigns.place.on_air})
+    previous = socket.assigns.place.on_air
+    {socket, next} = adopt_started_deck(socket, deck, id, {:back_from, previous})
 
-    {:noreply, arm(socket, next)}
+    # A failed landing rewinds and skips in one reply. Never preload the broken
+    # receiver while waiting for a second message from the browser.
+    if previous && previous != id && params["failed_track_id"] == previous && next &&
+         playback_id(next.track) == previous do
+      socket = update(socket, :place, &Place.failed(&1, previous))
+      {:noreply, arm(socket, next_after_failed(socket, previous))}
+    else
+      {:noreply, arm(socket, next)}
+    end
   end
 
   # O cliente armou a dica num deck concreto — cabeçalho do deck + card Próxima.
@@ -673,6 +700,19 @@ defmodule BeatgridWeb.DiscotecagemLive do
       )
       when not is_nil(on_air) and on_air != id,
       do: {:noreply, socket}
+
+  # Both decks ended inside one round trip. Only complete an unacknowledged
+  # handoff for this exact seat, never replay a hint already on a deck.
+  def handle_event(
+        "track_ended",
+        %{"track_id" => id, "awaiting_next" => true},
+        %{assigns: %{auto?: true, active_deck: deck, place: place}} = socket
+      )
+      when deck in ["a", "b"] and place.on_air == id and
+             place.armed.source_track_id == id and is_nil(place.armed.deck),
+      do:
+        {:noreply,
+         socket |> disarm() |> go_silent(id) |> start_on_free_deck(deck, place.armed, id)}
 
   def handle_event("track_ended", %{"track_id" => id}, socket),
     do: {:noreply, go_silent(socket, id)}
@@ -897,14 +937,20 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   # The client queues the load if the other deck is still releasing a ramp.
-  defp start_on_free_deck(socket, deck, next) do
-    push_event(socket, "dj_load", %{
+  defp start_on_free_deck(socket, deck, next, after_end \\ nil) do
+    load = %{
       deck: other_deck(deck),
       track: track_payload(next.track),
       autoplay: true,
       set_id: socket.assigns.set.id,
       at_ms: transition_to_ms(next.transition, next.track)
-    })
+    }
+
+    push_event(
+      socket,
+      "dj_load",
+      if(after_end, do: Map.put(load, :after_end, after_end), else: load)
+    )
   end
 
   defp restore_paused_session(socket, deck, decks, params) do
@@ -1250,6 +1296,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp refresh_opening(socket, _id), do: socket
 
+  # Arrival is the only caller that builds its own Undo from the visible queue.
+  defp queue_place(%{"quiet" => true, "at" => "next", "order" => order}) when is_list(order),
+    do: {:ok, {:next, order}}
+
+  defp queue_place(%{"quiet" => true}), do: :invalid
   defp queue_place(%{"at" => "end"}), do: {:ok, :end}
   defp queue_place(%{"at" => "next"}), do: {:ok, :next}
 
@@ -1262,15 +1313,30 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp queue_place(_params), do: :invalid
 
+  defp on_air_recording?(socket, id) do
+    case in_set_entry(socket, socket.assigns.place.on_air) do
+      %{track: %{id: ^id}} -> true
+      _ -> false
+    end
+  end
+
+  defp queue_order(%{"seat" => seat, "track_id" => id, "order" => order}),
+    do: {:seat, id, seat, order}
+
+  defp queue_order(params), do: Map.get(params, "order", :unchecked)
+
   defp queue_add(assigns, track, place) do
-    BoothQueue.add(
-      assigns.set,
-      track,
-      place,
-      assigns.place.on_air,
-      Place.predecessors(assigns.place, track.id),
-      :booth
-    )
+    case BoothQueue.add(
+           assigns.set,
+           track,
+           place,
+           assigns.place.on_air,
+           Place.predecessors(assigns.place, track.id),
+           :booth
+         ) do
+      {:ok, added} -> {:ok, added, nil}
+      result -> result
+    end
   end
 
   # Reloads now (the set_changed broadcast arrives after this reply) so the
@@ -2013,7 +2079,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               </div>
               <button
                 type="button"
-                phx-click="toggle_auto"
+                data-dj-auto="true"
                 aria-keyshortcuts="A"
                 aria-pressed={to_string(@auto?)}
                 title="Com AUTO ligado, o console dispara as transições na janela marcada."

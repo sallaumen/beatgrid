@@ -33,6 +33,13 @@ defmodule Beatgrid.Sets.Fit do
           best: boolean()
         }
 
+  @doc "The relative change that warrants a warning in a continuous passage."
+  @spec tempo_jump?(number() | nil, number() | nil) :: boolean()
+  def tempo_jump?(from, into) when is_number(from) and is_number(into),
+    do: abs(into - from) > from * @tempo_jump_ratio
+
+  def tempo_jump?(_, _), do: false
+
   @doc "A clearly better place for the member `track_id`, or nil when it is fine where it is."
   @spec better_place([Track.t()], Ecto.UUID.t(), cadence()) :: place() | nil
   def better_place(tracks, track_id, cadence) do
@@ -137,8 +144,7 @@ defmodule Beatgrid.Sets.Fit do
         else: cadence.(id, position)
 
     jump =
-      not pause and is_number(from.bpm) and is_number(into.bpm) and
-        abs(into.bpm - from.bpm) > from.bpm * @tempo_jump_ratio
+      not pause and tempo_jump?(from.bpm, into.bpm)
 
     %{from: from, into: into, jump: jump, breather: pause}
   end

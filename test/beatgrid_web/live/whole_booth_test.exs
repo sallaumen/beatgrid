@@ -30,6 +30,29 @@ defmodule BeatgridWeb.WholeBoothTest do
 
   setup :isolate_library_root
 
+  test "Auto continues when both records end before the next hint arrives", %{conn: conn} do
+    :rand.seed(:exsss, {1, 0, 0})
+    on_exit(&Playback.deactivate_quiet_mode/0)
+
+    booth = conn |> open_booth(1) |> server("play_set", %{}) |> play(1_000)
+    assert booth.heard["auto"]
+    next = booth.heard["next"]
+    assert next
+
+    # PLAY B while A is still playing. B ends first and gives the floor
+    # back to A, which runs out before the server can answer deck_started.
+    booth =
+      booth
+      |> hand("cueAt", 59_500)
+      |> hand("play", "idle")
+      |> hand("cueAt", 59_800)
+      |> play(1_000)
+      |> play(1_000)
+
+    assert booth.heard["on_air"] == next
+    agree(booth, "both records ended")
+  end
+
   first = String.to_integer(System.get_env("BOOTH_SEED", "1"))
 
   for seed <- first..(first + String.to_integer(System.get_env("BOOTH_SESSIONS", "1")) - 1) do
@@ -44,6 +67,27 @@ defmodule BeatgridWeb.WholeBoothTest do
       |> hands_on()
       |> hands_off()
     end
+  end
+
+  test "a browser refusing to play releases quiet mode until the DJ retries", %{conn: conn} do
+    :rand.seed(:exsss, {1, 0, 0})
+    on_exit(&Playback.deactivate_quiet_mode/0)
+
+    booth =
+      conn
+      |> open_booth(1)
+      |> hand("denyStart", true)
+      |> server("play_set", %{})
+      |> play(3_000)
+
+    refute booth.heard["playing"]
+    refute Playback.quiet_mode_active?()
+    refute assigns(booth).playing?
+
+    retried = booth |> hand("denyStart", false) |> hand("play", "active") |> play(1_000)
+    assert retried.heard["playing"]
+    assert Playback.quiet_mode_active?()
+    assert assigns(retried).playing?
   end
 
   defp open_booth(conn, seed) do
@@ -133,12 +177,8 @@ defmodule BeatgridWeb.WholeBoothTest do
   end
 
   defp gestures(booth) do
-    # Known and left alone: PLAY over a sounding record, on a file that is still opening and never
-    # will, leaves the page naming the lost record until the next one starts. The room hears nothing.
-    lost? = Session.recording_id(booth.heard[idle(booth)]) in booth.lost
-
     hand =
-      for {name, value} <- hands(), {name, value, lost?} != {"play", "idle", true} do
+      for {name, value} <- hands() do
         {"#{name} #{value}", &hand(&1, name, value)}
       end
 
@@ -169,7 +209,7 @@ defmodule BeatgridWeb.WholeBoothTest do
 
   defp without_server(booth) do
     back = {"back", &back/1}
-    clicks = for event <- ["toggle_auto", "stop_all"], do: {event, &hand(&1, "click", event)}
+    clicks = for event <- ["auto", "stop_all"], do: {event, &hand(&1, "click", event)}
     row = pick(booth.tracks)
 
     edit =
@@ -195,8 +235,8 @@ defmodule BeatgridWeb.WholeBoothTest do
       {"queue_move", Map.put(seat, "to", "#{:rand.uniform(4)}")},
       {"queue_remove", seat},
       {"eject_deck", %{"deck" => idle}},
-      {"toggle_auto", %{}},
-      {"toggle_auto", %{}},
+      {"auto", %{}},
+      {"auto", %{}},
       {"loop", %{}},
       {"play_set", %{}},
       {"stop_all", %{}},
@@ -219,7 +259,9 @@ defmodule BeatgridWeb.WholeBoothTest do
       ]
   end
 
-  defp gesture(booth, "loop", _params), do: hand(booth, "click", "loop")
+  defp gesture(booth, button, _params) when button in ["auto", "loop"],
+    do: hand(booth, "click", button)
+
   defp gesture(booth, event, params), do: server(booth, event, params)
 
   defp idle(booth), do: if(booth.heard["active"] == "a", do: "b", else: "a")
@@ -309,7 +351,7 @@ defmodule BeatgridWeb.WholeBoothTest do
     booth = if booth.view, do: booth, else: back(booth)
     set = assigns(booth).set
     booth = replenish(booth, set && Sets.get(set.id))
-    booth = if assigns(booth).auto?, do: booth, else: server(booth, "toggle_auto", %{})
+    booth = if assigns(booth).auto?, do: booth, else: hand(booth, "click", "auto")
     booth = if assigns(booth).place.loop, do: booth, else: hand(booth, "click", "loop")
     booth = play(booth, 30_000)
     booth = if booth.heard["playing"], do: booth, else: server(booth, "play_set", %{})

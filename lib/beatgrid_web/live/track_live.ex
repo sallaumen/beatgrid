@@ -41,7 +41,7 @@ defmodule BeatgridWeb.TrackLive do
   }
 
   alias Beatgrid.YouTube
-  alias BeatgridWeb.{LibraryNavigation, RecordOpening, TrackNavigation}
+  alias BeatgridWeb.{DeletionPrompt, LibraryNavigation, RecordOpening, TrackNavigation}
   import BeatgridWeb.MarkerEvents, only: [is_edit: 1]
   alias BeatgridWeb.MarkerEvents
   alias Phoenix.LiveView.JS
@@ -80,6 +80,7 @@ defmodule BeatgridWeb.TrackLive do
            versions: Tracks.same_song_versions_of(track),
            gain_backup: Operations.latest_gain_backup(track.id),
            next: Mixing.rank(prev: track, exclude: [track.id], limit: 8),
+           deletion: nil,
            tag_draft: "",
            rating_error: nil,
            editing_field: nil,
@@ -470,27 +471,42 @@ defmodule BeatgridWeb.TrackLive do
     {:noreply, assign(socket, toast: nil)}
   end
 
-  # Keep the snapshot shown to the DJ. A fresh lookup could silently follow a rename.
-  def handle_event("delete_track", %{"version" => version}, socket) do
-    case Library.hard_delete(socket.assigns.track, version) do
+  def handle_event("prepare_delete", %{"version" => version}, socket) do
+    case Library.prepare_deletion(socket.assigns.track, version) do
+      {:ok, prompt} -> {:noreply, assign(socket, deletion: prompt)}
+      {:error, reason} -> deletion_error(socket, reason)
+    end
+  end
+
+  def handle_event(
+        "delete_track",
+        %{"id" => id, "token" => token},
+        %{assigns: %{deletion: %{id: id, token: token} = prompt}} = socket
+      ) do
+    socket = assign(socket, deletion: nil)
+
+    case Library.hard_delete(socket.assigns.track, prompt) do
       {:ok, _} ->
         {:noreply,
          socket
          |> put_flash(:info, "Faixa apagada.")
          |> push_navigate(to: socket.assigns.origin.path)}
 
-      {:error, code} when code in [:source_missing, :source_changed] ->
-        {:noreply,
-         socket
-         |> reload()
-         |> assign(toast: {:error, "A faixa mudou. Confira o arquivo antes de apagar."})}
-
-      {:error, _reason} ->
-        {:noreply, assign(socket, toast: {:error, "Não foi possível apagar a faixa."})}
+      {:error, reason} ->
+        deletion_error(socket, reason)
     end
   end
 
-  def handle_event("delete_track", _, socket), do: {:noreply, socket}
+  def handle_event(event, _, socket)
+      when event in ~w(prepare_delete cancel_delete delete_track),
+      do: {:noreply, assign(socket, deletion: nil)}
+
+  defp deletion_error(socket, reason) do
+    socket = if reason in [:source_missing, :source_changed], do: reload(socket), else: socket
+
+    {:noreply,
+     assign(socket, deletion: nil, toast: {:error, DeletionPrompt.error_message(reason)})}
+  end
 
   @impl true
   def handle_info(
@@ -928,6 +944,7 @@ defmodule BeatgridWeb.TrackLive do
 
     ~H"""
     <.app_shell viewport flash={@flash} active={@origin.active} socket={@socket}>
+      <DeletionPrompt.dialog :if={@deletion} prompt={@deletion} event="delete_track" />
       <div
         id="track-workspace"
         phx-hook=".TrackPanelNavigation"
@@ -1638,9 +1655,11 @@ defmodule BeatgridWeb.TrackLive do
                   </p>
                   <button
                     type="button"
-                    phx-click="delete_track"
+                    id={"prepare-delete-#{@track.id}"}
+                    phx-click="prepare_delete"
                     phx-value-version={Library.deletion_version(@track)}
-                    data-confirm={"Apagar “#{@track.rel_path}” de vez? O arquivo sai do disco e não tem volta."}
+                    phx-disable-with="Conferindo…"
+                    aria-haspopup="dialog"
                     class="rounded-md border border-coral/40 px-2.5 py-1 text-[11px] font-semibold text-coral hover:bg-coral/10"
                   >
                     Apagar definitivamente

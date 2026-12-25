@@ -434,7 +434,11 @@ class Deck {
           this.el.currentTime = target
         }
       }
-      this.el.play().then(started, failed || (() => {}))
+      this.el.play().then(started, failed || (() => {
+        // An explicit pause, a replacement load or the decoded voice can outlive this request.
+        if (token !== this.playToken || !this.wantsPlayback || this.entry || this.el.error || !this.el.paused) return
+        this.playRefused()
+      }))
     })
   }
 
@@ -493,6 +497,8 @@ class Deck {
     }, mix, () => this.wantsPlayback && this.loop.on && this.recordEnded(), stage, softenStart)
     // Muted media can stall without a timeupdate while the record reaches its AUTO point.
     const own = () => {
+      // The recording now owns playback, even if the native play promise is still pending.
+      this.startingPlatter = null
       this.stoppedRecordingState = null
       this.entry = entry
       this.durationMs = buffer.duration * 1000
@@ -698,11 +704,16 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     deck.fx = createOneClickFx(ctx, deck, (name, payload) => emit(name, payload), undefined, transitioning,
       () => programDeck() === deck.id)
   }
-  const xfade = {a: ctx.createGain(), b: ctx.createGain(), pos: 0.5, goal: 0.5, curve: "smooth"}
+  const xfade = {a: ctx.createGain(), b: ctx.createGain(), pos: 0.5, goal: 0.5, rampEnd: 0, curve: "smooth"}
   // The crossfader gain map: smooth equal-power for mixing, sharp cut for
   // scratching (the DJ toggles it). Transitions IGNORE this and always ramp
   // equal-power — a fired blend stays smooth regardless of the toggle.
   const xfadeGains = (pos) => (xfade.curve === "sharp" ? cutCurve(pos) : equalPower(pos))
+
+  // Audio owns the destination. A gesture sets both fields immediately, while
+  // a scheduled landing can be several frames ahead of the display. Every
+  // temporary owner (drop, pad, breather) must give back the same mix.
+  const returnPosition = () => xfade.goal
 
   const scratchMix = ctx.createGain()
 
@@ -1191,6 +1202,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       to._cued = false
       if (roomReading?.choice === choice) roomReading.arrive(change)
       const remaining = Math.max(0, change + fade - ctx.currentTime)
+      xfade.rampEnd = change + fade
       animateXfadePos(sideOf(to.id), Math.max(remaining, .001))
       after(remaining, () => finishOutgoing(from, token))
       // Decoder rate setters and UI callbacks may run synchronously. The CUE,
@@ -1295,6 +1307,14 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (!deckBusy(deck.id)) emit("deckFreed", {deck: deck.id})
     }
     listen("pause", deck.recordStopped)
+    // A rejected play() may leave paused=true throughout. No pause event will free the queues.
+    deck.playRefused = () => {
+      deck.pause()
+      const other = decks[otherId(deck.id)]
+      if (state.activeDeck === deck.id && other.audible() && !other.cueState) startOnFloor(other)
+      emit("playRefused", {deck: deck.id})
+      deck.recordStopped()
+    }
     deck.recordEnded = () => {
       if (deck === earlyReceiver) passage.arrive()
       if (!deck.wantsPlayback) return
@@ -1346,11 +1366,28 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           return
         } catch { /* the device refused the voice: this is a real failure */ }
       }
+      // A landed receiver failed during the overlap. Revoke the old fade and
+      // release before reporting the rewind: the callback can reload this deck.
+      const outgoing = decks[otherId(deck.id)]
+      if (roomAvailable && state.activeDeck === deck.id && deck.wantsPlayback && !deck.playPending &&
+          !state.cancelEntry && !state.breatherGap && !deckHeld(deck.id) && !deckHeld(outgoing.id) &&
+          ownsOutgoing(outgoing, state.transitionToken) && !state.rescue.done && outgoing.audible()) {
+        passage.fail()
+        undoTransition(state.faderVersion !== faderVersion, deck.trackId)
+        return
+      }
       // Capture transport intent before pause() clears it. A media failure on
       // a manually paused source must not command playback of the other deck.
       const trackId = deck.trackId
       state.cancelEntry?.()
       passage.fail()
+      // A manual PLAY claimed the floor before the first frame. Return it before deckError can
+      // make the server load a replacement over the record that is still playing.
+      const other = decks[otherId(deck.id)]
+      const opening = deck.playPending || deck.startingPlatter === deck.playToken
+      if (opening && state.activeDeck === deck.id && other.audible() && !other.cueState) {
+        startOnFloor(other)
+      }
       const wasPlaying = state.activeDeck === deck.id && Boolean(deck.wantsPlayback || sessionDeck() === deck.id)
       deck.pause()
       emit("deckError", {deck: deck.id, trackId, wasPlaying})
@@ -1413,7 +1450,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // so its scheduled fade and pause must not run.
       if (ownsOutgoing(other, state.transitionToken) && !state.rescue.done) {
         const keepFader = state.faderVersion !== faderVersion
-        restoreOutgoing(other, deck, keepFader ? xfade.pos : sideOf(other.id), false)
+        restoreOutgoing(other, deck, keepFader ? returnPosition() : sideOf(other.id), false)
       }
       takeFloor(other.id)
       emit("deckStarted", {deck: other.id, trackId: other.trackId})
@@ -1623,7 +1660,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (!delayed) playCachedCue(to, cue)
       const effectStart = ctx.currentTime
       const land = (overlap, change) => handoff(from, to, {...event, atMs: from.positionMs()}, overlap, change)
-      const position = xfade.pos
+      // A revoked drop can also give back TWO already-playing decks. In
+      // that case keep their blend instead of finishing it on the spot.
+      const position = wasPlaying ? xfade.pos : returnPosition()
       let receiver, landing
       if (delayed) {
         state.pendingEntry = to.id
@@ -1679,7 +1718,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
             to.dropCue = null
             to.followRecording()
           }
-          animateXfadePos(sideOf(to.id), Math.max(.001, landing + tail - ctx.currentTime))
+          xfade.rampEnd = landing + tail
+          animateXfadePos(sideOf(to.id), Math.max(.001, xfade.rampEnd - ctx.currentTime))
         } else {
           if (audio) to.playDecoded(audio, cue)
           setXfadeTo(sideOf(to.id), tail)
@@ -1808,7 +1848,14 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function resumePlatter(deck, fromRecording, {atMs = null, softenStart = false} = {}) {
     const head = atMs == null ? deck.platterTime() : deck.clampPosition(atMs / 1000)
     if (fromRecording && playCachedCue(deck, head, softenStart)) deck.followRecording()
-    else deck.play(atMs)
+    else {
+      // Even a ready element can fail before play() resolves. A new token revokes this start.
+      deck.play(atMs, () => {
+        if (deck.startingPlatter === token) deck.startingPlatter = null
+      })
+      const token = deck.playToken
+      deck.startingPlatter = token
+    }
   }
 
   // A native MP3 seek can report the requested position while playing a different frame.
@@ -2305,7 +2352,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (gap) {
       gap.rest.stop()
       if (gap.mutedSide && state.faderVersion === faderVersion) {
-        takeOver(xfade[gap.mutedSide].gain, xfadeGains(xfade.pos)[gap.mutedSide], RAMP.manualFaderTau)
+        takeOver(xfade[gap.mutedSide].gain, xfadeGains(returnPosition())[gap.mutedSide], RAMP.manualFaderTau)
       }
     }
     state.breatherGap = null
@@ -2358,12 +2405,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function setXfadeTo(target, seconds, minimum = 0.05) {
     if (state.faderVersion !== faderVersion) return
     const now = ctx.currentTime
+    xfade.rampEnd = now + Math.max(seconds, minimum)
     for (const side of ["a", "b"]) {
       const node = xfade[side]
       const current = node.gain.value
       node.gain.cancelScheduledValues(now)
       node.gain.setValueAtTime(current, now)
-      node.gain.linearRampToValueAtTime(equalPower(target)[side], now + Math.max(seconds, minimum))
+      node.gain.linearRampToValueAtTime(equalPower(target)[side], xfade.rampEnd)
     }
     animateXfadePos(target, seconds)
   }
@@ -2432,6 +2480,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     faderVersion++
     xfadeGlide++
     cancelAnimationFrame(xfadeAnim)
+    xfade.rampEnd = 0
     xfade.pos = xfade.goal = next
     const g2 = xfadeGains(xfade.pos)
     const saved = passage.current()
@@ -2866,7 +2915,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const a = {
       pattern, center, groove: scratchGroove(getScratchPcm(deck.trackId), center, sr), bed, grid, sourceTime, clock: ctx.currentTime, measuredAt: sourceTime,
       load: bed.loadToken, seek: bed.seekVersion, playingReference: bed.audible() || wasPlaying,
-      savedXfade: xfade.pos, faderVersion, wasPlaying, timer: null
+      savedXfade: returnPosition(), faderVersion, wasPlaying, timer: null
     }
     autoScratch[deckId] = a
     s.active = true
@@ -2902,7 +2951,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const restored = xfadeGains(a.savedXfade)
       for (const side of ["a", "b"]) {
         const gain = xfade[side].gain
-        gain.cancelScheduledValues(now)
+        // Cancelling an unfinished landing alone snaps back to its start.
+        // Only the audio clock can say whether the ramp is still running.
+        if (now < xfade.rampEnd) takeOver(gain, restored[side], RAMP.manualFaderTau)
+        else gain.cancelScheduledValues(now)
         gain.setTargetAtTime(.5, start, .004)
         gain.setTargetAtTime(restored[side], a.nextStroke.end, RAMP.manualFaderTau)
       }
@@ -3147,14 +3199,17 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     return undoTransition(keepFader)
   }
 
-  function undoTransition(keepFader) {
+  function undoTransition(keepFader, failedTrackId) {
     const rescue = state.rescue
     if (!rescue) return {ok: false, reason: "nothing"}
     const rescued = decks[rescue.deck]
     const dropped = decks[otherId(rescue.deck)]
     if (!rescued.trackId || rescued.loadToken !== rescue.load) return {ok: false, reason: "nothing"}
-    restoreOutgoing(rescued, dropped, keepFader ? xfade.pos : sideOf(rescued.id), false)
-    emit("transitionCancelled", {trackId: rescued.trackId, deck: rescued.id})
+    restoreOutgoing(rescued, dropped, keepFader ? returnPosition() : sideOf(rescued.id), false,
+      {failedLanding: Boolean(failedTrackId)})
+    const event = {trackId: rescued.trackId, deck: rescued.id}
+    if (failedTrackId) event.failedTrackId = failedTrackId
+    emit("transitionCancelled", event)
     return {ok: true}
   }
 
@@ -3167,7 +3222,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     else deck.clearEcho(0.2)
   }
 
-  function restoreOutgoing(rescued, dropped, position, keepIncoming) {
+  function restoreOutgoing(rescued, dropped, position, keepIncoming, {failedLanding = false} = {}) {
     const head = state.stopScratchDrop ? scratchPosSec(rescued.id) : null
     const recording = head === null ? null : getDeckAudio(rescued.trackId)
     interruptTransition() // cancels every scheduled pause/ramp of the fired run
@@ -3180,7 +3235,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // A brake mid-flight left the rate collapsed — restore the deck's own.
     rescued.el.preservesPitch = !rescued.vinylMode
     rescued.el.playbackRate = rescued.baseRate
-    if (rescued.el.paused) {
+    // Only a failed landing must keep the working voice. Manual cancellation
+    // still hands a decoded play back to its receiver at the current position.
+    if (rescued.el.paused && !(failedLanding && rescued.entry)) {
       if (recording && head < recording.duration) {
         rescued.play(head * 1000)
         rescued.playDecoded(recording, head)
@@ -3206,7 +3263,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const gap = state.breatherGap
     if (!gap || gap.rest.begun || ms >= gap.fromMs || !deck.audible() ||
         !ownsOutgoing(deck, state.transitionToken)) return
-    restoreOutgoing(deck, decks[otherId(deck.id)], xfade.pos, true)
+    restoreOutgoing(deck, decks[otherId(deck.id)], returnPosition(), true)
   }
 
   function pauseTransport(deck) {
@@ -3554,7 +3611,15 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         deck.dry.gain.linearRampToValueAtTime(1, now + 0.2)
         deck.bass.gain.linearRampToValueAtTime(0, now + 0.15)
         if (!latchPreview || (!deck.audible() && !deck.playPending)) {
-          startPlatter(deck)
+          // The failed backup will never reach canplay. At the end, PLAY restarts
+          // the decoded record just as it would a native one (whole booth 7243).
+          if (deck.el.error) {
+            const head = deck.ended() ? 0 : deck.platterTime()
+            if (!playCachedCue(deck, head)) {
+              return emit("deckError", {deck: deckId, trackId: deck.trackId, wasPlaying: false})
+            }
+            deck.followRecording()
+          } else startPlatter(deck)
         }
         startOnFloor(deck)
       }

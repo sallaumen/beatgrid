@@ -9,6 +9,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
   alias Beatgrid.Playback
   alias Beatgrid.Repo
   alias Beatgrid.Sets
+  alias Beatgrid.Sets.RecSetQuery
 
   defp set_with_tracks(names_bpms) do
     {:ok, set} = Sets.create("Festa")
@@ -931,11 +932,13 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     # the shortcut-feedback toast pill (hook-owned, hidden by default)
     assert html =~ "dj-toast"
 
-    # AUTO starts on; toggling drops the panel's AUTO note and tells the engine
+    # The console reports its choice. A duplicate report leaves the switch alone.
     assert has_element?(view, "[data-auto=true] .dj-fire-legend-note", "adianta o AUTO")
-    render_click(view, "toggle_auto", %{})
+    assert has_element?(view, "button[data-dj-auto][aria-pressed=true]")
+    render_hook(view, "set_auto", %{"on" => false})
+    render_hook(view, "set_auto", %{"on" => false})
     assert has_element?(view, "#dj-details-trans .dj-tool-body[data-auto=false]")
-    assert_push_event(view, "dj_auto", %{on: false})
+    assert has_element?(view, "button[data-dj-auto][aria-pressed=false]")
   end
 
   test "playing a set loads deck A and shows the queue with the pointer", %{conn: conn} do
@@ -1452,6 +1455,37 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     render_hook(view, "transition_cancelled", %{"track_id" => first.id, "deck" => "a"})
     assert Playback.quiet_mode_active?()
     assert Playback.now_playing() == %{track_id: first.id, set_id: set.id}
+  end
+
+  test "a failed landing gives the floor back without offering the broken record again", %{
+    conn: conn
+  } do
+    {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
+    {a_id, b_id, c_id} = {a.id, b.id, c.id}
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_load", %{deck: "a", track: %{id: ^a_id}})
+    assert_push_event(view, "dj_hint", %{track: %{id: ^b_id}})
+
+    render_hook(view, "transition_started", %{
+      "from_track_id" => a.id,
+      "to_track_id" => b.id,
+      "type" => "echo",
+      "deck" => "b"
+    })
+
+    assert_push_event(view, "dj_hint", %{track: %{id: ^c_id}, source_track_id: ^b_id})
+
+    render_hook(view, "transition_cancelled", %{
+      "track_id" => a.id,
+      "deck" => "a",
+      "failed_track_id" => b.id
+    })
+
+    assert Playback.now_playing() == %{track_id: a.id, set_id: set.id}
+    assert_push_event(view, "dj_hint", %{track: %{id: ^c_id}, source_track_id: ^a_id})
+    refute_push_event(view, "dj_hint", %{track: %{id: ^b_id}})
+    refute_push_event(view, "dj_load", _)
   end
 
   test "transition_cancelled rewinds the pointer and re-arms the original hint", %{conn: conn} do
@@ -2578,6 +2612,44 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     refute has_element?(view, "#dj-lib-clear")
   end
 
+  test "an ending can request only a hint still in flight for this record", %{conn: conn} do
+    {set, [a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set")
+    assert_push_event(view, "dj_load", %{deck: "a"})
+    render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
+    assert_push_event(view, "dj_hint", %{track: %{id: next_id}})
+    assert next_id == b.id
+
+    render_hook(view, "track_ended", %{"track_id" => b.id, "awaiting_next" => true})
+    refute_push_event(view, "dj_load", _)
+
+    render_hook(view, "track_ended", %{"track_id" => a.id, "awaiting_next" => true})
+    id = a.id
+
+    assert_push_event(view, "dj_load", %{
+      deck: "b",
+      autoplay: true,
+      after_end: ^id,
+      track: %{id: ^next_id}
+    })
+
+    render_hook(view, "track_ended", %{"track_id" => a.id, "awaiting_next" => true})
+    refute_push_event(view, "dj_load", _)
+  end
+
+  test "an acknowledged hint cannot be restarted by a late request", %{conn: conn} do
+    {set, [a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set")
+    assert_push_event(view, "dj_load", %{deck: "a"})
+    render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
+    render_hook(view, "hint_armed", %{"deck" => "b", "track_id" => b.id})
+    render_hook(view, "track_ended", %{"track_id" => a.id, "awaiting_next" => true})
+    refute_push_event(view, "dj_load", _)
+    refute Playback.quiet_mode_active?()
+  end
+
   test "track_ended clears the playing state (end of set keeps auto on)", %{conn: conn} do
     {set, [a, _b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
     view = open_console(conn, set)
@@ -2863,6 +2935,154 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
   describe "Fila edits the selected set" do
     defp queue_titles(set), do: Enum.map(Sets.entries(set), & &1.track.tag_title)
+
+    test "a request reports its committed queue seat without starting a deck", %{conn: conn} do
+      {set, [song, later]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
+      request = insert(:track, status: :present, tag_title: "Pedido")
+      view = open_console(conn, set)
+      render_click(view, "play_set", %{})
+      assert_push_event(view, "dj_load", %{deck: "a"})
+
+      params = %{
+        "set_id" => set.id,
+        "at" => "next",
+        "quiet" => true,
+        "order" => [song.id, later.id]
+      }
+
+      render_hook(view, "queue_add", Map.put(params, "track_id", song.id))
+      assert_reply view, %{error: "Essa é a faixa no ar."}
+      render_hook(view, "queue_add", Map.put(params, "track_id", request.id))
+      id = request.id
+      assert_reply view, %{id: ^id, position: 2}
+      assert queue_titles(set) == ["Um", "Pedido", "Dois"]
+      refute_push_event(view, "dj_load", %{})
+    end
+
+    test "only Próxima with a visible order can ask for an arrival receipt", %{conn: conn} do
+      {set, [a, b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
+      request = insert(:track, status: :present, tag_title: "Pedido")
+      view = open_console(conn, set)
+      params = %{"set_id" => set.id, "track_id" => request.id, "quiet" => true}
+
+      render_hook(view, "queue_add", Map.put(params, "at", "next"))
+      assert_reply view, %{error: _}
+      render_hook(view, "queue_add", Map.merge(params, %{"at" => "end", "order" => [a.id, b.id]}))
+      assert_reply view, %{error: _}
+      assert queue_titles(set) == ["Um", "Dois"]
+    end
+
+    test "a competing add before the request commits does not grant Undo", %{conn: conn} do
+      {set, [a, b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
+      request = insert(:track, status: :present, tag_title: "Pedido")
+      view = open_console(conn, set)
+      render_click(view, "play_set", %{})
+
+      params = %{
+        "set_id" => set.id,
+        "track_id" => request.id,
+        "at" => "next",
+        "quiet" => true,
+        "order" => [a.id, b.id]
+      }
+
+      # The other editor has committed, but the browser has not seen the broadcast.
+      {:ok, _} = Sets.append_quiet(set, request)
+      render_hook(view, "queue_add", params)
+      assert queue_titles(set) == ["Um", "Dois", "Pedido"]
+      assert_reply view, %{error: "A fila mudou. Confira a ordem."}
+      assert has_element?(view, "#dj-queue-track-#{request.id}[data-position='3']")
+    end
+
+    test "Undo cannot remove another editor's replacement in the very same position", %{
+      conn: conn
+    } do
+      {set, [a, b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
+      request = insert(:track, status: :present, tag_title: "Pedido")
+      view = open_console(conn, set)
+      render_click(view, "play_set", %{})
+
+      render_hook(view, "queue_add", %{
+        "set_id" => set.id,
+        "track_id" => request.id,
+        "at" => "next",
+        "quiet" => true,
+        "order" => [a.id, b.id]
+      })
+
+      [_, original, _] = RecSetQuery.rows(set.id)
+      :ok = Sets.remove(set, request)
+      {:ok, 2} = Sets.play_next(set, request, a.id)
+      [_, replacement, _] = RecSetQuery.rows(set.id)
+      refute original.id == replacement.id
+
+      render_hook(view, "queue_remove", %{
+        "set_id" => set.id,
+        "track_id" => request.id,
+        "order" => [a.id, request.id, b.id],
+        "seat" => original.id
+      })
+
+      assert queue_titles(set) == ["Um", "Pedido", "Dois"]
+      seat = original.id
+      assert_reply view, %{seat: ^seat}
+    end
+
+    test "Undo of an added request leaves another tab's newer queue untouched", %{conn: conn} do
+      {set, [a, b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
+      request = insert(:track, status: :present, tag_title: "Pedido")
+      view = open_console(conn, set)
+      render_click(view, "play_set", %{})
+
+      params = %{
+        "set_id" => set.id,
+        "track_id" => request.id,
+        "at" => "next",
+        "quiet" => true,
+        "order" => [a.id, b.id]
+      }
+
+      render_hook(view, "queue_add", params)
+      assert queue_titles(set) == ["Um", "Pedido", "Dois"]
+
+      # The click has left the browser but a different editor commits first.
+      undo = %{"set_id" => set.id, "track_id" => request.id, "order" => [a.id, request.id, b.id]}
+      {:ok, 3} = Sets.move_to_position(set, request.id, 3)
+      render_hook(view, "queue_remove", undo)
+      assert queue_titles(set) == ["Um", "Dois", "Pedido"]
+      assert has_element?(view, "#dj-queue-track-#{request.id}[data-position='3']")
+    end
+
+    test "Undo of a moved request cannot reorder a newer edit to that same song", %{conn: conn} do
+      {set, [a, b, song]} =
+        set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}, {"Pedido", 120.0}])
+
+      view = open_console(conn, set)
+      render_click(view, "play_set", %{})
+
+      params = %{
+        "set_id" => set.id,
+        "track_id" => song.id,
+        "at" => "next",
+        "quiet" => true,
+        "order" => [a.id, b.id, song.id]
+      }
+
+      render_hook(view, "queue_add", params)
+      assert queue_titles(set) == ["Um", "Pedido", "Dois"]
+
+      undo = %{
+        "set_id" => set.id,
+        "track_id" => song.id,
+        "order" => [a.id, song.id, b.id],
+        "to" => "3"
+      }
+
+      {:ok, 1} = Sets.move_to_position(set, song.id, 1)
+      render_hook(view, "queue_move", undo)
+      assert queue_titles(set) == ["Pedido", "Um", "Dois"]
+      assert has_element?(view, "#dj-queue-track-#{song.id}[data-position='1']")
+    end
 
     test "the library adds a record to the end or as the Próxima without arming a deck",
          %{conn: conn} do

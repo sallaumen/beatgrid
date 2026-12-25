@@ -11,8 +11,8 @@ defmodule Beatgrid.YouTube do
   """
   require Logger
 
+  alias Beatgrid.{Events, Library, Repo, Review, Soundcharts, Workspace}
   alias Beatgrid.Imports.PlaylistMatches
-  alias Beatgrid.{Library, Review, Soundcharts, Workspace}
   alias Beatgrid.Library.{FileInfo, NameSync, Preparation, Track, Tracks}
   alias Beatgrid.Library.MetadataAI
   alias Beatgrid.Organization.ClassificationAI
@@ -23,7 +23,7 @@ defmodule Beatgrid.YouTube do
     ExpandWorker
   }
 
-  alias Beatgrid.YouTube.{Link, TitleParser}
+  alias Beatgrid.YouTube.{ArrivalQuery, Link, TitleParser}
 
   @adapter Application.compile_env(
              :beatgrid,
@@ -32,15 +32,89 @@ defmodule Beatgrid.YouTube do
            )
 
   @topic "youtube"
+  @arrivals_topic "youtube:arrivals"
   @enrich_topic "enrich"
 
   @doc "Subscribe to download-progress ticks."
   @spec subscribe() :: :ok | {:error, term()}
   def subscribe, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, @topic)
 
-  @doc "Broadcast a `{:youtube_tick}` after a download finishes."
+  @doc "Broadcast a `{:youtube_tick}` when a download is queued or finishes."
   @spec broadcast_tick() :: :ok
   def broadcast_tick, do: Phoenix.PubSub.broadcast(Beatgrid.PubSub, @topic, {:youtube_tick})
+
+  @doc "Subscribe to individual download outcomes without changing progress tick subscribers."
+  @spec subscribe_arrivals() :: :ok | {:error, term()}
+  def subscribe_arrivals, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, @arrivals_topic)
+
+  @spec pending_downloads() :: [
+          %{
+            id: pos_integer(),
+            title: String.t(),
+            alone?: boolean(),
+            started_at: DateTime.t() | nil
+          }
+        ]
+  def pending_downloads do
+    for job <- ArrivalQuery.pending() do
+      %{
+        id: job.id,
+        title: download_title(job.title),
+        alone?: job.priority == 0,
+        started_at: if(job.state == "executing", do: job.attempted_at)
+      }
+    end
+  end
+
+  @doc "Retained results since the last connection, with the open card and what waits behind it, oldest first."
+  @spec recent_arrivals(DateTime.t(), non_neg_integer()) :: [Events.download_result()]
+  def recent_arrivals(since, receipt_job \\ 0) do
+    for job <- ArrivalQuery.recent(since, receipt_job),
+        do: message(job.id, job.priority, job.result)
+  end
+
+  @spec track_arrived(Oban.Job.t(), Ecto.UUID.t(), boolean()) :: :ok
+  def track_arrived(job, track_id, reused?) do
+    announce(job, %{"track_id" => track_id, "reused" => reused?})
+  end
+
+  @spec download_failed(Oban.Job.t(), Events.download_failure()) :: :ok
+  def download_failed(job, code) do
+    announce(job, %{"title" => download_title(job.args["title"]), "code" => Atom.to_string(code)})
+  end
+
+  defp download_title(title) when is_binary(title) and title != "", do: title
+  defp download_title(_), do: "Faixa do YouTube"
+
+  # A manually performed job may have no stored row. A stale execution, on the
+  # other hand, cannot speak for a cancelled job or a later attempt.
+  defp announce(%{id: nil}, _result), do: :ok
+
+  defp announce(job, result) do
+    case Repo.update_all(ArrivalQuery.record(job, result), []) do
+      {1, [priority]} -> broadcast_result(job.id, priority, result)
+      {0, _} when job.state == "available" -> broadcast_result(job.id, job.priority, result)
+      {0, _} -> :ok
+    end
+  end
+
+  defp broadcast_result(id, priority, result) do
+    Phoenix.PubSub.broadcast(Beatgrid.PubSub, @arrivals_topic, message(id, priority, result))
+  end
+
+  defp message(id, priority, %{"track_id" => track_id, "reused" => reused?}) do
+    {:track_arrived, %{job_id: id, track_id: track_id, alone?: priority == 0, reused?: reused?}}
+  end
+
+  defp message(id, priority, %{"title" => title, "code" => code}) do
+    {:download_failed,
+     %{job_id: id, title: title, alone?: priority == 0, code: failure_code(code)}}
+  end
+
+  defp failure_code("video_unavailable"), do: :video_unavailable
+  defp failure_code("verification_required"), do: :verification_required
+  defp failure_code("invalid_link"), do: :invalid_link
+  defp failure_code(_), do: :exhausted
 
   @doc "Subscribe to enrich-progress events (`{:enrich_progress, payload}`)."
   @spec subscribe_enrich() :: :ok | {:error, term()}
@@ -124,6 +198,13 @@ defmodule Beatgrid.YouTube do
   @doc "Downloads and ingests a single recording, returning the library track for its consumers."
   @spec download_track(String.t(), playlist() | nil) :: {:ok, Track.t()} | {:error, term()}
   def download_track(url, playlist) do
+    with {:ok, track, _reused?} <- download_recording(url, playlist), do: {:ok, track}
+  end
+
+  @doc "Download a recording, also telling the worker when existing playable bytes were kept."
+  @spec download_recording(String.t(), playlist() | nil) ::
+          {:ok, Track.t(), boolean()} | {:error, term()}
+  def download_recording(url, playlist) do
     inbox = Path.join(Library.library_root(), "_Inbox")
 
     # An interrupted conversion leaves a playable, truncated mp3 under the final
@@ -366,7 +447,8 @@ defmodule Beatgrid.YouTube do
 
     with {:ok, track} <-
            Library.transact_publication(fn -> publish(attrs, item, playlist, source, rel) end),
-         do: Tracks.maybe_mark_gold_candidate(track)
+         {:ok, track} <- Tracks.maybe_mark_gold_candidate(track),
+         do: {:ok, track, not fresh?}
   end
 
   # The file can play immediately; preparation continues even during a set.

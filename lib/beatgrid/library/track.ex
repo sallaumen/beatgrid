@@ -22,9 +22,14 @@ defmodule Beatgrid.Library.Track do
 
   schema "tracks" do
     field :playback_id, :string, virtual: true
+    # Passed only with the result of an adoption, never reconstructed from the latest row.
+    field :adoption_id, Uniq.UUID, virtual: true
     field :rel_path, :string
     field :filename, :string
     field :content_sha256, :string
+    # The bytes the app last wrote here itself: gain, genre or a restored backup. The hash
+    # above still names the recording as it was catalogued.
+    field :written_sha256, :string
     field :file_size_bytes, :integer
     field :format, Ecto.Enum, values: @formats
 
@@ -109,7 +114,7 @@ defmodule Beatgrid.Library.Track do
     timestamps()
   end
 
-  @castable ~w(rel_path filename content_sha256 file_size_bytes format
+  @castable ~w(rel_path filename content_sha256 written_sha256 file_size_bytes format
                bitrate_kbps sample_rate_hz channels duration_ms
                tag_title tag_artist tag_album tag_album_artist tag_year
                tag_track_no tag_isrc tag_genre tag_comment raw_tags
@@ -167,6 +172,7 @@ defmodule Beatgrid.Library.Track do
   @spec unmeasured() :: map()
   def unmeasured do
     %{
+      written_sha256: nil,
       integrity_status: :unchecked,
       integrity_error: nil,
       integrity_checked_at: nil,
@@ -213,8 +219,21 @@ defmodule Beatgrid.Library.Track do
     attrs
     |> Map.put(:source_playlist, track.source_playlist || attrs.source_playlist)
     |> preserve_import(track)
+    |> preserve_checked_duration(track)
     |> Map.drop(Map.values(edited))
   end
+
+  # The integrity pass counts decoded samples. Probing an unchanged file
+  # again only repeats what its short header claimed before that pass.
+  defp preserve_checked_duration(
+         %{content_sha256: sha, duration_ms: header} = attrs,
+         %{content_sha256: sha, duration_ms: measured, integrity_status: :ok}
+       )
+       when is_binary(sha) and sha != "" and is_integer(measured) and
+              (is_nil(header) or (is_integer(header) and measured > header + 1_000)),
+       do: %{attrs | duration_ms: measured}
+
+  defp preserve_checked_duration(attrs, _track), do: attrs
 
   # Reviewed credits, playlist membership and mix cut ranges live in the catalogue.
   defp preserve_import(attrs, %{source_playlist: source} = previous)

@@ -29,6 +29,7 @@ export default {
       if (this.dialog.open) this.dialog.close()
       else this.open()
     })
+    on(document, "beatgrid:pick-set", event => this.open(event.detail.track))
     on(document, "click", event => { if (event.target.closest("[data-find-open]")) this.open() })
     on(this.dialog, "close", () => this.pushEvent("close", {}))
     on(this.dialog, "cancel", event => {
@@ -68,14 +69,14 @@ export default {
     this.wave?.destroy()
   },
 
-  open() {
+  open(pick) {
     if (document.querySelector("dialog[open]")) return
     this.input.value = ""
     this.at = 0
     this.waiting = false
     this.dialog.showModal()
     this.input.focus()
-    this.pushEvent("open", pageContext(document, window.location))
+    this.pushEvent("open", {...pageContext(document, window.location), ...(pick ? {pick} : {})})
   },
 
   key(event) {

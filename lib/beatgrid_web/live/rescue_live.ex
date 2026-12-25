@@ -4,7 +4,10 @@ defmodule BeatgridWeb.RescueLive do
 
   import BeatgridWeb.UI
 
-  alias Beatgrid.Library.{Normalize, Tracks}
+  alias Beatgrid.Analysis
+  alias Beatgrid.Library
+  alias Beatgrid.Library.{Marker, Normalize, Tracks}
+  alias Beatgrid.Playback
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Rescue
   alias BeatgridWeb.TrackNavigation
@@ -25,7 +28,12 @@ defmodule BeatgridWeb.RescueLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Rescue.subscribe()
+    if connected?(socket) do
+      Rescue.subscribe()
+      Analysis.subscribe_grids()
+      Playback.subscribe()
+      Playback.subscribe_show_start()
+    end
 
     {:ok,
      socket
@@ -38,6 +46,8 @@ defmodule BeatgridWeb.RescueLive do
        census_timer: nil,
        check: nil,
        armed: nil,
+       comparison: nil,
+       quiet_timer: nil,
        selected: MapSet.new(),
        resolved: [],
        failed: %{},
@@ -56,10 +66,23 @@ defmodule BeatgridWeb.RescueLive do
       damaged: Rescue.damaged(),
       quarantined: quarantined,
       selected: MapSet.intersection(socket.assigns.selected, restorable),
-      quiet: QuietMode.sounding?(),
       blocked: BeatgridWeb.Navigation.blocked_count()
     )
+    |> update_playback()
     |> advance_check()
+  end
+
+  # A pause can keep the same player pointer. While the show is on, check
+  # for release without reloading the census or waking a silent page.
+  defp update_playback(socket) do
+    quiet = QuietMode.sounding?()
+    timer = socket.assigns.quiet_timer
+
+    if quiet and connected?(socket) and is_nil(timer) do
+      assign(socket, quiet: true, quiet_timer: Process.send_after(self(), :check_playback, 1_000))
+    else
+      assign(socket, quiet: quiet)
+    end
   end
 
   defp advance_check(
@@ -107,6 +130,21 @@ defmodule BeatgridWeb.RescueLive do
   end
 
   def handle_info({:integrity_checked, _track_id}, socket), do: {:noreply, socket}
+
+  def handle_info(:show_started, socket), do: {:noreply, update_playback(socket)}
+  def handle_info({:now_playing, _pointer}, socket), do: {:noreply, update_playback(socket)}
+
+  def handle_info(:check_playback, socket),
+    do: {:noreply, socket |> assign(quiet_timer: nil) |> update_playback()}
+
+  def handle_info({:beat_grid_ready, id, _bpm, _beats}, socket) do
+    waiting? =
+      Enum.any?(socket.assigns.damaged, fn row ->
+        Enum.any?(row.candidates, &match?(%{source: :library, track: %{id: ^id}}, &1))
+      end)
+
+    if waiting?, do: handle_info({:integrity_checked, id}, socket), else: {:noreply, socket}
+  end
 
   def handle_info(:reload_census, socket),
     do: {:noreply, socket |> assign(census_timer: nil) |> load()}
@@ -222,6 +260,41 @@ defmodule BeatgridWeb.RescueLive do
     {:noreply, socket |> assign(note: note) |> load()}
   end
 
+  def handle_event("compare", %{"track" => id, "ref" => ref}, socket) do
+    with %{candidates: copies} <- Enum.find(socket.assigns.damaged, &(&1.track.id == id)),
+         %{track: copy} <- Enum.find(copies, &match?(%{source: :library, track: %{id: ^ref}}, &1)) do
+      panel = %{
+        id: id,
+        ref: ref,
+        rel: copy.rel_path,
+        sha: copy.content_sha256,
+        seats: Rescue.seats(id)
+      }
+
+      {:noreply, socket |> assign(comparison: panel) |> update_playback()}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("close_comparison", _, socket), do: {:noreply, assign(socket, comparison: nil)}
+
+  def handle_event("preview_copy", %{"track" => id, "ref" => ref}, socket) do
+    socket = update_playback(socket)
+    allowed = not socket.assigns.quiet and comparing?(socket.assigns.comparison, id, ref)
+    {:reply, %{allowed: allowed}, socket}
+  end
+
+  def handle_event("adopt", %{"track" => id, "source" => "library", "ref" => ref}, socket) do
+    panel = socket.assigns.comparison
+
+    if comparing?(panel, id, ref) do
+      {:noreply, with_track(socket, id, &swap(socket, panel, &1))}
+    else
+      {:noreply, socket}
+    end
+  end
+
   def handle_event("adopt", %{"track" => id, "source" => source, "ref" => ref}, socket)
       when source in ["quarantine", "folder"] do
     {:noreply,
@@ -309,16 +382,23 @@ defmodule BeatgridWeb.RescueLive do
     end
   end
 
-  def handle_event("undo", %{"track" => id}, socket) do
+  def handle_event("undo", %{"track" => id} = params, socket) do
+    operation = params["operation"]
     entry = Enum.find(socket.assigns.resolved, &(&1.track.id == id))
 
     {:noreply,
      with_track(socket, id, fn track ->
        result =
          case entry do
-           %{undo: :adopt} -> Rescue.undo_adoption(track)
-           %{undo: :requarantine} -> Rescue.requarantine(track)
-           _nothing_to_undo -> {:error, :nothing_to_undo}
+           %{undo: :adopt, track: %{adoption_id: ^operation} = receipt}
+           when is_binary(operation) ->
+             Rescue.undo_adoption(receipt)
+
+           %{undo: :requarantine} ->
+             Rescue.requarantine(track)
+
+           _nothing_to_undo ->
+             {:error, :nothing_to_undo}
          end
 
        case result do
@@ -337,6 +417,25 @@ defmodule BeatgridWeb.RescueLive do
            |> load()
        end
      end)}
+  end
+
+  defp comparing?(%{id: id, ref: ref}, id, ref), do: true
+  defp comparing?(_, _, _), do: false
+
+  defp swap(socket, panel, ghost) do
+    case Rescue.adopt_compared(ghost, panel.ref, panel.rel, panel.sha) do
+      {:ok, adopted} ->
+        text = "A cópia assumiu o lugar. Os sets, a curadoria e as marcas manuais foram mantidos."
+
+        socket
+        |> assign(comparison: nil)
+        |> resolve(adopted, :damaged, :adopt, text)
+        |> load()
+
+      {:error, reason} ->
+        socket = if reason == :copy_changed, do: assign(socket, comparison: nil), else: socket
+        socket |> fail(ghost.id, adopt_error(reason)) |> load()
+    end
   end
 
   defp restore_selected(socket, params) do
@@ -407,6 +506,34 @@ defmodule BeatgridWeb.RescueLive do
   defp restore_error(:no_backup), do: "Sem backup no disco para esta faixa."
   defp restore_error(:backup_corrupt), do: "O backup também está danificado. Nada foi trocado."
   defp restore_error(_reason), do: "A restauração falhou — o arquivo de backup está íntegro?"
+
+  defp adopt_error(:sounding), do: "Tem música no ar. A troca libera quando ela parar."
+
+  defp adopt_error(:copy_corrupt),
+    do: "Esta cópia também não decodifica até o fim. Nada foi trocado."
+
+  defp adopt_error(:copy_changed), do: "Esta cópia mudou. Confira o arquivo e compare de novo."
+  defp adopt_error(:source_missing), do: adopt_error(:no_candidate)
+
+  defp adopt_error(:unverified_copy),
+    do: "Não foi possível verificar esta cópia. Confira o arquivo."
+
+  defp adopt_error(:in_set),
+    do: "A cópia já está em um set ou grupo. A troca perderia esse vínculo."
+
+  defp adopt_error(:format_mismatch),
+    do: "A cópia usa outro formato. A troca só aceita o mesmo formato."
+
+  defp adopt_error(:late_mark),
+    do: "Uma das marcas manuais fica no fim da cópia ou depois dele. Escolha outra gravação."
+
+  defp adopt_error(:unsafe_folder),
+    do: "Confira as pastas da biblioteca. A troca não segue atalhos para outras pastas."
+
+  defp adopt_error(:transfer_incomplete),
+    do: "Não foi possível concluir a troca. Confira os dois caminhos antes de tentar de novo."
+
+  defp adopt_error(:different_take), do: "Outra versão. As marcas não servem nela."
 
   defp adopt_error(:no_candidate),
     do: "Esta cópia não está mais no disco. A lista foi atualizada."
@@ -536,14 +663,19 @@ defmodule BeatgridWeb.RescueLive do
 
   defp size_note(_track, _candidate), do: {"text-ink-muted", "sem tamanho esperado para comparar"}
 
+  defp candidate_label(%{source: :library}), do: "Na biblioteca"
   defp candidate_label(%{source: :quarantine}), do: "Quarentena"
   defp candidate_label(%{rel: "_Quarantine/" <> _}), do: "Solto na quarentena"
   defp candidate_label(_folder), do: "Mesma pasta"
 
-  defp candidate_audio(_ghost, %{source: :quarantine, track: copy}), do: ~p"/audio/#{copy.id}"
+  defp candidate_audio(_ghost, %{source: source, track: copy})
+       when source in [:quarantine, :library], do: ~p"/audio/#{copy.id}"
+
   defp candidate_audio(ghost, %{rel: rel}), do: ~p"/audio/#{ghost.id}/candidate?#{%{rel: rel}}"
 
-  defp candidate_ref(%{source: :quarantine, track: copy}), do: copy.id
+  defp candidate_ref(%{source: source, track: copy}) when source in [:quarantine, :library],
+    do: copy.id
+
   defp candidate_ref(%{rel: rel}), do: rel
 
   defp quiet_button,
@@ -632,6 +764,7 @@ defmodule BeatgridWeb.RescueLive do
           type="button"
           phx-click="undo"
           phx-value-track={@entry.track.id}
+          phx-value-operation={@entry.track.adoption_id}
           aria-label={"Desfazer: #{title(@entry.track)}"}
           class={quiet_button()}
         >
@@ -859,6 +992,332 @@ defmodule BeatgridWeb.RescueLive do
     """
   end
 
+  defp verdict({:same, percent}),
+    do: "Parece a mesma gravação · #{percent}% das batidas no mesmo lugar"
+
+  defp verdict({:length, delta}) do
+    direction = if delta > 0, do: "mais longa", else: "mais curta"
+    "Outra versão · #{round(abs(delta) / 1_000)} s #{direction}"
+  end
+
+  defp verdict(:other_take), do: "Outra gravação. As batidas não coincidem."
+  defp verdict(:unread), do: "Faltam as medidas do arquivo ausente para conferir as marcas."
+  defp verdict(:reading), do: "Lendo as batidas para conferir as marcas"
+
+  defp swap_note(%{blocked: nil}),
+    do: "A cópia muda de pasta. Desfazer devolve o arquivo à origem."
+
+  defp swap_note(%{take: take}) when take in [:unread, :reading],
+    do: "Sem as duas leituras, a troca fica bloqueada."
+
+  defp swap_note(%{blocked: reason}), do: adopt_error(reason)
+
+  defp hand_marks(track, duration) do
+    marks =
+      for %{"ms" => ms} = mark <- track.cue_points,
+          is_integer(ms) and ms >= 0 and ms <= duration,
+          not Marker.auto?(mark) or Marker.vocal_label(mark) != nil,
+          do: mark
+
+    sorted = Enum.sort_by(marks, & &1["ms"])
+
+    Enum.zip(sorted, Enum.map(Enum.drop(sorted, 1), & &1["ms"]) ++ [duration])
+    |> Enum.map(fn {point, next} ->
+      ms = point["ms"]
+      label = Marker.vocal_label(point) || point["label"] || mark_name(Marker.type(point))
+
+      %{
+        label: label,
+        clock: format_ms(ms),
+        style:
+          "--mark:#{Marker.color(point)};left:#{100 * ms / duration}%;width:#{100 * (next - ms) / duration}%"
+      }
+    end)
+  end
+
+  defp mark_name("intro"), do: "Entrada"
+  defp mark_name("outro"), do: "Saída"
+  defp mark_name("vocal"), do: "Voz"
+  defp mark_name(_), do: "Marca"
+
+  attr :track, :map, required: true
+  attr :candidate, :map, required: true
+  attr :comparison, :map, required: true
+  attr :quiet, :boolean, required: true
+
+  defp swap_panel(assigns) do
+    track = assigns.track
+    copy = assigns.candidate.track
+    duration = max(max(track.duration_ms || 0, copy.duration_ms || 0), 1)
+    marks = hand_marks(track, duration)
+    {gold?, _} = Library.gold(track)
+
+    assigns =
+      assign(assigns,
+        copy: copy,
+        duration: duration,
+        marks: marks,
+        compatible: is_nil(assigns.candidate.blocked),
+        gold: gold?,
+        manual: Enum.reject([track.bpm_manual, track.camelot_manual], &is_nil/1)
+      )
+
+    ~H"""
+    <section
+      id={"swap-#{@track.id}-#{@copy.id}"}
+      data-swap-panel
+      data-track={@track.id}
+      data-ref={@copy.id}
+      data-duration={@duration}
+      data-quiet={to_string(@quiet)}
+      data-compatible={to_string(@compatible)}
+      aria-label={"Comparar #{title(@track)} com #{@candidate.rel}"}
+      class="rescue-swap booth-context"
+      phx-hook=".SwapWave"
+    >
+      <div class="swap-ruler">
+        <div class="swap-time">
+          <strong class="text-coral-soft">Hoje</strong>
+          <span>{clock(@track.duration_ms) || "—"}</span>
+        </div>
+        <div class="swap-missing">
+          <span>O arquivo não está mais no disco</span>
+          <div class="swap-marks">
+            <span :for={mark <- @marks} style={mark.style} title={"#{mark.label} · #{mark.clock}"}>
+              <span>{mark.label} <b class="font-mono font-normal text-ink-muted">{mark.clock}</b></span>
+            </span>
+          </div>
+        </div>
+        <div role="status" class="swap-verdict">
+          <span>{verdict(@candidate.take)}</span>
+        </div>
+        <div class="swap-time">
+          <strong class="text-green">Depois</strong>
+          <span>{clock(@copy.duration_ms) || "—"}</span>
+        </div>
+        <button
+          type="button"
+          class="swap-file"
+          disabled={@quiet}
+          aria-label="Ouvir a cópia a partir deste ponto"
+          aria-describedby="swap-keys"
+          data-swap-wave
+        >
+          <canvas
+            :if={(@copy.duration_ms || 0) > 0}
+            id={"swap-wave-#{@track.id}-#{@copy.id}"}
+            phx-update="ignore"
+            data-url={~p"/audio/#{@copy.id}/waveform"}
+            data-to={@duration / @copy.duration_ms}
+            aria-hidden="true"
+          />
+          <span :if={(@copy.duration_ms || 0) <= 0}>Sem duração medida</span>
+          <span data-swap-needle hidden></span>
+        </button>
+      </div>
+
+      <dl class="swap-facts">
+        <div>
+          <dt>Sets</dt>
+          <dd>
+            <span :if={@comparison.seats == []}>Fora dos sets</span>
+            <span :for={{name, position} <- @comparison.seats} class="block">
+              {name}, <span class="font-mono">nº {position}</span>
+            </span>
+          </dd>
+          <dd>{if @comparison.seats == [], do: "Sem mudança", else: "Mesmas posições"}</dd>
+        </div>
+        <div>
+          <dt>Curadoria</dt>
+          <dd>
+            <span :if={@track.rating} class="font-mono">Nota {@track.rating}</span>
+            <span :if={@gold} class="text-gold"><.icon name="hero-star-solid" class="size-3" />
+            Dourada</span>
+            <span :if={@track.personal_note}>“{@track.personal_note}”</span>
+            <span :if={@track.tags != []}>{Enum.join(@track.tags, ", ")}</span>
+            <span :if={!@gold and !@track.rating and !@track.personal_note and @track.tags == []}>Sem anotações</span>
+          </dd>
+          <dd>Sem mudança</dd>
+        </div>
+        <div>
+          <dt>Marcas</dt>
+          <dd>
+            <span :if={@marks == []}>Sem marcas manuais</span>
+            <span :for={mark <- @marks} class="block">
+              <span class="font-mono">{mark.clock}</span> {mark.label}
+            </span>
+          </dd>
+          <dd>{if @compatible, do: "Nos mesmos tempos", else: "Ficam no arquivo ausente"}</dd>
+        </div>
+        <div>
+          <dt>BPM e tom</dt>
+          <dd>
+            <span :if={@manual == []}>Sem ajustes manuais</span>
+            <span :if={@track.bpm_manual} class="font-mono">{@track.bpm_manual} BPM</span>
+            <span :if={@track.camelot_manual} class="font-mono">{@track.camelot_manual}</span>
+          </dd>
+          <dd>{if @manual == [], do: "Sem mudança", else: "Ajustes mantidos"}</dd>
+        </div>
+        <div :if={@compatible}>
+          <dt>Medidas</dt>
+          <dd>Volume, duração e batidas</dd>
+          <dd>Medidos de novo</dd>
+        </div>
+      </dl>
+
+      <audio :if={!@quiet} preload="none" src={candidate_audio(@track, @candidate)}></audio>
+      <div class="swap-actions">
+        <p role="status" data-swap-status>
+          {if @quiet, do: adopt_error(:sounding), else: swap_note(@candidate)}
+        </p>
+        <p id="swap-keys" class="sr-only">
+          Espaço ouve ou pausa. Setas esquerda e direita avançam ou voltam cinco segundos.
+        </p>
+        <button type="button" data-swap-listen disabled={@quiet} class={quiet_button()}>
+          <.icon name="hero-play-mini" class="size-3.5" />
+          <span data-swap-caption>Ouvir a cópia</span> <kbd>Espaço</kbd>
+        </button>
+        <button type="button" data-swap-close phx-click="close_comparison" class={quiet_button()}>
+          Fechar <kbd>Esc</kbd>
+        </button>
+        <button
+          :if={@compatible}
+          type="button"
+          data-swap-confirm
+          disabled={@quiet}
+          phx-click="adopt"
+          phx-disable-with="Conferindo a cópia…"
+          phx-value-source="library"
+          phx-value-track={@track.id}
+          phx-value-ref={@copy.id}
+          class="booth-feedback booth-press min-h-8 rounded-md bg-primary-deep px-3 py-1.5 text-body font-semibold text-white"
+        >
+          Trocar pela cópia boa
+        </button>
+      </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".SwapWave">
+        import {mountTrackWave} from "@/js/track_wave.js"
+        export default {
+          mounted() {
+            this.find = key => this.el.querySelector("[data-swap-" + key + "]")
+            this.close = this.find("close")
+            this.el.addEventListener("keydown", e => {
+              if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+              if (e.key === "Escape") {
+                e.preventDefault()
+                this.close.click()
+              } else if (e.key === " " && e.target !== this.close) {
+                e.preventDefault()
+                if (!e.repeat) this.listen()
+              } else if (this.audio && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
+                e.preventDefault()
+                this.seek(this.audio.currentTime + (e.key === "ArrowRight" ? 5 : -5))
+              }
+            })
+            this.find("wave").addEventListener("click", e => {
+              const rect = e.currentTarget.getBoundingClientRect()
+              const offset = e.detail ? (e.clientX - rect.left) / rect.width : 0
+              this.listen(offset * this.scale())
+            })
+            this.find("listen").addEventListener("click", () => this.listen())
+            this.el.addEventListener("click", e => {
+              if (e.target.closest("[data-swap-confirm]")) this.rect = this.canvas?.getBoundingClientRect()
+              if (e.target.closest("[data-swap-confirm],[data-swap-close]")) this.stop()
+            })
+            this.updated()
+            const listen = this.find("listen")
+            const target = listen.disabled ? this.close : listen
+            target.focus({preventScroll: true})
+            this.el.scrollIntoView({block: "nearest"})
+          },
+          scale() { return Number(this.el.dataset.duration) / 1000 },
+          seek(t) {
+            if (!this.audio) return
+            const limit = this.audio.duration || this.scale() / Number(this.canvas?.dataset.to || 1)
+            this.audio.currentTime = Math.min(Math.max(0, limit - 0.05), Math.max(0, t))
+          },
+          listen(at) {
+            const audio = this.audio
+            if (!audio || this.el.dataset.quiet === "true") return
+            if (!audio.paused && at == null) return this.stop()
+            const request = ++this.request
+            const {track, ref} = this.el.dataset
+            this.pushEvent("preview_copy", {track, ref}, async ({allowed}) => {
+              if (!allowed || audio !== this.audio || request !== this.request) return
+              try {
+                if (at != null) this.seek(at)
+                await audio.play()
+              } catch {
+                if (audio === this.audio && request === this.request)
+                  this.find("status").textContent = "Não consegui ouvir a cópia. Confira o arquivo."
+              }
+            })
+          },
+          stop() {
+            this.request = (this.request || 0) + 1
+            this.audio?.pause()
+          },
+          updated() {
+            const canvas = this.el.querySelector("canvas")
+            if (canvas !== this.canvas || this.to !== canvas?.dataset.to) {
+              this.wave?.destroy()
+              this.canvas = canvas
+              this.to = canvas?.dataset.to
+              if (canvas) {
+                this.wave = mountTrackWave(canvas, {from: 0, to: Number(this.to)})
+                this.wave.show(canvas.dataset.url)
+              }
+            }
+            const audio = this.el.querySelector("audio")
+            if (audio === this.audio) return
+            this.stop()
+            this.audio = audio
+            const caption = this.find("caption")
+            const needle = this.find("needle")
+            const icon = this.find("listen").querySelector(".hero-play-mini, .hero-pause-mini")
+            const paint = () => {
+              if (this.audio !== audio) return
+              const playing = audio && !audio.paused
+              caption.textContent = playing ? "Pausar" : "Ouvir a cópia"
+              icon?.classList.toggle("hero-play-mini", !playing)
+              icon?.classList.toggle("hero-pause-mini", !!playing)
+              needle.hidden = !audio || !(playing || audio.currentTime)
+              if (audio) needle.style.left = Math.min(100, 100 * audio.currentTime / this.scale()) + "%"
+            }
+            for (const name of ["play", "pause", "timeupdate", "seeked"]) audio?.addEventListener(name, paint)
+            paint()
+          },
+          disconnected() { this.stop() },
+          destroyed() {
+            this.stop()
+            this.wave?.destroy()
+            const {track, ref} = this.el.dataset
+            const undo = document.querySelector("#resolvida-" + track + " [phx-click=undo]")
+            if (!undo) {
+              if (!document.querySelector("[data-swap-panel]"))
+                document.getElementById("compare-" + track + "-" + ref)?.focus()
+              return
+            }
+            undo.focus()
+            if (!this.canvas || !this.rect || matchMedia("(prefers-reduced-motion: reduce)").matches) return
+            const {left, top, width, height} = this.rect
+            const canvas = this.canvas
+            canvas.removeAttribute("id")
+            canvas.className = "rescue-swap-lift"
+            Object.assign(canvas.style, {left: left + "px", top: top + "px", width: width + "px", height: height + "px"})
+            document.body.append(canvas)
+            canvas.animate([
+              {transform: "translateY(0)", opacity: 1},
+              {transform: "translateY(-" + (height + 24) + "px)", opacity: 0}
+            ], {duration: 240, easing: "ease-out"}).finished.finally(() => canvas.remove())
+          }
+        }
+      </script>
+    </section>
+    """
+  end
+
+  attr :comparison, :map, default: nil
   attr :item, :map, required: true
   attr :query, :string, required: true
   attr :availability, :string, required: true
@@ -912,7 +1371,7 @@ defmodule BeatgridWeb.RescueLive do
 
       <ul
         aria-label={"Cópias encontradas de #{title(@track)}"}
-        class="mt-2.5 divide-y divide-white/6 rounded-md border border-white/8"
+        class="mt-2 divide-y divide-white/6 border-t border-white/8"
       >
         <li
           :if={@item.backup_rel}
@@ -947,10 +1406,13 @@ defmodule BeatgridWeb.RescueLive do
         <li
           :for={candidate <- @item.candidates}
           data-candidate={candidate.source}
-          class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2"
+          class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2"
         >
           <div class="min-w-0">
-            <.chip label={candidate_label(candidate)} color="primary-soft" />
+            <.chip
+              label={candidate_label(candidate)}
+              color={if candidate.source == :library, do: "green", else: "primary-soft"}
+            />
             <p class="mt-1 break-words font-mono text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
               {candidate.rel}
             </p>
@@ -958,10 +1420,39 @@ defmodule BeatgridWeb.RescueLive do
               {if candidate.track,
                 do: facts(%{candidate.track | file_size_bytes: candidate.size}),
                 else: kbytes(candidate.size)}
-              <% {tone, note} = size_note(@track, candidate) %> · <span class={tone}>{note}</span>
+              <%= if candidate.source == :library do %>
+                <span :if={candidate.track.inserted_at}> · na biblioteca desde {local_time(
+                  candidate.track.inserted_at
+                )}</span>
+              <% else %>
+                <% {tone, note} = size_note(@track, candidate) %> · <span class={tone}>{note}</span>
+              <% end %>
             </p>
           </div>
-          <div class="flex flex-wrap items-start gap-2">
+          <button
+            :if={candidate.source == :library}
+            type="button"
+            id={"compare-#{@track.id}-#{candidate.track.id}"}
+            data-swap-open
+            phx-click="compare"
+            phx-value-track={@track.id}
+            phx-value-ref={candidate_ref(candidate)}
+            aria-expanded={to_string(comparing?(@comparison, @track.id, candidate.track.id))}
+            class={[tint_button(), "gap-2 max-sm:min-h-11"]}
+          >
+            {if candidate.blocked, do: "Comparar", else: "Comparar e trocar"}
+            <kbd class="font-mono text-caption">Enter</kbd>
+          </button>
+          <.swap_panel
+            :if={
+              candidate.source == :library and comparing?(@comparison, @track.id, candidate.track.id)
+            }
+            track={@track}
+            candidate={candidate}
+            comparison={@comparison}
+            quiet={@quiet}
+          />
+          <div :if={candidate.source != :library} class="flex flex-wrap items-start gap-2">
             <.listen src={candidate_audio(@track, candidate)} name={candidate.rel} quiet={@quiet} />
             <button
               phx-click="adopt"
@@ -980,7 +1471,7 @@ defmodule BeatgridWeb.RescueLive do
           class="px-3 py-2 text-body-sm text-ink-secondary"
         >
           <%= if @missing? do %>
-            Nenhuma cópia encontrada no disco, na quarentena ou nos backups.
+            Nenhuma cópia encontrada no disco, na quarentena ou na biblioteca.
           <% else %>
             Sem backup de ganho para este arquivo.
           <% end %>
@@ -992,7 +1483,10 @@ defmodule BeatgridWeb.RescueLive do
           </.link>
         </li>
       </ul>
-      <p :if={@item.candidates != []} class="mt-1.5 text-body-sm text-ink-muted">
+      <p
+        :if={Enum.any?(@item.candidates, &(&1.source != :library))}
+        class="mt-1.5 text-body-sm text-ink-muted"
+      >
         “Usar esta cópia” move o arquivo para o caminho da faixa e verifica a integridade. Nota, marcadores e sets ficam; as outras cópias não são tocadas.
       </p>
     </li>
@@ -1096,7 +1590,7 @@ defmodule BeatgridWeb.RescueLive do
 
         <p :if={@note} role="status" class="mt-3 text-body text-ink-secondary">{@note}</p>
 
-        <section id="arquivos-danificados" tabindex="-1" class="mt-6 min-w-0">
+        <section id="arquivos-danificados" phx-hook=".SwapKeys" tabindex="-1" class="mt-6 min-w-0">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 class="text-heading font-semibold">
@@ -1186,6 +1680,7 @@ defmodule BeatgridWeb.RescueLive do
             <.damaged_card
               :for={item <- @visible_damaged}
               item={item}
+              comparison={@comparison}
               query={@query}
               availability={@availability}
               damaged_query={@damaged_query}
@@ -1194,6 +1689,26 @@ defmodule BeatgridWeb.RescueLive do
             />
           </ul>
         </section>
+
+        <script :type={Phoenix.LiveView.ColocatedHook} name=".SwapKeys">
+          export default {
+            mounted() {
+              this.keys = e => {
+                if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+                if (e.target !== document.body && !e.target.matches("[data-swap-open]")) return
+                if (!["ArrowUp", "ArrowDown"].includes(e.key)) return
+                const buttons = Array.from(this.el.querySelectorAll("[data-swap-open]"))
+                if (!buttons.length) return
+                e.preventDefault()
+                const start = buttons.indexOf(e.target)
+                const next = start + (e.key === "ArrowDown" ? 1 : -1)
+                buttons[Math.max(0, Math.min(next, buttons.length - 1))].focus()
+              }
+              document.addEventListener("keydown", this.keys)
+            },
+            destroyed() { document.removeEventListener("keydown", this.keys) }
+          }
+        </script>
 
         <section id="quarentena" tabindex="-1" class="mt-8 min-w-0">
           <div class="flex flex-wrap items-end justify-between gap-3">

@@ -65,10 +65,19 @@ defmodule Beatgrid.BoothQueue do
   def save_profile(%Session{} = s, value, :booth), do: GroupSessions.profile(s, value, :booth)
   def save_profile(%RecSet{} = s, value, :booth), do: Sets.set_fx_profile(s, value, :booth)
 
-  def move(%Session{} = s, key, to, :booth), do: GroupSessions.move(s, key, to, :booth)
-  def move(%RecSet{} = s, key, to, :booth), do: Sets.move_to_position(s, key, to)
-  def remove(%Session{} = s, track, :booth), do: GroupSessions.remove(s, track, :booth)
-  def remove(%RecSet{} = s, track, :booth), do: Sets.remove_for_undo(s, track)
+  def move(queue, key, to, order \\ :unchecked, origin)
+
+  def move(%Session{} = s, key, to, order, :booth),
+    do: GroupSessions.move(s, key, to, order, :booth)
+
+  def move(%RecSet{} = s, key, to, order, :booth), do: Sets.move_to_position(s, key, to, order)
+
+  def remove(queue, track, order \\ :unchecked, origin)
+
+  def remove(%Session{} = s, track, order, :booth),
+    do: GroupSessions.remove(s, track, order, :booth)
+
+  def remove(%RecSet{} = s, track, order, :booth), do: Sets.remove_for_undo(s, track, order)
 
   def restore(%Session{} = s, seat, order, :booth),
     do: GroupSessions.restore(s, seat, order, :booth)
@@ -82,6 +91,11 @@ defmodule Beatgrid.BoothQueue do
 
   def add(%Session{} = s, track, place, pointer, predecessors, :booth),
     do: GroupSessions.add(s, track, place, pointer, predecessors, :booth)
+
+  def add(%RecSet{} = set, track, {:next, order}, pointer, predecessors, :booth) do
+    with {:ok, %{seat: seat}} <- Sets.play_next(set, track, pointer, predecessors, order),
+         do: {:ok, track, seat}
+  end
 
   def add(%RecSet{} = set, track, place, pointer, predecessors, :booth) do
     result =

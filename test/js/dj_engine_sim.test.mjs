@@ -5,6 +5,8 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {loadPeaks} from "../../assets/js/dj/waveform.js"
 import {engineRig, fxRig, stereoRecord} from "./support/sim_rig.mjs"
+import {SimNode} from "./support/sim_audio.mjs"
+import {decode} from "./support/decoded_records.mjs"
 
 async function onAir(t, atS = 9, callbacks = {}) {
   const rig = await engineRig(t, callbacks)
@@ -390,6 +392,53 @@ test("an echo-out fired during the Show's beat_tuck dissolves the dry from its w
   assert.ok(steepest < .05, `the dry fell ${steepest.toFixed(2)} within 5 ms: a cut, not a dissolve`)
 })
 
+for (const curve of ["smooth", "sharp"]) {
+  test(`replacing a second drop before the next paint keeps the first landing audible (${curve})`, async t => {
+    globalThis.AudioWorkletNode = class extends SimNode { port = {postMessage() {}, close() {}} }
+    t.after(() => { delete globalThis.AudioWorkletNode })
+    const starts = []
+    const {engine, run, ctx, track} = await engineRig(t, {transitionStarted: e => starts.push(e.type)})
+    decode(t, ctx)
+    const a = {...track("out-" + curve), src: "r6"}, b = {...track("in-" + curve), src: "r7"}
+    for (const record of [a, b]) await loadPeaks(record.id, record.src, ctx)
+    engine.setCrossfaderCurve(curve)
+    engine.loadDeck("a", a, {autoplay: true, atMs: 9000})
+    engine.loadDeck("b", b)
+    await Promise.resolve()
+    assert.ok(engine.fireManual("transform").ok)
+    await Promise.resolve()
+    for (let ms = 0; !starts.length && ms < 6000; ms += 10) run(10)
+    assert.deepEqual(starts, ["transform"])
+    assert.equal(engine.snapshot().xfadePos, 0, "the last paint still points at A")
+    assert.ok(engine.fireManual("spinback").ok)
+    await Promise.resolve()
+    assert.ok(engine.snapshot().transitioning)
+    assert.equal(engine.armHint({track: track("replacement"), source_track_id: b.id}), "a")
+    run(2000)
+    assert.deepEqual(starts, ["transform"])
+    assert.equal(engine.programDeck(), "b")
+  })
+}
+
+test("revoking a brake partway through a two-record blend preserves both levels", async t => {
+  const {engine, run} = await onAir(t)
+  let paint
+  t.mock.method(globalThis, "requestAnimationFrame", fn => { paint = fn; return 1 })
+  engine.setTransitionLength(8)
+  assert.ok(engine.fireManual("crossfade").ok)
+  await Promise.resolve()
+  run(5000)
+  paint(performance.now())
+  const mix = engine.snapshot().xfadePos
+  assert.ok(mix > 0 && mix < 1)
+  assert.ok(engine.fireManual("brake").ok)
+  await Promise.resolve()
+  assert.ok(engine.cancelTransition().ok)
+  run(500)
+  assert.ok(engine.decks.a.audible() && engine.decks.b.audible())
+  assert.equal(engine.snapshot().xfadePos, mix)
+})
+
 test("changing the crossfader curve during a blend lets the blend finish", async t => {
   const cancelled = []
   const {engine, run, a, b} = await onAir(t, 9, {transitionCancelled: e => cancelled.push(e)})
@@ -417,6 +466,49 @@ test("changing the crossfader curve in a breather's pause leaves the fader to th
   for (let i = 0; i < 40; i++) { run(100); await null }
   assert.equal(engine.decks.b.audible(), true)
   assert.equal(engine.snapshot().xfadePos, 1)
+})
+
+for (const cue of [null, 3200]) {
+  test(`PLAY after the decoded copy ended with a broken backup starts at ${cue ?? 0} ms`, async t => {
+    const ended = [], id = "ended-copy-" + cue
+    const {engine, track, a, run} = await engineRig(t, {trackEnded: event => ended.push(event.trackId)})
+    engine.setAuto(false)
+    t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))
+    await loadPeaks(id, id, {decodeAudioData: async () => stereoRecord(60)})
+    engine.loadDeck("a", track(id))
+    Object.assign(a, {readyState: 0, duration: NaN, error: {code: 4}})
+    engine.cueTo("a", 59000)
+    engine.playPause("a")
+    run(1200)
+    assert.equal(engine.decks.a.ended(), true)
+    assert.equal(a.ended, false)
+    assert.deepEqual(ended, [id])
+    assert.equal(engine.sessionDeck(), null)
+    if (cue != null) engine.cueTo("a", cue)
+    engine.playPause("a")
+    run(300)
+    assert.equal(engine.decks.a.playPending, false)
+    assert.equal(engine.programDeck(), "a")
+    assert.ok(Math.abs(engine.decks.a.positionMs() - (cue ?? 0) - 300) < 5)
+    assert.deepEqual(ended, [id])
+  })
+}
+
+test("a refused decoded restart cannot wait for canplay on a failed backup", async t => {
+  const id = "refused-voice", events = []
+  const {engine, track, a, ctx} = await engineRig(t, {
+    deckStarted: () => events.push("started"),
+    deckError: e => events.push([e.trackId, e.wasPlaying]),
+  })
+  t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))
+  await loadPeaks(id, id, {decodeAudioData: async () => stereoRecord()})
+  engine.loadDeck("a", track(id))
+  Object.assign(a, {readyState: 0, duration: NaN, error: {code: 4}})
+  t.mock.method(ctx, "createBufferSource", () => { throw Error("device refused the next voice") })
+  engine.playPause("a")
+  assert.equal(engine.sessionDeck(), null)
+  assert.equal(engine.decks.a.playPending, false)
+  assert.deepEqual(events, [[id, false]])
 })
 
 // The set ended with Auto off: the server heard it and the room is silent.
@@ -458,6 +550,65 @@ test("a loop turned on after the set ended does not hold the deck of the finishe
   assert.ok(engine.loadDeck("a", track("three")), "its deck takes another record")
 })
 
+test("a failed PLAY still opening over the floor returns it before reporting the lost file", async t => {
+  const events = []
+  const {engine, a, b, run, track} = await onAir(t, 9, {
+    deckStarted: ({trackId}) => events.push(["started", trackId]),
+    deckError: ({trackId, wasPlaying}) => events.push(["error", trackId, wasPlaying]),
+  })
+  b.load = () => Object.assign(b, {readyState: 0, duration: NaN, currentTime: 0, error: null})
+  assert.ok(engine.loadDeck("b", track("lost")))
+  engine.playPause("b")
+  assert.equal(engine.snapshot().activeDeck, "b")
+  events.length = 0
+  b.error = {code: 4}
+  b.dispatchEvent(new Event("error"))
+  run(500)
+  assert.equal(engine.snapshot().activeDeck, "a")
+  assert.deepEqual(events, [["started", "one"], ["error", "lost", false]])
+  assert.ok(a.currentTime > 9.4)
+  assert.equal(engine.armHint({source_track_id: "one", track: track("next")}), "b")
+})
+
+for (const ready of [false, true]) {
+  test(`a failed PLAY before the first frame returns the floor, ${ready ? "ready" : "waiting for canplay"}`, async t => {
+    const events = []
+    const {engine, a, b, run} = await onAir(t, 9, {
+      deckStarted: ({trackId}) => events.push(["started", trackId]),
+      deckError: ({trackId, wasPlaying}) => events.push(["error", trackId, wasPlaying]),
+    })
+    let reject
+    b.readyState = ready ? 3 : 0
+    b.play = () => new Promise((_, fail) => { reject = fail })
+    engine.playPause("b")
+    if (!ready) {
+      b.readyState = 3
+      b.dispatchEvent(new Event("canplay"))
+    }
+    events.length = 0
+    b.error = {code: 3}
+    b.dispatchEvent(new Event("error"))
+    reject(new Error("decoder refused the first frame"))
+    await Promise.resolve()
+    run(500)
+    assert.equal(engine.snapshot().activeDeck, "a")
+    assert.deepEqual(events, [["started", "one"], ["error", "two", false]])
+    assert.ok(a.currentTime > 9.4)
+  })
+}
+
+test("a record that started before its file failed still reports a failure on air", async t => {
+  const errors = []
+  const {engine, b, run} = await onAir(t, 9, {deckError: error => errors.push(error)})
+  engine.playPause("b")
+  await Promise.resolve()
+  run(200)
+  assert.ok(b.currentTime > 0)
+  b.error = {code: 3}
+  b.dispatchEvent(new Event("error"))
+  assert.deepEqual(errors, [{trackId: "two", deck: "b", wasPlaying: true}])
+})
+
 for (const sounding of [false, true]) {
   test(`PLAY on a record whose file already failed says so and takes no floor, ${sounding ? "over another record" : "in silence"}`, async t => {
     const said = [], hear = name => e => said.push([name, e.trackId])
@@ -495,4 +646,53 @@ test("AUTO off releases a natural rest synchronously and reports its end only on
   run(600)
   assert.deepEqual(ends, ["one"])
   assert.ok(b.paused)
+})
+
+for (const autoplay of [false, true]) {
+  test(`a refused ${autoplay ? "autoplay" : "PLAY"} frees the booth without a pause event`, async t => {
+    const reports = []
+    const {engine, track, a} = await engineRig(t, {
+      playRefused: e => reports.push(["refused", e.deck]),
+      deckFreed: () => { if (!engine.sessionDeck()) reports.push(["idle"]) },
+      deckError: () => reports.push(["bad file"]),
+    })
+    a.play = () => Promise.reject(new DOMException("Gesture required", "NotAllowedError"))
+    engine.loadDeck("a", track("refused"), {autoplay})
+    if (!autoplay) engine.playPause("a")
+    await Promise.resolve()
+    assert.deepEqual(reports, [["refused", "a"], ["idle"]])
+    assert.equal(engine.decks.a.wantsPlayback, false)
+    assert.equal(engine.sessionDeck(), null)
+  })
+}
+
+test("a refusal after a newer PLAY cannot release that session", async t => {
+  let refuse
+  const reports = []
+  const {engine, track, a} = await engineRig(t, {
+    playRefused: () => reports.push("refused"), deckFreed: () => reports.push("idle"),
+  })
+  const play = a.play.bind(a)
+  a.play = () => new Promise((_, reject) => { refuse = reject })
+  engine.loadDeck("a", track("first"), {autoplay: true})
+  a.play = play
+  engine.playPause("a")
+  refuse(new DOMException("Gesture required", "NotAllowedError"))
+  await Promise.resolve()
+  assert.deepEqual(reports, [])
+  assert.equal(engine.sessionDeck(), "a")
+  assert.equal(engine.decks.a.wantsPlayback, true)
+})
+
+test("a second deck denied PLAY leaves the sounding record in charge", async t => {
+  const events = []
+  const {engine, b} = await onAir(t, 9, {
+    deckStarted: e => events.push(e.trackId),
+    deckFreed: () => { if (!engine.sessionDeck()) events.push("idle") },
+  })
+  b.play = () => Promise.reject(new DOMException("Gesture required", "NotAllowedError"))
+  engine.playPause("b")
+  await Promise.resolve()
+  assert.equal(engine.snapshot().activeDeck, "a")
+  assert.deepEqual(events, ["one", "two", "one"])
 })

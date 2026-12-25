@@ -143,6 +143,161 @@ defmodule Beatgrid.LibraryTest do
     end
   end
 
+  describe "a prepared deletion" do
+    @tag :tmp_dir
+    test "a missing recording without a fingerprint cannot claim a newly arrived file", %{
+      tmp_dir: root
+    } do
+      path = Path.join(root, "returned.mp3")
+
+      track =
+        insert(:track,
+          rel_path: "returned.mp3",
+          content_sha256: nil,
+          integrity_status: :missing_file
+        )
+
+      version = Library.deletion_version(track)
+      assert {:ok, %{file: :absent}} = Library.prepare_deletion(track, version)
+      File.write!(path, "another recording")
+      assert {:error, :source_changed} = Library.prepare_deletion(track, version)
+      assert File.read!(path) == "another recording"
+      assert Tracks.get(track.id)
+    end
+
+    @tag :tmp_dir
+    test "the first warning refuses bytes that no longer match the catalogue", %{tmp_dir: root} do
+      path = Path.join(root, "take.mp3")
+      File.write!(path, "AAAA")
+      digest = Library.FileInfo.sha256(path)
+      track = insert(:track, rel_path: "take.mp3", content_sha256: digest, file_size_bytes: 4)
+
+      File.write!(path, "BBBB")
+
+      assert {:error, :source_changed} =
+               Library.prepare_deletion(track, Library.deletion_version(track))
+
+      assert {:error, :source_changed} = Library.hard_delete(track)
+      assert File.read!(path) == "BBBB"
+      assert Tracks.get(track.id).content_sha256 == digest
+
+      # A subsequent scan can reconcile a legitimate tag or gain write.
+      assert {:ok, scanned} =
+               Tracks.update(track, %{content_sha256: Library.FileInfo.sha256(path)})
+
+      assert {:ok, _warning} =
+               Library.prepare_deletion(scanned, Library.deletion_version(scanned))
+    end
+
+    @tag :tmp_dir
+    test "a regular file under a linked ancestor outside the library cannot be selected", %{
+      tmp_dir: tmp
+    } do
+      root = Path.join(tmp, "library")
+      outside = Path.join(tmp, "library-other")
+      File.mkdir_p!(Path.join(root, "sets"))
+      File.mkdir_p!(Path.join(outside, "disc"))
+      :ok = isolate_library_root(%{tmp_dir: root})
+      path = Path.join(outside, "disc/take.mp3")
+      File.write!(path, "AAAA")
+      File.ln_s!("../../library-other", Path.join(root, "sets/live"))
+
+      track =
+        insert(:track,
+          rel_path: "sets/live/disc/take.mp3",
+          content_sha256: Library.FileInfo.sha256(path)
+        )
+
+      assert {:error, _} = Library.prepare_deletion(track, Library.deletion_version(track))
+      assert {:error, _} = Library.hard_delete(track)
+      assert File.read!(path) == "AAAA"
+      assert Tracks.get(track.id)
+    end
+
+    @tag :tmp_dir
+    test "confirmation rechecks the parent path even when the leaf inode is unchanged", %{
+      tmp_dir: tmp
+    } do
+      root = Path.join(tmp, "library")
+      folder = Path.join(root, "sets")
+      outside = Path.join(tmp, "outside")
+      File.mkdir_p!(folder)
+      :ok = isolate_library_root(%{tmp_dir: root})
+      path = Path.join(folder, "take.mp3")
+      File.write!(path, "AAAA")
+
+      track =
+        insert(:track, rel_path: "sets/take.mp3", content_sha256: Library.FileInfo.sha256(path))
+
+      assert {:ok, warning} = Library.prepare_deletion(track, Library.deletion_version(track))
+
+      File.rename!(folder, outside)
+      File.ln_s!("../outside", folder)
+      result = Library.hard_delete(track, warning)
+      assert File.read(Path.join(outside, "take.mp3")) == {:ok, "AAAA"}
+      assert Tracks.get(track.id)
+      assert {:error, _} = result
+    end
+
+    @tag :tmp_dir
+    test "losing the file or finding it again invalidates the warning", %{tmp_dir: root} do
+      track =
+        insert(:track,
+          rel_path: "take.mp3",
+          content_sha256: :crypto.hash(:sha256, "take") |> Base.encode16(case: :lower)
+        )
+
+      path = Path.join(root, track.rel_path)
+      version = Library.deletion_version(track)
+      assert {:ok, missing} = Library.prepare_deletion(track, version)
+      File.write!(path, "take")
+      assert {:error, :source_changed} = Library.hard_delete(track, missing)
+      assert File.read!(path) == "take"
+
+      assert {:ok, present} = Library.prepare_deletion(track, version)
+      File.rename!(path, path <> ".saved")
+      assert {:error, :source_changed} = Library.hard_delete(track, present)
+      assert Tracks.get(track.id)
+    end
+
+    @tag :tmp_dir
+    test "a different file with the same bytes is still a replacement", %{tmp_dir: root} do
+      track =
+        insert(:track,
+          rel_path: "take.mp3",
+          content_sha256: :crypto.hash(:sha256, "take") |> Base.encode16(case: :lower)
+        )
+
+      path = Path.join(root, track.rel_path)
+      File.write!(path, "take")
+      assert {:ok, prompt} = Library.prepare_deletion(track, Library.deletion_version(track))
+      File.write!(path <> ".new", "take")
+      File.rename!(path <> ".new", path)
+      assert {:error, :source_changed} = Library.hard_delete(track, prompt)
+      assert File.read!(path) == "take"
+      assert Tracks.get(track.id)
+    end
+
+    @tag :tmp_dir
+    test "a catalogue version alone is not permission to delete", %{tmp_dir: root} do
+      track =
+        insert(:track,
+          rel_path: "take.mp3",
+          content_sha256: :crypto.hash(:sha256, "take") |> Base.encode16(case: :lower)
+        )
+
+      path = Path.join(root, track.rel_path)
+      File.write!(path, "take")
+      version = Library.deletion_version(track)
+      assert {:error, :source_changed} = Library.hard_delete(track, version)
+      assert {:ok, prompt} = Library.prepare_deletion(track, version)
+      assert {:ok, _} = Tracks.update(track, %{tag_title: "New title"})
+      assert {:error, :source_changed} = Library.hard_delete(track, prompt)
+      assert File.read!(path) == "take"
+      assert Tracks.get(track.id).tag_title == "New title"
+    end
+  end
+
   describe "hard_delete/1" do
     @tag :tmp_dir
     test "a gain publication invalidates the prompt even if the indexed hash is unchanged",
@@ -156,6 +311,87 @@ defmodule Beatgrid.LibraryTest do
 
       assert {:error, :source_changed} = Library.hard_delete(track)
       assert File.read!(path) == "adjusted"
+    end
+
+    @tag :tmp_dir
+    test "a song the app itself levelled can still be deleted, an outside replacement cannot", %{
+      tmp_dir: root
+    } do
+      stub(Beatgrid.Audio.LoudnessMock, :measure, fn _ ->
+        {:ok, %{lufs: -20.0, true_peak: -8.0}}
+      end)
+
+      stub(Beatgrid.Audio.GainApplierMock, :apply, fn path, _ -> File.write(path, "levelled") end)
+      path = Path.join(root, "take.mp3")
+      File.write!(path, "original")
+
+      track =
+        insert(:track,
+          rel_path: "take.mp3",
+          filename: "take.mp3",
+          content_sha256: Library.FileInfo.sha256(path)
+        )
+
+      assert {:ok, _} = Beatgrid.Loudness.apply_gain(track)
+      levelled = Tracks.get(track.id)
+      version = Library.deletion_version(levelled)
+
+      File.write!(path, "someone else's file")
+      assert {:error, :source_changed} = Library.prepare_deletion(levelled, version)
+
+      File.write!(path, "levelled")
+      assert {:ok, warning} = Library.prepare_deletion(levelled, version)
+      assert {:ok, _} = Library.hard_delete(levelled, warning)
+      refute File.exists?(path)
+      refute Tracks.get(track.id)
+    end
+
+    @tag :tmp_dir
+    test "a song filed under a genre by the app can still be deleted", %{tmp_dir: root} do
+      File.write!(Path.join(root, "filed.mp3"), "tagged by the app")
+      track = insert(:track, rel_path: "filed.mp3", content_sha256: "imported")
+
+      {:ok, _} =
+        Beatgrid.Operations.record(%{
+          track_id: track.id,
+          kind: :tag,
+          to: "Forró",
+          batch_id: Uniq.UUID.uuid7()
+        })
+
+      assert {:ok, _} = Library.hard_delete(track)
+      refute File.exists?(Path.join(root, "filed.mp3"))
+    end
+
+    @tag :tmp_dir
+    test "a file put back after an undone adoption can be deleted once the app wrote to it", %{
+      tmp_dir: root
+    } do
+      path = Path.join(root, "back.mp3")
+      File.write!(path, "back from another disk")
+      track = insert(:track, rel_path: "back.mp3", content_sha256: nil)
+      assert {:error, :source_changed} = Library.hard_delete(track)
+
+      {:ok, written} = Tracks.update(track, %{written_sha256: Library.FileInfo.sha256(path)})
+      assert {:ok, _} = Library.hard_delete(written)
+      refute File.exists?(path)
+    end
+
+    @tag :tmp_dir
+    test "a library folder that is a link to another disk can still delete its songs", %{
+      tmp_dir: tmp
+    } do
+      disk = Path.join(tmp, "disk")
+      link = Path.join(tmp, "DJ")
+      File.mkdir_p!(disk)
+      File.ln_s!(disk, link)
+      :ok = isolate_library_root(%{tmp_dir: link})
+      path = Path.join(link, "take.mp3")
+      File.write!(path, "take")
+      track = insert(:track, rel_path: "take.mp3", content_sha256: Library.FileInfo.sha256(path))
+
+      assert {:ok, _} = Library.hard_delete(track)
+      refute File.exists?(path)
     end
 
     @tag :tmp_dir
@@ -200,7 +436,13 @@ defmodule Beatgrid.LibraryTest do
       path = Path.join(root, "_Inbox/x.mp3")
       File.write!(path, "audio")
 
-      t = insert(:track, rel_path: "_Inbox/x.mp3", filename: "x.mp3")
+      t =
+        insert(:track,
+          rel_path: "_Inbox/x.mp3",
+          filename: "x.mp3",
+          content_sha256: Library.FileInfo.sha256(path)
+        )
+
       assert {:ok, _} = Library.hard_delete(t)
       refute File.exists?(path)
       assert is_nil(Tracks.get(t.id))
