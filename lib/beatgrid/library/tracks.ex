@@ -329,6 +329,18 @@ defmodule Beatgrid.Library.Tracks do
     end)
   end
 
+  @doc "Saves what was read from a recording, unless the track became another one meanwhile."
+  @spec update_reading(Track.t(), map()) ::
+          {:ok, Track.t()} | {:error, :recording_changed | Ecto.Changeset.t()}
+  def update_reading(%Track{id: id, content_sha256: sha}, reading) do
+    Repo.transact(fn ->
+      case Repo.one(from t in Track, where: t.id == ^id, lock: "FOR UPDATE") do
+        %{content_sha256: ^sha} = current -> update(current, reading)
+        _changed -> {:error, :recording_changed}
+      end
+    end)
+  end
+
   defp rating_scope(id, origin) do
     query = where(Track, [t], t.id == ^id)
     if origin == :library, do: where(query, [t], t.status == :present), else: query

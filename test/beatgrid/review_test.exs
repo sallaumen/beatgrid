@@ -631,6 +631,23 @@ defmodule Beatgrid.ReviewTest do
     end
 
     @tag :tmp_dir
+    test "a genre is written, and undone, while no other job can publish the same file", %{
+      tmp_dir: root
+    } do
+      applied_classification(root)
+
+      stub(Mock, :write_genre, fn _path, _genre ->
+        send(self(), {:row_held?, Repo.in_transaction?()})
+        :ok
+      end)
+
+      assert {:ok, %{batch_id: batch, applied: 1}} = Review.apply_approved()
+      assert_received {:row_held?, true}
+      assert {:ok, %{failed: 0}} = Operations.undo_batch(batch)
+      assert_received {:row_held?, true}
+    end
+
+    @tag :tmp_dir
     test "an undo that fails can be tried again once the file is back", %{tmp_dir: root} do
       {track, _} = applied_classification(root)
       assert {:ok, %{batch_id: batch, applied: 1}} = Review.apply_approved()

@@ -133,7 +133,7 @@ defmodule Beatgrid.Analysis do
     with {:ok, %{bpm: bpm, key: key, mode: mode} = result} <-
            @adapter.analyze(abs_path(track)),
          {:ok, updated} <-
-           Tracks.update(track, %{
+           Tracks.update_reading(track, %{
              bpm_detected: bpm,
              camelot_detected: Camelot.from_key(key, mode),
              beat_times_ms: Map.get(result, :beats, []),

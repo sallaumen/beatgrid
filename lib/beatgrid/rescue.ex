@@ -37,8 +37,16 @@ defmodule Beatgrid.Rescue do
 
   @topic "rescue"
 
-  # Read from the audio, and what decides whether another copy keeps the DJ's marks in time.
-  @readings [:duration_ms, :beat_times_ms, :bpm_detected, :camelot_detected, :analyzed_at]
+  # Read from the audio: which recording it was, and what decides whether another copy keeps
+  # the DJ's marks in time.
+  @readings [
+    :content_sha256,
+    :duration_ms,
+    :beat_times_ms,
+    :bpm_detected,
+    :camelot_detected,
+    :analyzed_at
+  ]
 
   @doc "Subscribe to census updates (`{:integrity_checked, track_id}`, `{:backups_restored, result}`)."
   @spec subscribe() :: :ok | {:error, term()}
@@ -50,14 +58,15 @@ defmodule Beatgrid.Rescue do
   is out of reach, nothing is stored and `{:error, {:unchecked, reason}}` comes back.
   """
   @spec check(Track.t()) ::
-          {:ok, Track.t()} | {:error, Ecto.Changeset.t() | IntegrityChecker.unchecked()}
+          {:ok, Track.t()}
+          | {:error, :recording_changed | Ecto.Changeset.t() | IntegrityChecker.unchecked()}
   def check(%Track{} = track) do
     case judge(track) do
       {:error, {:unchecked, _reason}} = unchecked ->
         unchecked
 
       verdict ->
-        with {:ok, updated} <- Tracks.update(track, integrity_attrs(verdict)) do
+        with {:ok, updated} <- Tracks.update_reading(track, integrity_attrs(verdict)) do
           broadcast({:integrity_checked, updated.id})
           {:ok, updated}
         end

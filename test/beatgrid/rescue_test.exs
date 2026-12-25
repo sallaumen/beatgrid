@@ -567,6 +567,51 @@ defmodule Beatgrid.RescueTest do
       assert File.read!(ctx.path) == "fresh copy"
     end
 
+    test "an analysis or a check that ends after Desfazer leaves the lost song's readings", ctx do
+      judge_files()
+      write_file("Raiz/Baile (2).mp3", "wrong take")
+      {:ok, adopted} = Rescue.adopt(ctx.ghost, :folder, "Raiz/Baile (2).mp3")
+
+      expect(Beatgrid.Audio.AnalyzerMock, :analyze, fn _path ->
+        {:ok, _} = Rescue.undo_adoption(adopted)
+        {:ok, %{bpm: 90.0, key: 0, mode: 1, beats: [300, 967]}}
+      end)
+
+      assert {:error, :recording_changed} =
+               perform_job(AnalyzeWorker, %{track_id: adopted.id, prepare: true})
+
+      ghost = Library.Tracks.get(adopted.id)
+      assert ghost.beat_times_ms == ctx.ghost.beat_times_ms
+      assert ghost.bpm_detected == ctx.ghost.bpm_detected
+
+      {:ok, adopted} = Rescue.adopt(ghost, :folder, "Raiz/Baile (2).mp3")
+
+      stub(IntegrityCheckerMock, :check, fn _path ->
+        {:ok, _} = Rescue.undo_adoption(adopted)
+        {:ok, 95_000}
+      end)
+
+      assert {:error, :recording_changed} = Rescue.check(Library.Tracks.get(adopted.id))
+
+      assert %{integrity_status: :missing_file, duration_ms: 180_000} =
+               Library.Tracks.get(adopted.id)
+    end
+
+    test "after Desfazer, importing the original again still repairs the song", ctx do
+      judge_files()
+      source = write_file("_Backups/original.mp3", "original")
+      sha = Library.FileInfo.sha256(source)
+      {:ok, ghost} = Library.Tracks.update(ctx.ghost, %{content_sha256: sha})
+      write_file("Raiz/Baile (2).mp3", "wrong take")
+      {:ok, adopted} = Rescue.adopt(ghost, :folder, "Raiz/Baile (2).mp3")
+      {:ok, _} = Rescue.undo_adoption(adopted)
+
+      assert %{imported: 1} =
+               Library.import_files([%{"source_path" => source}], Uniq.UUID.uuid7())
+
+      assert File.read!(ctx.dest) == "original"
+    end
+
     test "won't retire a copy another set needs", ctx do
       {:ok, set} = Beatgrid.Sets.create("Domingo")
       {:ok, _} = Beatgrid.Sets.append(set, ctx.copy)
