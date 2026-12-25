@@ -19,6 +19,20 @@ defmodule Beatgrid.Mixes.MixQuery do
   @spec get(binary()) :: Mix.t() | nil
   def get(id), do: Repo.get(Mix, id)
 
+  @spec wave(binary()) :: binary() | nil
+  def wave(id), do: Repo.one(from m in Mix, where: m.id == ^id, select: m.wave)
+
+  @spec wave?(binary()) :: boolean()
+  def wave?(id), do: Repo.exists?(from m in Mix, where: m.id == ^id and not is_nil(m.wave))
+
+  @doc "Cache key for the actual levels, independent of path reuse and metadata edits."
+  @spec wave_version(binary()) :: String.t() | nil
+  def wave_version(id) do
+    Repo.one(
+      from m in Mix, where: m.id == ^id, select: fragment("encode(sha256(?), 'hex')", m.wave)
+    )
+  end
+
   @doc "Lock the mix row while changing its analysis or DJ division."
   @spec lock(binary()) :: Mix.t() | nil
   def lock(id), do: Repo.one(from m in Mix, where: m.id == ^id, lock: "FOR UPDATE")

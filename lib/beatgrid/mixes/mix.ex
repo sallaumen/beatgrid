@@ -23,6 +23,7 @@ defmodule Beatgrid.Mixes.Mix do
     field :dj, :string
     field :duration_ms, :integer
     field :audio_path, :string
+    field :wave, :binary, load_in_query: false
     field :description, :string
     field :status, Ecto.Enum, values: @statuses, default: :downloading
     field :error, :string
@@ -45,7 +46,13 @@ defmodule Beatgrid.Mixes.Mix do
   def changeset(mix, attrs) do
     mix
     |> cast(attrs, @fields)
+    |> reset_wave(attrs[:audio_path] || attrs["audio_path"])
     |> validate_required([:source, :source_url])
     |> unique_constraint(:source_url)
   end
+
+  # Releasing the audio preserves the trace. A new download replaces it even if
+  # its path is unchanged and the old trace was not loaded with the mix.
+  defp reset_wave(changeset, path) when is_binary(path), do: force_change(changeset, :wave, nil)
+  defp reset_wave(changeset, _), do: changeset
 end

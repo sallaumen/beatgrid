@@ -7,6 +7,7 @@ defmodule BeatgridWeb.AudioControllerTest do
   import Beatgrid.Factory
   import Mox
 
+  alias Beatgrid.Mixes
   alias Beatgrid.Operations
 
   setup :isolate_library_root
@@ -57,6 +58,25 @@ defmodule BeatgridWeb.AudioControllerTest do
     end)
 
     assert get(conn, ~p"/audio/#{track.id}/waveform").status == 404
+  end
+
+  test "serves only saved levels, even when the DJ has released the audio", %{conn: conn} do
+    mix = insert(:mix, audio_path: "cache.bin")
+    url = ~p"/sets-online/#{mix.id}/waveform"
+    assert get(conn, url).status == 404
+    assert get(conn, ~p"/sets-online/bad-id/waveform").status == 404
+
+    levels = <<0, 17, 255>>
+    assert :ok = Mixes.save_wave(mix.id, mix.audio_path, levels)
+    wave = get(conn, url)
+    assert response(wave, 200) == levels
+    assert get_resp_header(wave, "content-type") == ["application/octet-stream"]
+    assert get_resp_header(wave, "cache-control") == ["private, max-age=604800"]
+
+    assert {:ok, _} =
+             Mixes.update_mix(mix, %{audio_path: nil, audio_deleted_at: DateTime.utc_now(:second)})
+
+    assert response(get(conn, url), 200) == levels
   end
 
   @tag :tmp_dir

@@ -306,6 +306,87 @@ defmodule BeatgridWeb.MixLiveTest do
     refute html =~ "180:00"
   end
 
+  test "the final untitled chapter reaches the recording end even without an explicit stop", %{
+    conn: conn
+  } do
+    mix =
+      insert(:mix, status: :ready, duration_ms: 500_000, audio_path: "set.mp3", wave: <<0, 1>>)
+
+    insert(:mix_segment, mix: mix, title: "Início", start_ms: 0, end_ms: 396_000)
+    last = insert(:mix_segment, mix: mix, position: 1, start_ms: 396_000, end_ms: nil)
+    {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}")
+
+    marker = "[data-segment-marker][data-start-ms='396000'][data-end-ms='500000']"
+
+    assert has_element?(
+             view,
+             marker <> "[data-state=untitled][href='#segment-metadata-#{last.id}']"
+           )
+
+    assert has_element?(view, "[data-wave-untitled]", "1 sem título")
+    assert has_element?(view, "[data-seg][data-start-ms='396000'][data-end-ms='500000']", "1:44")
+  end
+
+  test "filtering out the next named chapter cannot extend an open chapter", %{conn: conn} do
+    mix = insert(:mix, status: :ready, duration_ms: 500_000)
+    insert(:mix_segment, mix: mix, start_ms: 0, end_ms: nil)
+    insert(:mix_segment, mix: mix, position: 1, title: "Fim", start_ms: 396_000, end_ms: 500_000)
+
+    {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}?revisao=sem_titulo")
+
+    assert has_element?(view, "[data-segment-marker][data-start-ms='0'][data-end-ms='396000']")
+    assert has_element?(view, "[data-seg][data-start-ms='0'][data-end-ms='396000']", "06:36")
+    refute has_element?(view, "[data-seg][data-start-ms='396000']")
+  end
+
+  test "an old recording gets one trace request, and wave events preserve the name editor", %{
+    conn: conn
+  } do
+    mix = insert(:mix, status: :ready, audio_path: "recording.mp3", duration_ms: 120_000)
+
+    seg =
+      insert(:mix_segment,
+        mix: mix,
+        title: nil,
+        artist: nil,
+        name_source: :fingerprint,
+        position: 0,
+        start_ms: 0,
+        end_ms: 120_000
+      )
+
+    {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}")
+    assert has_element?(view, "canvas[data-recording-wave][role=slider]")
+    assert has_element?(view, "#segment-name-#{seg.id}")
+    refute has_element?(view, "[data-state=untitled][data-via=true]")
+    {:ok, _again, _} = live(conn, ~p"/sets-online/#{mix.id}")
+    assert [_] = all_enqueued(worker: Beatgrid.Workers.MixWaveWorker)
+    send(view.pid, {:mix_progress, %{mix_id: mix.id, stage: "wave_failed"}})
+    assert has_element?(view, "[phx-click=retry_wave]")
+    :ok = Beatgrid.Mixes.save_wave(mix.id, mix.audio_path, <<1, 2, 3>>)
+    send(view.pid, {:mix_progress, %{mix_id: mix.id, stage: "wave_ready"}})
+    assert has_element?(view, "#mix-timeline[data-wave-url]")
+    assert has_element?(view, "#segment-name-#{seg.id}")
+    refute has_element?(view, "[phx-click=retry_wave]")
+  end
+
+  test "a retained trace without audio is navigable but cannot be played or split", %{conn: conn} do
+    mix =
+      insert(:mix,
+        status: :ready,
+        audio_path: nil,
+        audio_deleted_at: DateTime.utc_now() |> DateTime.truncate(:second),
+        duration_ms: 30_000,
+        wave: <<0, 1>>
+      )
+
+    {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}")
+    assert has_element?(view, "#mix-timeline[data-wave-url][data-readonly=true] canvas")
+    refute has_element?(view, "#mix-audio")
+    refute has_element?(view, "[data-mix-split]")
+    assert [] = all_enqueued(worker: Beatgrid.Workers.MixWaveWorker)
+  end
+
   test "shows the player bar + per-segment play buttons when audio is present", %{conn: conn} do
     mix = insert(:mix, status: :ready, audio_path: "/tmp/_Mixes/x.mp3", audio_deleted_at: nil)
     insert(:mix_segment, mix: mix, position: 0, start_ms: 0, end_ms: 60_000)
