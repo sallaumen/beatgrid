@@ -2635,6 +2635,32 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     refute Playback.quiet_mode_active?()
   end
 
+  for terminal <- ~w(track_ended deck_error) do
+    test "an old tab reporting #{terminal} cannot take the same track from the current tab",
+         %{conn: conn} do
+      {set, [track]} = set_with_tracks([{"Um", 100.0}])
+      first = open_console(conn, set)
+      second = open_console(conn, set)
+      start = %{"deck" => "a", "track_id" => track.id}
+
+      for view <- [first, second] do
+        render_click(view, "play_set")
+        render_hook(view, "deck_started", start)
+      end
+
+      pointer = %{track_id: track.id, set_id: set.id}
+      assert Playback.now_playing() == pointer
+
+      render_hook(first, unquote(terminal), Map.put(start, "was_playing", true))
+      assert Playback.now_playing() == pointer
+      assert Playback.quiet_mode_active?()
+
+      render_hook(second, "track_ended", start)
+      assert Playback.now_playing() == %{track_id: track.id, set_id: nil}
+      refute Playback.quiet_mode_active?()
+    end
+  end
+
   test "a deck report naming no real deck is ignored", %{conn: conn} do
     {set, [a, _b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
     view = open_console(conn, set)
