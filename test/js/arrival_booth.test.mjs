@@ -263,6 +263,8 @@ test("in Modo viagem a file that does not play makes room at the first C", t => 
   show(hook, "2", "Quebrada")
   key("c")
   assert.equal(toast.textContent, "“Quebrada” não toca. Chegou “Primeira”. C toca em seguida.")
+  key("c")
+  assert.deepEqual(queued, [], "a second C on the broken file is not an answer to the next one")
   tick(500)
   key("c")
   assert.deepEqual(queued, ["Primeira"])

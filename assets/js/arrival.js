@@ -57,7 +57,7 @@ export default {
       if (!button && name === "next" && this.waiting && trip()) {
         event.preventDefault()
         this.skipped = "“" + this.el.dataset.title + "” não toca. "
-        this.pushEvent("dismiss", {job: this.el.dataset.job})
+        this.swap("dismiss")
       }
       if (!visible(button) && !(trip() && name === "next" && button && !this.done && this.context().queue)) return
       event.preventDefault()
@@ -91,12 +91,7 @@ export default {
       if (this.done || this.pending || Date.now() - this.offered < offerMs) {
         this.tripMessage("Chegou “" + waiting + "”. " +
           (this.playable() && !this.done && !this.pending ? "C ainda toca “" + title + "”." : "Espera depois de “" + title + "”."))
-      } else {
-        // A C pressed while the songs change places, or too soon to have read the new name,
-        // was meant for the other one.
-        this.swapping = true
-        this.pushEvent("newest", {job: this.job}, () => setTimeout(() => { this.swapping = false }, 500))
-      }
+      } else this.swap("newest")
     }
     this.waiting = waiting
     this.last = last
@@ -190,6 +185,13 @@ export default {
     // Asking again does not buy it more time.
     this.leaveAt ||= Date.now() + offerMs
     this.expireLater(Math.max(0, this.leaveAt - Date.now()))
+  },
+
+  // A C pressed while the songs change places, or too soon to have read the new name,
+  // was meant for the other one.
+  swap(event) {
+    this.swapping = true
+    this.pushEvent(event, {job: this.el.dataset.job}, () => setTimeout(() => { this.swapping = false }, 500))
   },
 
   playable() { return this.context().queue && this.el.dataset.wave },
