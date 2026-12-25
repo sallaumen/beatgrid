@@ -170,6 +170,108 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
     assert next(opened, t, :c, ~w(d e)a) == :d
   end
 
+  describe "the armed record" do
+    # What the browser hears about `name` as the next record after the one on air.
+    defp arm(place, tracks, name, transition \\ %{"type" => "echo", "from_ms" => 180_000}) do
+      arm_in(~w(a b c)a, place, tracks, name, transition)
+    end
+
+    defp arm_in(names, place, tracks, name, transition \\ nil) do
+      hint = name && %{track: tracks[name], transition: transition}
+      Place.arm(place, hint, queue(tracks, names), "set", place.armed)
+    end
+
+    defp armed(place), do: name(place.armed)
+
+    setup %{tracks: t} do
+      {:arm, place} = t |> playing(:a, ~w(a b c)a) |> arm(t, :b)
+      %{place: Place.held_on(place, "b")}
+    end
+
+    test "is said once, and again only when it leaves another way", %{tracks: t, place: place} do
+      assert {:keep, ^place} = arm(place, t, :b)
+      assert {:arm, moved} = arm(place, t, :b, %{"type" => "cut", "from_ms" => 180_000})
+      assert moved.armed.deck == nil
+      assert {:arm, _} = arm(%{place | on_air: t.c.id}, t, :b)
+      assert {:arm, other} = arm(place, t, :c)
+      assert armed(other) == :c
+    end
+
+    test "is cleared once", %{tracks: t, place: place} do
+      assert {:clear, cleared} = arm(place, t, nil)
+      assert {:keep, %{armed: nil}} = arm(cleared, t, nil)
+    end
+
+    test "a passage spends it: the same record must be said again", %{tracks: t, place: place} do
+      assert {:arm, _} = place |> Place.spent() |> arm(t, :b)
+    end
+
+    test "a stopped or restarted booth holds nothing", %{tracks: t, place: place} do
+      assert Place.silent(place).armed == nil
+      assert Place.vacate(place).armed == nil
+      assert Place.open(place, queue(t, ~w(a b c)a)).armed == nil
+    end
+
+    test "a record the DJ loads over it stays while the passage is the same", %{
+      tracks: t,
+      place: place
+    } do
+      place = Place.substitute(place, t.e, "b")
+      assert armed(place) == :e
+      assert %{"from_ms" => 180_000, "to_ms" => nil} = place.armed.transition
+
+      # A cue edit moves the exit; the DJ's record stays and is told the new one.
+      assert {:arm, moved} = arm(place, t, :b, %{"type" => "echo", "from_ms" => 170_000})
+      assert armed(moved) == :e
+      assert moved.armed.transition["from_ms"] == 170_000
+      assert {:keep, _} = arm(moved, t, :b, %{"type" => "echo", "from_ms" => 170_000})
+
+      # Another planned record, or another record on air, is another passage.
+      assert {:arm, next} = arm(place, t, :c)
+      assert armed(next) == :c
+      assert {:arm, next} = arm(%{place | on_air: t.d.id}, t, :b)
+      assert armed(next) == :b
+    end
+
+    test "the DJ's record stays when the one it stands in for leaves the queue", %{
+      tracks: t,
+      place: place
+    } do
+      place = Place.substitute(place, t.e, "b")
+      assert {:arm, next} = arm_in(~w(a c)a, place, t, :c)
+      assert {armed(next), next.armed.planned_track_id} == {:e, t.c.id}
+
+      # Out of the library counts as gone, even with its seat still there.
+      quarantined = %{t | b: %{t.b | status: :quarantined}}
+      assert {:arm, next} = arm_in(~w(a b c)a, place, quarantined, :c)
+      assert armed(next) == :e
+    end
+
+    test "after a reconnect the DJ's record comes from the browser", %{tracks: t} do
+      place = playing(t, :a, ~w(a b c)a)
+      hint = %{track: t.b, transition: nil}
+      queue = queue(t, ~w(a b c)a)
+
+      chosen = %{
+        planned_track_id: t.b.id,
+        source_track_id: t.a.id,
+        set_id: "set",
+        delivery_id: t.e.id,
+        track: t.e
+      }
+
+      assert {:arm, back} = Place.arm(place, hint, queue, "set", chosen)
+      assert armed(back) == :e
+
+      assert {:arm, back} =
+               Place.arm(place, hint, queue, "set", %{chosen | source_track_id: t.c.id})
+
+      assert armed(back) == :b
+      assert {:arm, back} = Place.arm(place, hint, queue, "set", nil)
+      assert armed(back) == :b
+    end
+  end
+
   describe "ahead/4" do
     defp ahead(place, tracks, name, names, count) do
       for hint <- Place.ahead(place, queue(tracks, names), tracks[name], count) do
