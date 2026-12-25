@@ -238,6 +238,42 @@ defmodule BeatgridWeb.ImportsLiveTest do
   end
 
   @tag :tmp_dir
+  test "delete requires the online row and the revision named in the confirmation",
+       %{conn: conn, tmp_dir: root} do
+    t = insert(:track, source_playlist: "youtube", rel_path: "before.mp3")
+    hidden = insert(:track, source_playlist: "other")
+    {:ok, view, _} = live(conn, ~p"/importados")
+    button = "button[phx-click=delete][phx-value-id='#{t.id}']"
+    assert has_element?(view, "#{button}[data-confirm*='before.mp3']")
+    old = %{"id" => t.id, "version" => Beatgrid.Library.deletion_version(t)}
+    render_click(view, "delete", %{"id" => t.id})
+    assert Tracks.get(t.id)
+
+    render_click(view, "delete", %{
+      "id" => hidden.id,
+      "version" => Beatgrid.Library.deletion_version(hidden)
+    })
+
+    assert Tracks.get(hidden.id)
+    File.write!(Path.join(root, "after.mp3"), "replacement")
+    {:ok, _} = Tracks.update(t, %{rel_path: "after.mp3"})
+    view |> element(button) |> render_click()
+    assert has_element?(view, "#flash-error", "Confira o arquivo")
+    assert has_element?(view, "#{button}[data-confirm*='after.mp3']")
+    render_click(view, "delete", old)
+    render_patch(view, ~p"/importados?origem=local")
+    current = Tracks.get(t.id)
+
+    render_click(view, "delete", %{
+      "id" => t.id,
+      "version" => Beatgrid.Library.deletion_version(current)
+    })
+
+    assert Tracks.get(t.id).rel_path == "after.mp3"
+    assert File.read!(Path.join(root, "after.mp3")) == "replacement"
+  end
+
+  @tag :tmp_dir
   test "apagar avisa quando o arquivo não pôde ser removido", %{conn: conn, tmp_dir: root} do
     # A directory at the track's path makes File.rm fail, like a locked file would.
     File.mkdir_p!(Path.join(root, "_Inbox/preso.mp3"))
@@ -251,7 +287,7 @@ defmodule BeatgridWeb.ImportsLiveTest do
       )
 
     {:ok, view, _} = live(conn, ~p"/importados")
-    render_click(view, "delete", %{"id" => t.id})
+    view |> element("button[phx-click=delete][phx-value-id='#{t.id}']") |> render_click()
 
     assert has_element?(view, "#flash-error", "Não foi possível apagar a faixa.")
     assert Tracks.get(t.id)

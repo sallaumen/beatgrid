@@ -470,27 +470,27 @@ defmodule BeatgridWeb.TrackLive do
     {:noreply, assign(socket, toast: nil)}
   end
 
-  # Permanent delete (file + DB row). The `data-confirm` on the button guards it;
-  # there is no undo, so we return to the originating screen afterwards. Re-fetch first
-  # so a double-fire (already deleted) just navigates instead of crashing.
-  def handle_event("delete_track", _params, socket) do
-    case Tracks.get(socket.assigns.track.id) do
-      nil ->
-        {:noreply, push_navigate(socket, to: socket.assigns.origin.path)}
+  # Keep the snapshot shown to the DJ. A fresh lookup could silently follow a rename.
+  def handle_event("delete_track", %{"version" => version}, socket) do
+    case Library.hard_delete(socket.assigns.track, version) do
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Faixa apagada.")
+         |> push_navigate(to: socket.assigns.origin.path)}
 
-      track ->
-        case Library.hard_delete(track) do
-          {:ok, _} ->
-            {:noreply,
-             socket
-             |> put_flash(:info, "Faixa apagada.")
-             |> push_navigate(to: socket.assigns.origin.path)}
+      {:error, code} when code in [:source_missing, :source_changed] ->
+        {:noreply,
+         socket
+         |> reload()
+         |> assign(toast: {:error, "A faixa mudou. Confira o arquivo antes de apagar."})}
 
-          {:error, _reason} ->
-            {:noreply, assign(socket, toast: {:error, "Não foi possível apagar a faixa."})}
-        end
+      {:error, _reason} ->
+        {:noreply, assign(socket, toast: {:error, "Não foi possível apagar a faixa."})}
     end
   end
+
+  def handle_event("delete_track", _, socket), do: {:noreply, socket}
 
   @impl true
   def handle_info(
@@ -1639,7 +1639,8 @@ defmodule BeatgridWeb.TrackLive do
                   <button
                     type="button"
                     phx-click="delete_track"
-                    data-confirm="Apagar esta faixa de vez? O arquivo sai do disco e não tem volta."
+                    phx-value-version={Library.deletion_version(@track)}
+                    data-confirm={"Apagar “#{@track.rel_path}” de vez? O arquivo sai do disco e não tem volta."}
                     class="rounded-md border border-coral/40 px-2.5 py-1 text-[11px] font-semibold text-coral hover:bg-coral/10"
                   >
                     Apagar definitivamente
