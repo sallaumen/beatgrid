@@ -1,11 +1,12 @@
 defmodule Beatgrid.Workers.DedupWorkerTest do
-  use Beatgrid.DataCase, async: true, oban: true
+  # Not async: the search records itself in Settings, whose cache belongs to the whole
+  # node. An async test reading any setting would refill it from its own transaction.
+  use Beatgrid.DataCase, async: false, oban: true
 
   alias Beatgrid.Dedup
   alias Beatgrid.Workers.DedupWorker
 
-  # The search records itself in Settings. The cached copy of that row is read
-  # only here and by the (synchronous) screen tests, and must not outlive the test.
+  # The cached copy of that row must not outlive the test.
   setup do
     on_exit(fn -> Beatgrid.Settings.invalidate() end)
   end
