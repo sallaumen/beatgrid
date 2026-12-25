@@ -36,6 +36,20 @@ defmodule Beatgrid.YouTube.YtDlpTest do
       assert b.upload_date == nil
     end
 
+    test "the artist comes from YouTube Music, never from another channel's name" do
+      line = "abc\tRindo à Toa\thttps://y/abc\t1\t20200101\t"
+
+      for {credits, artist} <- [
+            {"NA\tFalamansa - Topic", "Falamansa"},
+            {"Falamansa\tForró Stream", "Falamansa"},
+            {"NA\tForró Stream", nil},
+            {"NA\tNA", nil}
+          ] do
+        assert [%{title: "Rindo à Toa", views: 1, artist: ^artist}] =
+                 YtDlp.parse(line <> credits, "/inbox")
+      end
+    end
+
     test "views não-numérico vira nil" do
       out = "abc\tT\thttps://y/abc\t123abc\t20200115\n"
       assert [item] = YtDlp.parse(out, "/inbox")
@@ -136,6 +150,23 @@ defmodule Beatgrid.YouTube.YtDlpTest do
       assert {:ok, [item]} = YtDlp.download("https://youtu.be/ZvODpklNB2c", dir)
       assert item.title == "Djavan - Sina"
       assert item.path == Path.join(dir, "abc.mp3")
+    end
+
+    test "asks yt-dlp who recorded the song", %{tmp_dir: dir} do
+      # Fills in the template it is given, as yt-dlp does.
+      fake(dir, """
+      for arg; do
+        case "$arg" in after_move:*)
+          printf '%s\\n' "${arg#after_move:}" | sed \\
+            -e 's/%(id)s/abc/' -e 's/%(title)s/Rindo à Toa/' -e 's/%(webpage_url)s/url/' \\
+            -e 's/%(view_count)s/1/' -e 's/%(upload_date)s/20200101/' \\
+            -e 's/%(artist)s/NA/' -e 's/%(channel)s/Falamansa - Topic/' ;;
+        esac
+      done
+      """)
+
+      assert {:ok, [%{title: "Rindo à Toa", artist: "Falamansa"}]} =
+               YtDlp.download("https://youtu.be/ZvODpklNB2c", dir)
     end
 
     test "an explicit playlist can only be listed, never passed to a single download", %{
