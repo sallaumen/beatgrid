@@ -95,6 +95,13 @@ async function closeSetReceipt(browser, first) {
   await versions.focus();
   await page.keyboard.press('Tab');
   assert.ok(await alternate.evaluate(el => el === document.activeElement && el.required));
+  assert.ok(await alternate.evaluate(el => {
+    const field = el.getBoundingClientRect();
+    const clip = el.form.getBoundingClientRect();
+    const css = getComputedStyle(el);
+    const ring = parseFloat(css.outlineOffset) + parseFloat(css.outlineWidth);
+    return field.left - clip.left >= ring && clip.right - field.right >= ring;
+  }), 'The scrollable review leaves the focus ring visible');
   await alternate.fill('https://youtu.be/aaaaaaaaaaa');
   await versions.selectOption('eeeeeeeeeee');
   assert.ok(await alternate.isHidden());

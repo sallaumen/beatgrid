@@ -23,7 +23,7 @@ defmodule BeatgridWeb.PlaylistSetReview do
       id="playlist-set-versions"
       phx-hook=".PlaylistLinks"
       phx-submit="confirm_playlist_set"
-      class="mt-2 min-h-0 space-y-2 overflow-y-auto"
+      class="-mx-1 mt-2 min-h-0 space-y-2 overflow-y-auto px-1 pb-1"
     >
       <input type="hidden" name="review_id" value={@review_id} />
       <h3 class="text-body font-semibold">Versões para o set</h3>
