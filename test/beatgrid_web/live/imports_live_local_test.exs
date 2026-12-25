@@ -446,6 +446,17 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
     matches = Tracks.present_track_ids_by_hashes(hashes)
     [id] = matches[first["sha256"]]
 
+    assert :ok = Playback.activate_quiet_mode()
+
+    try do
+      assert is_nil(Playback.now_playing().track_id)
+      view |> element("#local-first-pair") |> render_click()
+      assert has_element?(view, "#local-pair [role=alert]", "Áudio em uso")
+      assert Sets.list() == []
+    after
+      Playback.deactivate_quiet_mode()
+    end
+
     Playback.set_now_playing(%{track_id: id})
 
     try do

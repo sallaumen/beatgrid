@@ -48,7 +48,7 @@ defmodule Beatgrid.Playback.QuietMode do
      %{
        owners: %{},
        hold: nil,
-       lost?: false,
+       lost_until: nil,
        grace_ms: Keyword.get_lazy(opts, :grace_ms, &grace_ms/0),
        controller: Keyword.get(opts, :controller),
        scope: Keyword.get(opts, :scope)
@@ -70,11 +70,11 @@ defmodule Beatgrid.Playback.QuietMode do
   def handle_call(:active?, _from, state), do: {:reply, paused?(state), state}
 
   def handle_call(:sounding?, _from, state),
-    do: {:reply, state.owners != %{} or (state.hold != nil and state.lost?), state}
+    do: {:reply, state.owners != %{} or recent_disconnect?(state.lost_until), state}
 
   def handle_call(:hold, _from, state) do
     if not paused?(state), do: controller(state).pause(scope(state))
-    {result, state} = hold_claim(%{state | lost?: false})
+    {result, state} = hold_claim(state)
     {:reply, result, state}
   end
 
@@ -101,10 +101,20 @@ defmodule Beatgrid.Playback.QuietMode do
 
       {ref, owners} ->
         Process.demonitor(ref, [:flush])
-        state = %{state | owners: owners, lost?: lost?}
+        # Another window can stop while the disconnected player is still
+        # sounding. Only the disconnect starts its protection interval.
+        lost_until =
+          if lost?,
+            do: System.monotonic_time(:millisecond) + state.grace_ms,
+            else: state.lost_until
+
+        state = %{state | owners: owners, lost_until: lost_until}
         if owners == %{}, do: hold_claim(state), else: {:ok, state}
     end
   end
+
+  defp recent_disconnect?(nil), do: false
+  defp recent_disconnect?(until), do: System.monotonic_time(:millisecond) < until
 
   defp paused?(state), do: state.owners != %{} or state.hold != nil
 
