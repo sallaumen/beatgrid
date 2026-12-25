@@ -92,6 +92,63 @@ try {
     await page.locator('#night-play').waitFor();
     await booth.close();
 
+    // A plan by itself is never evidence of a broadcast. The review re-reads
+    // local entries on each open, even with the portrait already mounted.
+    const after = page.locator('#night-after-open');
+    await after.click();
+    assert.match(await page.locator('#night-after-empty').innerText(), /Discotecagem[\s\S]*navegador/);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => {
+      const first = {id: 'a', title: 'Saída'}, second = {id: 'b', title: 'Chegada'};
+      const other = {id: 'c', title: 'Pedido <b>da pista</b>'};
+      const run = {
+        at: 1, name: 'Ensaio', plan: [first, second],
+        plays: [{...first, at: 1}, {...other, at: 2}],
+        scores: [{at: 3, points: -4, where: 'Saída → Pedido', reason: 'Silêncio'}],
+      };
+      localStorage.setItem('beatgrid:after:v1:test', JSON.stringify(run));
+      localStorage.setItem('beatgrid:after:v1:earlier', JSON.stringify({
+        ...run, name: 'Baile de sexta no Galpão', at: 0,
+      }));
+    });
+    await after.press('Enter');
+    await page.locator('#night-after-review').getByText('Silêncio').waitFor();
+    assert.equal((await page.locator('#night-after-diff').innerText()).trim(), 'Só mudanças');
+    await page.locator('#night-after-jump').press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'night-after-missing');
+    for (const narrow of [375, 320]) {
+      await page.setViewportSize({width: narrow, height: 660});
+      assert.ok(await page.locator('#night-after').evaluate(dialog => {
+        const panes = [dialog, ...dialog.querySelectorAll('section')];
+        const {left, right} = dialog.getBoundingClientRect();
+        const controls = dialog.querySelectorAll('button, select, .after-label');
+        return panes.every(pane => pane.scrollHeight <= pane.clientHeight + 1) &&
+          dialog.querySelector('kbd').offsetWidth > 0 && dialog.scrollWidth === dialog.clientWidth &&
+          [...controls].every(control => {
+            const rect = control.getBoundingClientRect();
+            return rect.left >= left && rect.right <= right;
+          });
+      }), `long option must not widen the dialog at ${narrow}px`);
+    }
+    const picker = page.locator('#night-after-select');
+    await picker.selectOption({ index: 1 });
+    assert.match(await page.locator('#night-after-count').innerText(), /Baile de sexta no Galpão/);
+    await picker.selectOption({ index: 0 });
+    await page.setViewportSize({width, height});
+    await page.locator('#night-after-diff').press('Enter');
+    assert.equal(await page.locator('#night-after-plays li:visible').count(), 1);
+    assert.match(await page.locator('#night-after-plays').innerText(), /Pedido <b>da pista<\/b>/);
+    assert.match(await page.locator('#night-after-missing').innerText(), /Chegada/);
+    page.once('dialog', d => d.accept());
+    await page.locator('#night-after-forget').click();
+    await page.waitForFunction(() => document.querySelectorAll('#night-after-select option').length === 1);
+    assert.match(await page.locator('#night-after-select option').innerText(), /Baile de sexta/);
+    page.once('dialog', d => d.accept());
+    await page.locator('#night-after-forget').click();
+    await page.locator('#night-after-empty').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'night-after-open');
+
     const download = page.waitForEvent('download');
     await save.click();
     assert.equal((await download).suggestedFilename(), 'baile-de-sao-joao.png');
