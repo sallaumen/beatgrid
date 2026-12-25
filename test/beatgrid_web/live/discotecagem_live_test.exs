@@ -1605,6 +1605,33 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     refute_push_event(remounted, "dj_hint", %{})
   end
 
+  test "a reconnect keeps the DJ's record when the one it stood in for left the queue meanwhile",
+       %{conn: conn} do
+    {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Três", 106.0}])
+    manual = insert(:track, status: :present, tag_title: "Escolha do DJ", duration_ms: 90_000)
+    {manual_id, c_id} = {manual.id, c.id}
+    :ok = Sets.remove(set, b)
+    view = open_console(conn, set)
+
+    render_hook(view, "console_resync", %{
+      "decks" => %{"a" => a.id, "b" => manual.id},
+      "deck" => "a",
+      "playing_track_id" => a.id,
+      "set_id" => set.id,
+      "auto" => true,
+      "has_hint" => true,
+      "manual_hint" => %{
+        "deck" => "b",
+        "track_id" => manual.id,
+        "planned_track_id" => b.id,
+        "source_track_id" => a.id,
+        "set_id" => set.id
+      }
+    })
+
+    assert_push_event(view, "dj_hint", %{track: %{id: ^manual_id}, planned_track_id: ^c_id})
+  end
+
   test "removing the only successor never arms the playing track as its own next track", %{
     conn: conn
   } do
