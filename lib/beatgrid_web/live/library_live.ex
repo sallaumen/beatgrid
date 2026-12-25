@@ -2429,12 +2429,13 @@ defmodule BeatgridWeb.LibraryLive do
               <span
                 :for={tag <- track.tags}
                 class={[
-                  "max-w-28 truncate rounded-xs px-1 text-caption",
+                  "rounded-xs px-1 text-caption",
                   if(Health.defect_tag?(tag),
-                    do: "bg-coral/15 text-coral-soft",
-                    else: "bg-white/6 text-ink-secondary"
+                    do: "-order-1 shrink-0 bg-coral/15 text-coral-soft",
+                    else: "max-w-28 truncate bg-white/6 text-ink-secondary"
                   )
                 ]}
+                data-defect={Health.defect_tag?(tag)}
                 title={"Tag #{tag}"}
               >
                 {tag}
