@@ -204,9 +204,14 @@ class Station:
                 print("Banco de antes da atualização:", self.previous)
                 print("Para atualizar, repita o comando.")
                 return None
+            if phase == "committed":
+                # The booth may already have written. Never undo after this boundary.
+                require(swapped, "Os bancos mudaram.")
+                self.finish()
+                return True
             head = self.git("rev-parse", "HEAD")
             opened = data.get("opened")
-            if (current == self.original_id and phase != "committed" and opened and head != self.old
+            if (current == self.original_id and opened and head != self.old
                     and (head != self.new or self.state() != opened)):
                 # bin/dev ran the new version on the original database, which it migrates by
                 # itself. The old code does not know that schema.
@@ -218,11 +223,6 @@ class Station:
                 return None
             require(head in (self.old, self.new), "A versão mudou.")
             require(current == self.original_id or swapped, "Os bancos mudaram.")
-            if phase == "committed":
-                # The booth may already have written. Never undo after this boundary.
-                require(swapped, "Os bancos mudaram.")
-                self.finish()
-                return True
             self.switching = swapped
             self.changed = phase in ("update", "build", "migrate", "activate", "boot", "verify")
             self.rollback()
@@ -627,7 +627,11 @@ class Station:
             if saved.is_dir() or rel not in self.existed:
                 require(not dest.is_symlink() and not saved.is_symlink(), "Pasta compartilhada.")
                 if dest.exists():
-                    dest.rename(self.run_dir / ("failed-" + dest.name))
+                    # A way back that stopped here may have left one already.
+                    failed = self.run_dir / ("failed-" + dest.name)
+                    while failed.exists():
+                        failed = failed.with_name(failed.name + "+")
+                    dest.rename(failed)
                 if saved.is_dir():
                     saved.rename(dest)
                 if dest.parent.is_dir():
@@ -680,7 +684,7 @@ class Station:
                 continue
             name = self.spare(folder, data)
             builds = [path for path in sorted(folder.iterdir()) if path.is_dir() and not path.is_symlink()
-                      and re.fullmatch("(failed-)?(deps|_build|assets)", path.name)]
+                      and re.fullmatch(r"(failed-)?(deps|_build|assets)\+*", path.name)]
             if name or builds:
                 size = sum(os.lstat(os.path.join(where, file)).st_size for path in builds
                            for where, _, files in os.walk(path) for file in files)
@@ -747,8 +751,9 @@ class Station:
             print("Falha ao " + STEPS[self.stage].lower() + ". " + reason, flush=True)
             try:
                 self.stop()
-                if self.pending.exists() and json.loads(self.pending.read_text())["phase"] == "committed":
-                    print("A versão nova foi conferida. Repita o comando para concluir a abertura.")
+                closed = (self.run_dir / "closed.json").exists()
+                if closed or self.pending.exists() and json.loads(self.pending.read_text())["phase"] == "committed":
+                    print("A versão nova foi conferida e está pronta. Abra a cabine com bin/dev.")
                     return False
                 self.rollback()
                 if self.pending.exists():

@@ -285,6 +285,48 @@ class RecoveryTest(unittest.TestCase):
         git(self.author, "commit", "-qm", "next")
         git(self.author, "push", "-q", "origin", "main")
 
+    def test_a_window_closed_as_the_update_finishes_does_not_undo_it(self):
+        app = self.station()
+        finish = app.finish
+
+        def closing(*phase):
+            finish(*phase)
+            raise KeyboardInterrupt
+
+        app.finish = closing
+        result, output = self.attempt(app)
+        self.assertIs(result, False)
+        self.assertIn("A versão nova foi conferida", output)
+        self.assertNotEqual((self.names["beatgrid_dev"], git(self.root, "rev-parse", "HEAD")), ("100", self.old))
+
+    def test_a_finished_update_does_not_mind_code_pulled_since(self):
+        app = self.station()
+        app.finish = Mock(side_effect=Outage)
+        with self.assertRaises(Outage):
+            self.attempt(app)
+        self.publish("a.ex", "newer")
+        git(self.root, "pull", "-q")
+        self.assertIs(self.attempt(self.station())[0], True)
+        self.assertNotEqual(self.names["beatgrid_dev"], "100")
+
+    def test_a_way_back_cut_between_two_folders_ends_after_the_old_version_was_opened(self):
+        app = self.station()
+        app.verify = Mock(side_effect=Refusal("changed"))
+        rename, folder = Path.rename, app.run_dir / "failed-deps"
+
+        def cut(path, target):
+            rename(path, target)
+            if Path(target) == folder:
+                raise Outage()
+
+        with patch.object(Path, "rename", cut), self.assertRaises(Outage):
+            self.attempt(app)
+        (folder / "phoenix").mkdir()
+        (self.root / "deps").mkdir()  # bin/dev fetched them again.
+        result, output = self.attempt(self.station())
+        self.assertIsNone(result, output)
+        self.assertEqual(git(self.root, "rev-parse", "HEAD"), self.old)
+
     def test_nothing_new_leaves_the_booth_alone(self):
         self.assertIs(self.attempt(self.station())[0], True)
         before = dict(self.names)
