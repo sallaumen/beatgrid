@@ -59,6 +59,8 @@
 #arrival [data-action]:hover { filter: brightness(1.12); }
 #arrival kbd { color: inherit; }
 #arrival-confirmation p { flex-basis: 100%; }
+#arrival-confirmation #arrival-when { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+#arrival-when:empty { display: none; }
 #arrival:not([data-done]) #arrival-confirmation p { color: var(--amber); }
 #arrival:not([data-mode="queue"]) [data-action="next"],
 #arrival:not([data-mode="booth"]) .arrival-no-set,

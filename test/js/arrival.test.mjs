@@ -30,7 +30,7 @@ for (const remount of [false, true]) test("remount=" + remount + " offline Undo 
     "dj-audio-a": {paused: false, ended: false}, "dj-booth": desk, "dj-console": {dataset: {setId: "dance"}},
     "arrival-confirmation": panel,
     "dj-queue-track-song": {
-      matches: () => false,
+      dataset: {position: "2"}, isConnected: true, matches: () => false,
       querySelector: () => ({dataset: {loadedDeck: "b"}}),
     },
   }

@@ -21,7 +21,7 @@ import {markPlanned, mountHandoff} from "./booth_tools.js"
 import {lyricStepDeck, needleMs, stepLine} from "./lyric_step.js"
 import {mountPassageScore} from "./passage_score_view.js"
 import {scorePassage} from "./passage_score.js"
-import {boothCountdown} from "./passage_clock.js"
+import {boothCountdown, requestClock} from "./passage_clock.js"
 import {mountShowTimeline, mountShowHistory} from "./show_timeline.js"
 import {createPlacar, effectScorer, passageLance} from "./placar.js"
 import {mountPlacar} from "./placar_view.js"
@@ -30,7 +30,7 @@ import {mountRecordMap} from "./record_map.js"
 import {loadPeaks, mountDeckWave} from "./waveform.js"
 import {mountProfileDraw} from "./fx_profile_panel.js"
 import {gridPhase, mountFxBooth} from "./fx_booth.js"
-import {fmt} from "./paint.js"
+import {fmt, paintText} from "./paint.js"
 import {createReserve} from "./reserve.js"
 import {createSetSession} from "./set_session.js"
 
@@ -1019,9 +1019,13 @@ export const DjConsole = {
 
   // O mesmo texto vale pro card do mixer e pro overlay da viagem.
   paintCountdown(snapshot) {
-    const {text, color, label, time} = boothCountdown({
+    const countdown = boothCountdown({
       hint: this.session.next, engine: this.engine, roomMissing: this.outputs.roomMissing, snapshot,
     })
+    const {text, color, label, time} = countdown
+    // The request card outlives this page's patches: arrival.js puts the line there and names the song.
+    const when = byId("arrival-when")
+    if (when) paintText(when, requestClock(countdown, this.session.next, when.dataset.track))
     const clock = byId("dj-passage-clock")
     if (clock.hidden !== !time) clock.hidden = !time
     if (time) {
