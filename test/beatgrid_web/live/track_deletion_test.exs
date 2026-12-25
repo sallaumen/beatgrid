@@ -1,0 +1,98 @@
+defmodule BeatgridWeb.TrackDeletionTest do
+  use BeatgridWeb.ConnCase, async: false, oban: true
+
+  import Beatgrid.Factory
+  import Phoenix.LiveViewTest
+
+  alias Beatgrid.Library.{FileInfo, Tracks}
+
+  @moduletag :tmp_dir
+  setup :isolate_library_root
+
+  for screen <- [:detail, :imports] do
+    test "#{screen} preserves a same-size replacement made after the warning without a scan", %{
+      conn: conn,
+      tmp_dir: root
+    } do
+      path = Path.join(root, "take.mp3")
+      File.write!(path, "AAAA")
+
+      track =
+        insert(:track,
+          source_playlist: "youtube",
+          rel_path: "take.mp3",
+          filename: "take.mp3",
+          file_size_bytes: 4,
+          content_sha256: FileInfo.sha256(path),
+          analyzed_at: ~U[2026-01-01 00:00:00Z]
+        )
+
+      {route, event} = screen_path(unquote(screen), track)
+      {:ok, view, _} = live(conn, route)
+      prepare = "button[phx-click=prepare_delete]"
+      confirm = "button[phx-click=#{event}]"
+
+      if has_element?(view, prepare) do
+        view |> element(prepare) |> render_click()
+        assert has_element?(view, "[role=alertdialog]", "take.mp3")
+      else
+        assert has_element?(view, "#{confirm}[data-confirm*='take.mp3']")
+      end
+
+      # An external writer keeps the path, inode and byte count. Only the bytes change.
+      File.write!(path, "BBBB")
+      view |> element(confirm) |> render_click()
+
+      assert {File.read(path), Tracks.get(track.id) != nil} == {{:ok, "BBBB"}, true}
+      assert render(view) =~ "Confira o arquivo antes de apagar."
+
+      # A retry must not turn the stale title into consent for the replacement.
+      view |> element(prepare) |> render_click()
+      refute has_element?(view, "[role=alertdialog]")
+      assert render(view) =~ "Confira o arquivo antes de apagar."
+      assert render(view) =~ "refaça a varredura da biblioteca"
+      assert File.read!(path) == "BBBB"
+      assert Tracks.get(track.id)
+    end
+
+    test "#{screen} rejects a cancelled confirmation even when the same warning is open again", %{
+      conn: conn,
+      tmp_dir: root
+    } do
+      path = Path.join(root, "take.mp3")
+      File.write!(path, "AAAA")
+
+      track =
+        insert(:track,
+          source_playlist: "youtube",
+          rel_path: "take.mp3",
+          filename: "take.mp3",
+          content_sha256: FileInfo.sha256(path)
+        )
+
+      {route, event} = screen_path(unquote(screen), track)
+      {:ok, view, _} = live(conn, route)
+      prepare = "#prepare-delete-#{track.id}"
+      view |> element(prepare) |> render_click()
+
+      [token] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("button[phx-click=#{event}]")
+        |> LazyHTML.attribute("phx-value-token")
+
+      view |> element("#cancel-delete") |> render_click()
+      refute has_element?(view, "[role=alertdialog]")
+      view |> element(prepare) |> render_click()
+      assert has_element?(view, "[role=alertdialog]")
+      render_click(view, event, %{"id" => track.id, "token" => token})
+      refute has_element?(view, "[role=alertdialog]")
+      assert Tracks.get(track.id)
+      assert File.read(path) == {:ok, "AAAA"}
+    end
+  end
+
+  defp screen_path(:detail, track), do: {~p"/track/#{track.id}", "delete_track"}
+  defp screen_path(:imports, _track), do: {~p"/importados", "delete"}
+end

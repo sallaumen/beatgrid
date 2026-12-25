@@ -228,7 +228,13 @@ defmodule Beatgrid.LibraryMoveTest do
       path = Path.join(root, "Forró/Trio - Xote.mp3")
       File.write!(path, "the only copy")
       kept = insert(:track, rel_path: "Forró/Trio - Xote.mp3", filename: "Trio - Xote.mp3")
-      old = insert(:track, rel_path: "Forró/trio - xote.mp3", filename: "trio - xote.mp3")
+
+      old =
+        insert(:track,
+          rel_path: "Forró/trio - xote.mp3",
+          filename: "trio - xote.mp3",
+          content_sha256: Library.FileInfo.sha256(path)
+        )
 
       assert {:error, _shared} = Library.quarantine(old)
       assert {:error, _shared} = Library.quarantine_by_hand(old, Ecto.UUID.generate())
@@ -360,6 +366,30 @@ defmodule Beatgrid.LibraryMoveTest do
     end
 
     @tag :tmp_dir
+    test "a player keeps the levelled file when a gain from before the upgrade is undone", %{
+      tmp_dir: root
+    } do
+      batch = Uniq.UUID.uuid7()
+      {:ok, track} = Beatgrid.Loudness.apply_gain(movable_track!(root), batch_id: batch)
+      [gain] = Operations.list_by(batch_id: batch, kind: :gain)
+
+      # Every gain applied before migration 20261225031000 looks like this.
+      gain
+      |> Ecto.Changeset.change(recording_sha256: nil, source_sha256: nil, recorded_order: nil)
+      |> Beatgrid.Repo.update!()
+
+      assert_keeps_playing_file(root, track, batch)
+    end
+
+    @tag :tmp_dir
+    test "a player keeps the levelled file filed under a genre after its gain", %{tmp_dir: root} do
+      batch = Uniq.UUID.uuid7()
+      {:ok, gained} = Beatgrid.Loudness.apply_gain(movable_track!(root), batch_id: batch)
+      {:ok, filed, _} = Library.move_to_folder(gained, "forro")
+      assert_keeps_playing_file(root, filed, batch)
+    end
+
+    @tag :tmp_dir
     test "does not come back when its filing was undone before the gain", %{tmp_dir: root} do
       track = movable_track!(root)
       assert {:ok, moved, filing} = Library.move_to_folder(track, "forro")
@@ -412,7 +442,13 @@ defmodule Beatgrid.LibraryMoveTest do
       File.write!(Path.join(root, "Forró/x.mp3"), "bytes")
 
       %{
-        track: insert(:track, rel_path: "Forró/x.mp3", filename: "x.mp3", genre_folder: "forro")
+        track:
+          insert(:track,
+            rel_path: "Forró/x.mp3",
+            filename: "x.mp3",
+            genre_folder: "forro",
+            content_sha256: Library.FileInfo.sha256(Path.join(root, "Forró/x.mp3"))
+          )
       }
     end
 
@@ -459,6 +495,19 @@ defmodule Beatgrid.LibraryMoveTest do
       assert {:error, :quarantined} = Library.rename_reviewed(held, "y.mp3")
       assert {:error, :quarantined} = Library.relocate(held, "Forró/x.mp3", "forro")
       assert Tracks.get(held.id).rel_path == "_Quarantine/x.mp3"
+    end
+  end
+
+  defp assert_keeps_playing_file(root, track, batch) do
+    playing = File.read!(Path.join(root, track.rel_path))
+    Beatgrid.Playback.activate_quiet_mode()
+
+    try do
+      assert {:ok, %{undone: 1}} = Operations.undo_batch(batch)
+      path = track.id |> Tracks.get() |> Beatgrid.Loudness.playing_path("#{byte_size(playing)}")
+      assert File.read!(path) == playing
+    after
+      Beatgrid.Playback.deactivate_quiet_mode()
     end
   end
 end

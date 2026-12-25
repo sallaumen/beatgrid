@@ -22,6 +22,8 @@ defmodule Beatgrid.Library.Track do
 
   schema "tracks" do
     field :playback_id, :string, virtual: true
+    # Passed only with the result of an adoption, never reconstructed from the latest row.
+    field :adoption_id, Uniq.UUID, virtual: true
     field :rel_path, :string
     field :filename, :string
     field :content_sha256, :string

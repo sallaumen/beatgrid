@@ -13,7 +13,7 @@ defmodule BeatgridWeb.ImportsLive do
   alias Beatgrid.Spotify.Playlist
   alias Beatgrid.YouTube
   alias Beatgrid.YouTube.{Link, Playlists, Preview}
-  alias BeatgridWeb.{LocalImportComponent, TrackNavigation}
+  alias BeatgridWeb.{DeletionPrompt, LocalImportComponent, TrackNavigation}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -27,6 +27,7 @@ defmodule BeatgridWeb.ImportsLive do
      socket
      |> assign(
        page_title: "Importações",
+       deletion: nil,
        online_route: ~p"/importados",
        local_route: ~p"/importados?origem=local",
        local_batch: nil,
@@ -54,7 +55,13 @@ defmodule BeatgridWeb.ImportsLive do
 
     {:noreply,
      socket
-     |> assign(mode: :local, audition_id: nil, local_batch: batch, local_route: route)
+     |> assign(
+       mode: :local,
+       deletion: nil,
+       audition_id: nil,
+       local_batch: batch,
+       local_route: route
+     )
      |> load_local_job()}
   end
 
@@ -71,6 +78,7 @@ defmodule BeatgridWeb.ImportsLive do
      socket
      |> assign(
        mode: :online,
+       deletion: nil,
        batch: batch,
        online_route: online_route,
        download_filter:
@@ -553,24 +561,43 @@ defmodule BeatgridWeb.ImportsLive do
   end
 
   def handle_event(
-        "delete",
+        "prepare_delete",
         %{"id" => id, "version" => version},
         %{assigns: %{mode: :online}} = socket
       ) do
-    socket =
-      with %{} = track <- visible_import(socket.assigns, id),
-           {:ok, _deleted} <- Library.hard_delete(track, version) do
-        socket
-      else
-        nil -> changed_import(socket)
-        {:error, code} when code in [:source_missing, :source_changed] -> changed_import(socket)
-        {:error, _} -> put_flash(socket, :error, "Não foi possível apagar a faixa.")
-      end
-
-    {:noreply, load(socket)}
+    with %{} = track <- visible_import(socket.assigns, id),
+         {:ok, prompt} <- Library.prepare_deletion(track, version) do
+      {:noreply, assign(socket, deletion: prompt)}
+    else
+      error -> deletion_error(socket, error)
+    end
   end
 
-  def handle_event("delete", _, socket), do: {:noreply, socket}
+  def handle_event(
+        "delete",
+        %{"id" => id, "token" => token},
+        %{assigns: %{mode: :online, deletion: %{id: id, token: token} = prompt}} = socket
+      ) do
+    socket = assign(socket, deletion: nil)
+
+    with %{} = track <- visible_import(socket.assigns, id),
+         {:ok, _deleted} <- Library.hard_delete(track, prompt) do
+      {:noreply, load(socket)}
+    else
+      error -> deletion_error(socket, error)
+    end
+  end
+
+  def handle_event(event, _, socket)
+      when event in ~w(prepare_delete cancel_delete delete),
+      do: {:noreply, assign(socket, deletion: nil)}
+
+  defp deletion_error(socket, nil), do: deletion_error(socket, {:error, :source_missing})
+
+  defp deletion_error(socket, {:error, reason}) do
+    socket = socket |> assign(deletion: nil) |> load()
+    {:noreply, put_flash(socket, :error, DeletionPrompt.error_message(reason))}
+  end
 
   defp visible_import(assigns, id) do
     Enum.find(assigns.singles, &(&1.id == id)) ||
@@ -579,9 +606,6 @@ defmodule BeatgridWeb.ImportsLive do
           do: Enum.find(playlist.tracks, &(&1.id == id))
       end)
   end
-
-  defp changed_import(socket),
-    do: put_flash(socket, :error, "A lista mudou. Confira o arquivo antes de apagar.")
 
   defp show_download_batch(socket, batch) do
     catalog = socket.assigns.spotify
@@ -801,6 +825,7 @@ defmodule BeatgridWeb.ImportsLive do
   def render(assigns) do
     ~H"""
     <.app_shell flash={@flash} active={:importados} socket={@socket} viewport>
+      <DeletionPrompt.dialog :if={@deletion} prompt={@deletion} event="delete" />
       <div class={[
         "mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 sm:py-5 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:px-4 desk:py-3",
         @mode == :online && @downloads != [] && "desk:min-[2000px]:max-w-[2120px]"
@@ -1765,10 +1790,13 @@ defmodule BeatgridWeb.ImportsLive do
           {if @gold_reason == :raro_candidato, do: "Ouro?", else: "Ouro"}
         </button>
         <button
-          phx-click="delete"
+          id={"prepare-delete-#{@track.id}"}
+          type="button"
+          phx-click="prepare_delete"
           phx-value-id={@track.id}
           phx-value-version={Library.deletion_version(@track)}
-          data-confirm={"Apagar “#{@track.rel_path}” de vez? Isso não tem volta."}
+          phx-disable-with="Conferindo…"
+          aria-haspopup="dialog"
           class="rounded-md px-2 py-1 text-[12px] text-ink-muted hover:text-coral"
           aria-label={"Apagar de vez #{track_title(@track)}"}
           title="Apagar de vez"

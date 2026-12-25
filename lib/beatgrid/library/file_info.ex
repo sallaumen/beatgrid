@@ -65,6 +65,11 @@ defmodule Beatgrid.Library.FileInfo do
       Enum.all?(parts, &(&1 not in ["", ".", ".."]))
   end
 
+  @doc "Stats an entry without following links. Only the library folder itself may be one."
+  @spec entry(String.t(), String.t()) :: {:ok, File.Stat.t()} | {:error, File.posix()}
+  def entry(root, root), do: File.stat(root, time: :posix)
+  def entry(_root, path), do: File.lstat(path, time: :posix)
+
   @doc "ENOENT for individual paths is inconclusive if the root also disappeared."
   @spec check_library_root(String.t()) :: :ok | {:error, Error.t()}
   def check_library_root(root) do

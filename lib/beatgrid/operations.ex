@@ -56,6 +56,29 @@ defmodule Beatgrid.Operations do
   @spec adopted_since?(Operation.t()) :: boolean()
   defdelegate adopted_since?(operation), to: OperationQuery
 
+  @doc "Whether these can be the bytes the app itself left on a catalogued file."
+  @spec wrote?(Ecto.UUID.t(), String.t()) :: boolean()
+  defdelegate wrote?(track_id, sha), to: OperationQuery
+
+  @doc "The last adoption, including a failed or superseded one. Never fall back to an older copy."
+  @spec latest_adoption(Ecto.UUID.t()) :: Operation.t() | nil
+  def latest_adoption(track_id) do
+    list_by(track_id: track_id, kind: :adopt, limit: 1)
+    |> List.first()
+  end
+
+  @doc "Retire the return path when restoring an older recording under the track lock."
+  @spec supersede_adoption(Operation.t()) :: :ok | {:error, Ecto.Changeset.t()}
+  def supersede_adoption(%Operation{kind: :gain} = gain) do
+    with %Operation{status: :applied} = op <- latest_adoption(gain.track_id),
+         true <- adopted_since?(gain) do
+      changes = Operation.changeset(op, %{status: :failed, error: "recording_replaced"})
+      with {:ok, _} <- Repo.update(changes), do: :ok
+    else
+      _ -> :ok
+    end
+  end
+
   @doc "Latest quarantine moves that still have an applied operation to undo."
   @spec current_quarantines([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => Operation.t()}
   defdelegate current_quarantines(track_ids), to: OperationQuery
@@ -98,12 +121,12 @@ defmodule Beatgrid.Operations do
   """
   @spec gain_batches() :: [gain_batch()]
   def gain_batches do
-    OperationQuery.gain_history()
-    |> Enum.group_by(& &1.batch_id)
-    |> Enum.map(fn {batch_id, ops} -> gain_batch([batch_id], ops) end)
-    # Two batches in the same second: the UUID v7 key decides, like the stable sort keeps it.
-    |> Enum.sort_by(& &1.key, :desc)
-    |> Enum.sort_by(& &1.at, {:desc, DateTime})
+    history = OperationQuery.gain_history()
+    batches = Enum.group_by(history, & &1.batch_id)
+
+    history
+    |> Enum.uniq_by(& &1.batch_id)
+    |> Enum.map(fn op -> gain_batch([op.batch_id], Map.fetch!(batches, op.batch_id)) end)
     |> Enum.chunk_while(nil, &chunk_singles/2, &{:cont, &1, nil})
     |> Enum.reject(&is_nil/1)
   end
@@ -328,7 +351,7 @@ defmodule Beatgrid.Operations do
   defp undo_one(%Operation{kind: :adopt, status: :applied} = op) do
     case Tracks.get(op.track_id) do
       %Track{rel_path: path} = track when path == op.to ->
-        do_undo(op, track, &Beatgrid.Rescue.release_adopted(&1, op.from))
+        do_undo(op, track, &Beatgrid.Rescue.release_adopted(&1, op))
 
       _gone_or_moved ->
         mark_failed(op, :track_changed)
@@ -341,7 +364,7 @@ defmodule Beatgrid.Operations do
     with {_gain, ""} <- Float.parse(gain_string || ""),
          %{} = track <- Tracks.get(op.track_id) do
       case latest_gain_operation(track.id) do
-        %Operation{id: ^id} -> undo_current_gain(track, op)
+        %Operation{id: ^id} = current -> undo_current_gain(track, current)
         _stale_gain -> :failed
       end
     else
