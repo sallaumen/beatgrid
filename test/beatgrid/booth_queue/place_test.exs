@@ -238,9 +238,9 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
     end
   end
 
-  describe "reserve/4" do
+  describe "reserve/3" do
     defp reserve(place, tracks, names, count) do
-      for hint <- Place.reserve(place, queue(tracks, names), tracks.a, count),
+      for hint <- Place.reserve(place, queue(tracks, names), count),
           do: {name(hint), hint.source_track_id, hint.set_id}
     end
 

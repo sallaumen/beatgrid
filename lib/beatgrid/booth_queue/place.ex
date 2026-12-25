@@ -206,15 +206,14 @@ defmodule Beatgrid.BoothQueue.Place do
   after it, at most `count`, each ready to be sent. A record from outside the queue
   takes no turn, so the planned one follows it.
   """
-  @spec reserve(t(), [Sets.entry()], Track.t() | nil, pos_integer()) :: [armed()]
-  def reserve(%{armed: nil}, _entries, _outgoing, _count), do: []
+  @spec reserve(t(), [Sets.entry()], pos_integer()) :: [armed()]
+  def reserve(%{armed: nil}, _entries, _count), do: []
 
-  def reserve(%{armed: %{delivery_id: key} = armed} = place, entries, outgoing, count) do
-    arrived =
-      if key in place.order,
-        do: start(place, key, {:from, place.on_air}, entries, outgoing),
-        else: %{place | on_air: key, predecessors: [place.on_air | place.predecessors || []]}
+  def reserve(%{armed: %{delivery_id: key} = armed} = place, entries, count) do
+    predecessors =
+      if key not in place.order, do: [place.on_air | place.predecessors || []]
 
+    arrived = %{place | on_air: key, predecessors: predecessors}
     following = ahead(arrived, entries, armed.track, count - 1)
     [armed | Enum.map(following, &identify(&1, &1.source_track_id, armed.set_id))]
   end

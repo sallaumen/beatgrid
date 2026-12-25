@@ -1505,12 +1505,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   defp start_plan(socket) do
-    assigns = Map.take(socket.assigns, [:place, :entries, :active_deck, :deck_a, :deck_b])
-    sent = socket.assigns.reserve
+    %{place: place, entries: entries, reserve: sent} = socket.assigns
 
     start_async(socket, :reserve, fn ->
-      outgoing = active_track(%{assigns: assigns})
-      hints = Place.reserve(assigns.place, assigns.entries, outgoing, @reserve)
+      hints = Place.reserve(place, entries, @reserve)
 
       plan =
         Enum.map(hints, &{&1.source_track_id, &1.delivery_id, &1.transition, &1.track.updated_at})
