@@ -63,18 +63,37 @@ const records = ["dj-audio-a", "dj-audio-b", "dj-cue-audio"].map(id => {
   const el = $(id), sim = {paused: true, ended: false, readyState: 0, currentTime: 0, duration: NaN, playbackRate: 1,
     preservesPitch: true, error: null, seeking: false, srcObject: null}
   for (const key of Object.keys(sim)) Object.defineProperty(el, key, {get: () => sim[key], set: value => { sim[key] = value }})
+  // As in the HTML spec: PLAY waits for a file that is still opening and is refused by one that cannot.
+  let wanted = null
+  const refuse = name => { wanted?.reject(Object.assign(new Error(name), {name})); wanted = null }
   el.load = () => {
     const {src} = el
-    Object.assign(sim, {ended: false, currentTime: 0, readyState: 0, duration: NaN})
+    refuse("AbortError")
+    Object.assign(sim, {paused: true, ended: false, currentTime: 0, readyState: 0, duration: NaN, error: null})
     later(() => {
       if (!src || el.src !== src) return
-      if (!opens(src)) { sim.error = {code: 4}; return say(el, "error") }
-      Object.assign(sim, {error: null, duration: LENGTH_S, readyState: 4})
+      if (!opens(src)) {
+        sim.error = {code: 4}
+        refuse("NotSupportedError")
+        return say(el, "error")
+      }
+      Object.assign(sim, {duration: LENGTH_S, readyState: 4})
       say(el, "loadedmetadata", "durationchange", "canplay", "canplaythrough")
+      if (!sim.paused) say(el, "playing")
+      wanted?.resolve()
+      wanted = null
     }, LOADS_MS)
   }
-  el.play = async () => { sim.paused = sim.ended = false; say(el, "play", "playing") }
-  el.pause = () => { if (!sim.paused) { sim.paused = true; later(() => say(el, "pause"), 1) } }
+  el.play = () => {
+    if (sim.error) return Promise.reject(Object.assign(new Error("NotSupportedError"), {name: "NotSupportedError"}))
+    if (sim.ended) sim.currentTime = 0
+    sim.paused = sim.ended = false
+    say(el, "play")
+    if (sim.readyState < 3) return new Promise((resolve, reject) => { wanted = {resolve, reject} })
+    say(el, "playing")
+    return Promise.resolve()
+  }
+  el.pause = () => { refuse("AbortError"); if (!sim.paused) { sim.paused = true; later(() => say(el, "pause"), 1) } }
   el.setSinkId = async () => {}
   return {el, sim}
 })
