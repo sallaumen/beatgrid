@@ -17,6 +17,19 @@ defmodule BeatgridWeb.BoothTraceTest do
   @moduletag timeout: :infinity
   setup :isolate_library_root
 
+  test "the guide has its own delivery order within a step" do
+    hide = {"guide_hide", %{}}
+    stop = {"dj_stop", %{}}
+    load = {"dj_load", %{track: "T6"}}
+    expected = tidy([:show_started, hide, hide, stop, load])
+
+    assert tidy([hide, :show_started, hide, stop, load]) == expected
+    refute tidy([:show_started, hide, stop, load]) == expected
+    refute tidy([:show_started, hide, hide, hide, stop, load]) == expected
+    refute tidy([hide, hide, stop, load]) == expected
+    refute tidy([:show_started, hide, hide, load, stop]) == expected
+  end
+
   first = String.to_integer(System.get_env("TRACE_FIRST", "1"))
   count = String.to_integer(System.get_env("TRACE_COUNT", "10"))
 
@@ -373,7 +386,11 @@ defmodule BeatgridWeb.BoothTraceTest do
   defp tidy(pushes) do
     {reserve, rest} = Enum.split_with(pushes, &match?({"dj_reserve", _}, &1))
     if reserve != [], do: Process.put(:reserve, List.last(reserve))
-    rest ++ [Process.get(:reserve)]
+
+    # FindLive receives the same broadcast as the test via a different process.
+    # Compare both streams in order on each step, including duplicate pushes.
+    {guide, booth} = Enum.split_with(rest, &match?({"guide_hide", _}, &1))
+    {booth, guide, Process.get(:reserve)}
   end
 
   defp slim(%{hints: hints} = p), do: %{p | hints: Enum.map(hints, &slim/1)}
