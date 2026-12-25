@@ -20,9 +20,23 @@ defmodule BeatgridWeb.FindLive do
   @sets 4
 
   @impl true
-  def mount(_params, _session, socket), do: {:ok, reset(socket), layout: false}
+  def mount(_params, _session, socket) do
+    if connected?(socket) do
+      Playback.subscribe()
+      Playback.subscribe_show_start()
+    end
 
+    {:ok, reset(socket), layout: false}
+  end
+
+  # This sticky surface owns both the finder and the release sheet. Check the
+  # shared player too, since a single song need not hold a quiet-mode claim.
   @impl true
+  def handle_event("guide_check", _params, socket) do
+    quiet = not Playback.sounding?() and is_nil(Playback.now_playing().track_id)
+    {:reply, %{quiet: quiet}, socket}
+  end
+
   def handle_event("open", params, socket) do
     context = %{
       booth?: params["path"] == "/discotecagem",
@@ -93,8 +107,12 @@ defmodule BeatgridWeb.FindLive do
   # A late click on a step that already passed.
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  # PlayerLive and the pages own the broadcasts; nothing here listens to them.
   @impl true
+  def handle_info(:show_started, socket), do: {:noreply, push_event(socket, "guide_hide", %{})}
+
+  def handle_info({:now_playing, %{track_id: id}}, socket) when not is_nil(id),
+    do: {:noreply, push_event(socket, "guide_hide", %{})}
+
   def handle_info(_message, socket), do: {:noreply, socket}
 
   defp reset(socket) do
@@ -328,6 +346,7 @@ defmodule BeatgridWeb.FindLive do
   def render(assigns) do
     ~H"""
     <div id="find-root" phx-hook=".Find" data-query={@query} data-step={@step}>
+      <BeatgridWeb.WhatsNew.sheet />
       <dialog
         id="find"
         class="find"

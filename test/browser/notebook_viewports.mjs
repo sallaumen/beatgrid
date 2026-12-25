@@ -188,6 +188,38 @@ async function checkLibraryColumns(page, wide) {
   }, wide);
 }
 
+// A quiet library can share the desk with the guide. The recording ruler
+// must fit its own column even when the filters and a keyboard wave are open.
+async function checkLibraryGuide(page) {
+  await page.locator('#find-view.phx-connected').waitFor({state: 'attached'});
+  await page.locator('#library-filter-panel').waitFor({state: 'visible'});
+  const sheet = page.locator('#whats-new');
+  if (!await sheet.isVisible()) await page.locator('#guide-open').press('Enter');
+  await sheet.waitFor({state: 'visible'});
+  await page.locator('#library-rows').press('j');
+  const wave = page.locator('[data-row][data-cursor="open"] .lib-wave');
+  await wave.waitFor({state: 'visible'});
+  const errors = await wave.evaluate(node => {
+    const ruler = document.querySelector('.lib-ruler');
+    const pane = document.getElementById('library-rows');
+    const box = ruler.getBoundingClientRect();
+    const errors = [];
+    let left = box.left;
+    for (const label of ruler.children) {
+      const bounds = label.getBoundingClientRect();
+      if (!bounds.width) continue;
+      if (bounds.left < left - 1 || bounds.right > box.right + 1) errors.push('Overlapping minute or duration');
+      left = bounds.right;
+    }
+    if (box.width < 80 || Math.abs(node.getBoundingClientRect().width - box.width) > 1) errors.push('Collapsed wave');
+    if (pane.scrollWidth > pane.clientWidth + 1) errors.push('Library overflows beside guide');
+    return errors;
+  });
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({state: 'hidden'});
+  return errors;
+}
+
 async function checkPage(page, path, viewport) {
   const { width, height } = viewport;
   const errors = [];
@@ -204,6 +236,7 @@ async function checkPage(page, path, viewport) {
     if (desk && measure.documentHeight > height + 2) errors.push('Vertical document overflow');
     if (desk && measure.scrollHeight > measure.clientHeight + 2) errors.push('Clipped workspace content');
     if (desk && path === '/') errors.push(...await checkLibraryColumns(page, width >= 1920));
+    if (path === '/' && width >= 1280 && process.env.BEATGRID_URL) errors.push(...await checkLibraryGuide(page));
     if (desk && groupedWorkspaces[path]) errors.push(...await checkVisibleGroups(page, groupedWorkspaces[path], width >= 1920));
     if (path === '/ajustes') errors.push(...await checkSettingsColumn(page));
     if (path === '/discotecagem') errors.push(...await checkBoothControls(page));
