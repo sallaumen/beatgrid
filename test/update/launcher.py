@@ -72,10 +72,14 @@ class LauncherTest(unittest.TestCase):
             self.assertTrue((root / "deps/old").exists())
             self.assertFalse(again.pending.exists())
 
-    def test_keep_documented_browser_origin(self):
+    def test_bin_dev_opens_the_booth_on_the_documented_browser_origin(self):
         # The numeric probe address has separate localStorage from localhost.
+        here, mask = os.getcwd(), os.umask(0o022)
+        self.addCleanup(os.umask, mask)
+        self.addCleanup(os.chdir, here)
         with tempfile.TemporaryDirectory() as tmp:
-            station = Mock(base=Path(tmp), port=4003)
+            station = Mock(base=Path(tmp), port=4003, root=Path(tmp).resolve())
+            opened = []
             station.update.return_value = True
             output = io.StringIO()
             main = module["main"]
@@ -83,9 +87,12 @@ class LauncherTest(unittest.TestCase):
                 sys, "argv", ["atualizar-cabine"]
             ), patch.object(Station, "run", side_effect=AssertionError), patch(
                 "signal.signal"
-            ), patch("os.umask"), contextlib.redirect_stdout(output):
+            ), patch("os.execv", lambda *command: opened.append((command, os.getcwd(), os.umask(0o022)))
+                     ), contextlib.redirect_stdout(output):
                 main()
             self.assertIn("http://localhost:4003", output.getvalue())
+            # Songs downloaded tonight keep the permissions they have on any other day.
+            self.assertEqual(opened, [(("bin/dev", ["bin/dev"]), str(station.root), 0o022)])
 
     def test_missing_or_truncated_resource_does_not_pass_a_valid_html_response(self):
         for bad, code, content in [("/assets/css/app.css", 404, b""), ("/assets/js/app.js", 200, b"x")]:
@@ -129,7 +136,6 @@ class Toy(Station):
     def inventory(self, name, original=None): return "\n".join(self.rows[self.oid(name)])
     def snapshot(self, name): return (1, 0, 0, self.inventory(name))
     def mix(self, *args, start=False): pass
-    def release(self): pass
 
     def query(self, db, sql):
         return {"SELECT version FROM schema_migrations": self.applied.get(self.oid(db), "1"),
