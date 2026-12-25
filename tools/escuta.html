@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:; base-uri 'none'; form-action 'none'">
+<title>Marcar de ouvido · Beatgrid</title>
+<style>
+:root {
+  color-scheme: dark;
+  --base: #0b0c10; --surface: #11131a; --field: #15171f; --line: rgb(255 255 255 / .10);
+  --ink: #eef0f5; --muted: #9498a6; --primary: #a594f5; --amber: #ffb020;
+  --mono: "IBM Plex Mono", monospace;
+}
+* { box-sizing: border-box }
+body { margin: 0 auto; padding: 4vh 20px; max-width: 960px; background: var(--base); color: var(--ink);
+       font: 13px/1.5 "Space Grotesk", system-ui, sans-serif; accent-color: var(--primary) }
+h1 { font-size: 22px; font-weight: 600; margin: 0 }
+p { margin: 4px 0 12px; color: #c4c7d0; max-width: 70ch }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+header { justify-content: space-between; margin-bottom: 16px }
+header span { font-weight: 600; color: var(--primary) }
+label { display: flex; align-items: center; gap: 8px }
+input, select, button, ::file-selector-button { color: var(--ink); background: var(--field); font: inherit;
+       border: 1px solid var(--line); border-radius: 6px; min-height: 36px; padding: 6px 12px }
+button, ::file-selector-button { cursor: pointer; font-weight: 600 }
+button:disabled { color: var(--muted); cursor: default }
+button:not(:disabled):hover, ::file-selector-button:hover { border-color: var(--primary); background: #1b1d26 }
+#save:enabled, #beat:enabled { color: var(--base); background: var(--primary) }
+#save:enabled:hover, #beat:enabled:hover { background: var(--ink) }
+input[type=file] { background: none; border: none; padding: 0; width: 100% }
+::file-selector-button { margin-right: 12px }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px }
+::selection { background: var(--primary); color: var(--base) }
+input[type=number], output, #marks, kbd { font: 13px var(--mono); font-variant-numeric: tabular-nums }
+input[type=number] { width: 118px }
+kbd { padding: 2px 5px; background: var(--ink); color: var(--base); border-radius: 4px }
+section { padding: 18px 0; border-top: 1px solid var(--line) }
+audio { width: 100%; margin-top: 12px; height: 40px }
+canvas { width: 100%; height: 128px; background: var(--surface); cursor: crosshair; display: block; margin: 10px 0 }
+#clock { font-size: 22px }
+#ruler { justify-content: space-between }
+#introValue { color: var(--amber) }
+#marks { color: #c4c7d0; overflow-wrap: anywhere; line-height: 1.8; max-height: 96px; overflow-y: auto }
+#actions { margin-top: 14px }
+#message { color: #ff8d97 }
+#status { color: var(--muted); margin: 8px 0 0; overflow-wrap: anywhere }
+footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px }
+footer p { margin: 0; max-width: 54ch }
+@media (max-width: 560px) {
+  body { padding: 18px 14px }
+  #source { width: 100% }
+  section { padding: 14px 0 }
+  button { min-height: 44px }
+  #ms { width: 94px }
+  #back, #forward { padding-inline: 9px }
+  #clock { font-size: 18px }
+  #save { width: 100% }
+}
+</style>
+<header class="row"><h1>Marcar de ouvido</h1><span>Beatgrid</span></header>
+<p id="privacy">Escolha uma gravação local. O áudio fica neste navegador. A folha salva guarda as marcas e uma identificação do conteúdo, sem o nome do arquivo.</p>
+<input type="file" id="source" accept="audio/*" aria-label="Escolher gravação" aria-describedby="privacy">
+<p id="status" role="status"></p>
+<p id="message" role="alert" hidden></p>
+<audio controls preload="metadata" aria-label="Ouvir gravação"></audio>
+<section aria-label="Posição">
+  <div class="row" id="ruler">
+    <output id="clock" aria-live="off">0:00,000</output>
+    <button id="zoom" disabled>Ampliar trecho</button>
+  </div>
+  <canvas aria-label="Onda da gravação. Use o campo de posição para navegar pelo teclado."></canvas>
+  <div class="row">
+    <label>Posição <input type="number" id="ms" min="0" step="1" value="0" disabled> ms</label>
+    <div class="row"><button id="back" disabled>−10 ms</button><button id="forward" disabled>+10 ms</button></div>
+  </div>
+  <p id="actions">Clique na onda para mudar de posição. Pause para ajustar o ataque com as setas. Marque a entrada e as batidas que tiver certeza de ouvir.</p>
+  <div class="row">
+    <button id="intro" disabled>Marcar entrada <kbd>E</kbd></button>
+    <button id="beat" disabled>Marcar batida <kbd>B</kbd></button>
+    <button id="undo" disabled>Desfazer</button>
+  </div>
+</section>
+<section aria-label="Marcações">
+  <div class="row"><span>Entrada</span><output id="introValue">—</output><span>·</span><output id="count">0 batidas</output></div>
+  <div id="marks"></div>
+  <p>Se souber o andamento ou o tom da faixa, preencha abaixo.</p>
+  <div class="row">
+    <label>BPM <input type="number" id="bpm" min="0.01" max="400" step="0.01" disabled></label>
+    <label>Tom <select id="key" disabled><option value="">Não informado</option></select></label>
+  </div>
+</section>
+<footer>
+  <p>Para comparar, use a folha e esta mesma gravação com o script <code>compare_marks.py</code> do projeto.</p>
+  <button id="save" disabled>Salvar marcações</button>
+</footer>
+<script>
+
+const byId = id => document.getElementById(id)
+const audio = document.querySelector("audio")
+const wave = document.querySelector("canvas")
+const ms = byId("ms"), bpm = byId("bpm"), key = byId("key")
+const controls = document.querySelectorAll("button, select, input[type=number]")
+let sheet, pcm, position = 0, zoom = false, edits = [], url, version = 0, span
+const time = n => Math.floor(n / 60000) + ":" + String(Math.floor(n / 1000) % 60).padStart(2, "0") +
+  "," + String(n % 1000).padStart(3, "0")
+const labels = "Dó Dó♯ Ré Ré♯ Mi Fá Fá♯ Sol Sol♯ Lá Lá♯ Si".split(" ")
+for (const mode of [1, 0]) labels.forEach((note, i) => {
+  key.add(new Option(note + (mode ? " maior" : " menor"), i + "-" + mode))
+})
+
+function error(message) {
+  byId("message").hidden = !message
+  byId("message").textContent = message
+}
+
+function draw() {
+  const width = wave.width = wave.clientWidth, height = wave.height = wave.clientHeight
+  if (!sheet) return
+  const ctx = wave.getContext("2d")
+  const duration = sheet.duration_ms
+  const length = zoom ? Math.min(6000, duration) : duration
+  const start = Math.min(duration - length, Math.max(0, position - length / 2))
+  span = {start, length}
+  const x = t => (t - start) * (width - 1) / length
+  const scale = getComputedStyle(document.documentElement)
+  const color = token => scale.getPropertyValue("--" + token).trim()
+  const sample = i => Math.floor((start + i / width * length) / duration * pcm.length)
+  const needle = x(position)
+  for (let i = 0; i < width; i += 3) {
+    const end = sample(Math.min(width, i + 3))
+    let peak = 0
+    for (let n = sample(i); n < end; n++) peak = Math.max(peak, Math.abs(pcm[n]))
+    const h = Math.max(1, Math.round(peak * (height - 12)))
+    ctx.fillStyle = i < needle ? color("primary") : color("muted")
+    ctx.fillRect(i, (height - h) / 2, 2, h)
+  }
+  ctx.fillStyle = color("amber")
+  for (const t of sheet.beats_ms) ctx.fillRect(x(t), 0, 2, 16)
+  if (sheet.intro_ms != null) ctx.fillRect(x(sheet.intro_ms), height - 32, 3, 32)
+  ctx.fillStyle = color("ink")
+  ctx.fillRect(needle, 0, 1, height)
+}
+
+function update() {
+  const {intro_ms: intro, beats_ms: beats} = sheet
+  byId("introValue").value = intro == null ? "—" : time(intro)
+  byId("count").value = beats.length === 1 ? "1 batida" : beats.length + " batidas"
+  byId("marks").textContent = beats.map(time).join("  ·  ")
+  byId("undo").disabled = !edits.length
+  byId("save").disabled = !(beats.length || intro != null || key.value || bpm.value) || !bpm.validity.valid
+  draw()
+}
+
+function cue(value, seek = true) {
+  if (!sheet) return
+  position = Math.max(0, Math.min(sheet.duration_ms - 1, Math.round(value)))
+  if (seek) audio.currentTime = position / 1000
+  if (document.activeElement !== ms) ms.value = position
+  byId("clock").value = time(position)
+  draw()
+}
+
+function mark(entry) {
+  if (!sheet) return
+  const here = audio.paused ? position : Math.min(sheet.duration_ms - 1, Math.round(audio.currentTime * 1000))
+  if (!entry && sheet.beats_ms.some(t => Math.abs(t - here) <= 70)) {
+    return error("Já há uma batida nesse ponto. Desfaça a marca para corrigir.")
+  }
+  error("")
+  edits.push({intro: sheet.intro_ms, beat: entry ? null : here})
+  if (entry) sheet.intro_ms = here
+  else sheet.beats_ms = [...sheet.beats_ms, here].sort((a, b) => a - b)
+  update()
+}
+
+byId("undo").onclick = () => {
+  const last = edits.pop()
+  sheet.intro_ms = last.intro
+  sheet.beats_ms = sheet.beats_ms.filter(t => t !== last.beat)
+  error("")
+  update()
+}
+byId("intro").onclick = () => mark(true)
+byId("beat").onclick = () => mark(false)
+byId("zoom").onclick = () => {
+  zoom = !zoom
+  byId("zoom").textContent = zoom ? "Ver faixa inteira" : "Ampliar trecho"
+  draw()
+}
+function step(delta) {
+  const playing = !audio.paused
+  audio.pause()
+  const where = playing ? Math.round(audio.currentTime * 1000) : position
+  cue(where + delta)
+}
+byId("back").onclick = () => step(-10)
+byId("forward").onclick = () => step(10)
+wave.onclick = event => { if (sheet) cue(span.start + span.length * event.offsetX / wave.clientWidth) }
+ms.oninput = () => {
+  if (ms.value && ms.validity.valid) { audio.pause(); cue(ms.valueAsNumber) }
+}
+ms.onblur = () => { ms.value = position }
+bpm.oninput = key.onchange = update
+audio.ontimeupdate = () => { if (!audio.paused || audio.ended) cue(audio.currentTime * 1000, false) }
+audio.onseeked = () => {
+  if (Math.abs(audio.currentTime * 1000 - position) > 2) cue(audio.currentTime * 1000, false)
+}
+audio.onpause = () => cue(audio.currentTime * 1000, false)
+window.onresize = draw
+window.onkeydown = e => {
+  if (!sheet || e.altKey || e.ctrlKey || e.metaKey || e.target.matches("input[type=number],select")) return
+  const k = e.key.toLowerCase()
+  if ((k === "b" || k === "e") && !e.repeat) mark(k === "e")
+  if (e.target === audio) return // Keep the player’s native seek and volume keys.
+  if (k === "arrowleft" || k === "arrowright") {
+    e.preventDefault()
+    step(k === "arrowleft" ? -10 : 10)
+  }
+}
+
+byId("save").onclick = () => {
+  const [pitch = null, mode = null] = key.value ? key.value.split("-").map(Number) : []
+  const data = {...sheet, bpm: bpm.value ? bpm.valueAsNumber : null, key: pitch, mode}
+  const link = document.createElement("a")
+  link.download = "marcacoes.json"
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], {type: "application/json"}))
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+
+// Cache peak levels at 2 ms resolution so drawing a long recording stays cheap.
+function envelope(buffer) {
+  const step = Math.ceil(buffer.sampleRate / 500)
+  const peaks = new Float32Array(Math.ceil(buffer.length / step))
+  let max = 0
+  for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+    const data = buffer.getChannelData(ch)
+    for (let i = 0; i < peaks.length; i++) {
+      const end = Math.min((i + 1) * step, data.length)
+      for (let j = i * step; j < end; j++) peaks[i] = Math.max(peaks[i], Math.abs(data[j]))
+      max = Math.max(max, peaks[i])
+    }
+  }
+  return max ? peaks.map(n => n / max) : peaks
+}
+
+byId("source").onchange = async event => {
+  const [file] = event.target.files
+  if (!file) return
+  const ticket = ++version
+  audio.pause()
+  if (url) URL.revokeObjectURL(url)
+  audio.removeAttribute("src")
+  audio.load()
+  sheet = pcm = null
+  edits = []
+  position = 0
+  zoom = false
+  byId("zoom").textContent = "Ampliar trecho"
+  byId("introValue").value = "—"
+  byId("count").value = "0 batidas"
+  byId("marks").textContent = key.value = bpm.value = ""
+  byId("clock").value = time(0)
+  ms.value = 0
+  error("")
+  draw()
+  controls.forEach(control => { control.disabled = true })
+  byId("status").textContent = "Lendo a gravação…"
+  try {
+    const bytes = await file.arrayBuffer()
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))
+    const sha256 = Array.from(hash, byte => byte.toString(16).padStart(2, "0")).join("")
+    const buffer = await new OfflineAudioContext(1, 1, 22050).decodeAudioData(bytes)
+    if (version !== ticket) return
+    pcm = envelope(buffer)
+    const duration = Math.round(buffer.duration * 1000)
+    if (!duration) throw Error()
+    audio.src = url = URL.createObjectURL(file)
+    sheet = {version: 1, sha256, duration_ms: duration, beats_ms: [], intro_ms: null}
+    ms.max = duration - 1
+    byId("status").textContent = time(duration) + " de gravação"
+    controls.forEach(control => { control.disabled = false })
+    byId("zoom").disabled = duration <= 6000
+    update()
+  } catch {
+    if (version !== ticket) return
+    byId("status").textContent = ""
+    error("Não consegui abrir a gravação. Tente outro arquivo de áudio neste navegador.")
+    event.target.value = ""
+  }
+}
+</script>
+</html>

@@ -243,6 +243,19 @@ To check the analysis without starting the app, use Python with the [audio depen
 
 A detected beat counts as a hit within 35 ms of its target. Precision measures the share of detections that were correct. Recall measures the share of expected beats found. Each tested section must reach at least 95% on both measures. The test also checks key, silent breaks and entry timing. Choosing an entry on a real recording still requires listening.
 
+#### Compare a recording with listening marks
+
+1. Open [tools/escuta.html](tools/escuta.html) in a browser from the downloaded project. Pick a local recording. The page works offline and starts paused.
+2. Listen first. Use the waveform and the 10 ms arrows to adjust the position. Press `E` for the first sustained sound and `B` for each beat you can identify. Pause to fine-tune the marks. Tapping during playback includes your reaction time. Enter the tempo and key if known.
+3. Choose **Salvar marcações**. The file `marcacoes.json` identifies the recording by its bytes. Keep it private with the original recording.
+4. With the analysis dependencies above, run this from the project directory. Replace both file names with your paths.
+
+```sh
+python3 priv/scripts/compare_marks.py "track.wav" "marcacoes.json"
+```
+
+Both grids report hits within 35 ms and the offset for each mark in order. Positive means late. The sample measures only the points you marked. The command accepts `--json` and rejects a different recording even if it has the same name.
+
 CI runs `mix hex.audit` separately. If it reports dependency issues or the audit fails, GitHub shows a warning and continues with lint and tests. The local command keeps its original exit status.
 
 ### GitHub Releases
