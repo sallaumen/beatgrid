@@ -550,6 +550,8 @@ class Deck {
   }
 
   pause({parkReceiver = false} = {}) {
+    // The media stopped before its decoded copy: it has no pause left to report.
+    if (this.entry && this.el.paused) setTimeout(() => this.recordStopped?.())
     if (this.entry) {
       // WebKit can leave a paused backup at HAVE_CURRENT_DATA after even
       // a tiny sync seek. Park the heard position for PLAY or a new hint.
@@ -1284,11 +1286,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // A deck going silent is the moment a queued hint can claim it. Event-driven
     // on purpose: rAF loops don't run in background tabs, and re-arming the next
     // track must not depend on the page being visible.
-    listen("pause", () => {
+    deck.recordStopped = () => {
       if (!deck.entry && deck.el.paused) show.cancel(deck)
       if (!sessionDeck()) programMeter?.stop()
       if (!deckBusy(deck.id)) emit("deckFreed", {deck: deck.id})
-    })
+    }
+    listen("pause", deck.recordStopped)
     deck.recordEnded = () => {
       if (deck === earlyReceiver) passage.arrive()
       if (!deck.wantsPlayback) return
@@ -3892,6 +3895,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           scratch[d].level = null
         }
       }
+      decks.a.recordStopped = decks.b.recordStopped = null
       decks.a.pause()
       decks.b.pause()
       for (const track of cueStreamDest.stream.getTracks()) track.stop()

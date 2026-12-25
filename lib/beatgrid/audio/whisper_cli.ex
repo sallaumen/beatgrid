@@ -147,11 +147,19 @@ defmodule Beatgrid.Audio.WhisperCli do
       {:error, :timeout} ->
         error(:timeout, "O processamento local excedeu o tempo disponível.")
 
-      {:ok, {_output, status}} ->
-        error(failure, "Falha no processamento local.", %{status: status})
+      {:ok, {output, status}} ->
+        # A failed write is retryable. Do not log local paths or tool output.
+        if Regex.match?(
+             ~r/(?:^|: )(?:No space left on device|Disk quota exceeded|Read-only file system)\r?$/m,
+             output
+           ) do
+          workspace_error()
+        else
+          error(failure, "Falha no processamento local.", %{status: status})
+        end
 
       {:error, _reason} ->
-        error(failure, "O processo local não foi concluído.")
+        workspace_error()
     end
   end
 
@@ -159,18 +167,31 @@ defmodule Beatgrid.Audio.WhisperCli do
     with {:ok, %{size: size}} when size <= @max_json_bytes <- File.stat(path),
          {:ok, bytes} <- File.read(path),
          {:ok, %{"transcription" => rows}} when is_list(rows) <- Jason.decode(bytes) do
-      collect_lines(rows, duration_limit, [])
+      collect_lines(rows, duration_limit, [], rows == [])
     else
-      _ -> invalid_output()
+      {:error, %Jason.DecodeError{}} ->
+        error(:transcription_failed, "O Whisper não concluiu o arquivo da transcrição.")
+
+      {:error, :enoent} ->
+        invalid_output()
+
+      {:error, _} ->
+        workspace_error()
+
+      _ ->
+        invalid_output()
     end
   end
 
-  defp collect_lines([], _duration_limit, lines), do: {:ok, Enum.reverse(lines)}
+  # A nonempty result made solely of malformed rows must not erase existing lines.
+  defp collect_lines([], _duration_limit, _lines, false), do: invalid_output()
+  defp collect_lines([], _duration_limit, lines, true), do: {:ok, Enum.reverse(lines)}
 
   defp collect_lines(
          [%{"offsets" => %{"from" => from, "to" => stop}, "text" => text} = row | rest],
          limit,
-         lines
+         lines,
+         _valid?
        )
        when is_integer(from) and from >= 0 and from < limit and is_integer(stop) and
               stop >= from and is_binary(text) do
@@ -182,10 +203,11 @@ defmodule Beatgrid.Audio.WhisperCli do
       |> to_lines(from, stop, text)
       |> Enum.filter(&lyric_line?/1)
 
-    collect_lines(rest, limit, Enum.reverse(pieces, lines))
+    collect_lines(rest, limit, Enum.reverse(pieces, lines), true)
   end
 
-  defp collect_lines([_malformed | rest], limit, lines), do: collect_lines(rest, limit, lines)
+  defp collect_lines([_malformed | rest], limit, lines, valid?),
+    do: collect_lines(rest, limit, lines, valid?)
 
   # DTW places each token on the audio in 10 ms steps; a token with a leading
   # space starts a word, the rest of a word's tokens follow it. An onset outside

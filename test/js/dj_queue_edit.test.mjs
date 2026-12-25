@@ -229,3 +229,35 @@ test("a delayed edit cannot pull focus from search or into another set", async (
     editor.destroy()
   }
 })
+
+test("a song found over the booth joins the open queue and the booth says where", async () => {
+  globalThis.MutationObserver = class { observe() {} disconnect() {} }
+  const booth = new EventTarget(), sent = [], said = []
+  const announce = {textContent: ""}, desk = {dataset: {setId: "dance"}}
+  const onAir = {matches: () => true}
+  booth.querySelector = selector => ({
+    "#dj-queue-announce": announce, "#dj-console": desk, "#dj-queue-track-air": onAir,
+  })[selector] ?? null
+  const editor = mountQueueEdit(booth, async (event, payload) => {
+    sent.push([event, payload])
+    announce.textContent = " Xote é a Próxima, nº 2 "
+  }, text => said.push(text))
+  const hand = async (track, at) => {
+    booth.dispatchEvent(Object.assign(new Event("beatgrid:queue"), {detail: {track, at}}))
+    await new Promise(setImmediate)
+  }
+
+  await hand("song", "next")
+  assert.deepEqual(sent, [["queue_add", {set_id: "dance", track_id: "song", at: "next"}]])
+  assert.deepEqual(said, ["Xote é a Próxima, nº 2"])
+
+  await hand("air", "next")
+  assert.equal(sent.length, 1, "the record on air stays where it is")
+  assert.equal(said.at(-1), "Essa é a faixa no ar.")
+
+  desk.dataset.setId = undefined
+  await hand("song", "end")
+  assert.equal(sent.length, 1, "no queue open, nothing to edit")
+  editor.destroy()
+  delete globalThis.MutationObserver
+})

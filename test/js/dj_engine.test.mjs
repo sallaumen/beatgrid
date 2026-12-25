@@ -5924,6 +5924,25 @@ test("the booth transports both decks with no scratch worklet on the device", as
 })
 
 for (const id of ["a", "b"]) {
+  test(`pausing the recording on deck ${id} says the deck is free when its media had stopped before it`, async t => {
+    const track = "stopped-media-" + id, freed = []
+    const {engine} = await scratchBooth(t, track, 2, {deckFreed: e => freed.push(e.deck)})
+    engine.stopAll()
+    engine.loadDeck(id, {id: track, src: track}, {autoplay: true})
+    const {el} = engine.decks[id]
+    engine.decks[id].playDecoded(getDeckAudio(track), 2)
+    el.pause()
+    el.dispatchEvent(new Event("pause"))
+    assert.equal(engine.snapshot()[id].playing, true, "the recording goes on")
+    freed.length = 0
+    engine.playPause(id)
+    assert.equal(engine.snapshot()[id].playing, false)
+    t.mock.timers.tick(1)
+    assert.deepEqual(freed, [id], "the server believes the room is playing until it hears this")
+  })
+}
+
+for (const id of ["a", "b"]) {
   test(`the recording on deck ${id} survives an error on its muted media, seeks and ends once`, async t => {
     const track = "media-backup-" + id, errors = [], voices = []
     const {engine, ends} = await scratchBooth(t, track, 2, {deckError: e => errors.push(e)})

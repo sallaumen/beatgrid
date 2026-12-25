@@ -77,7 +77,18 @@ async function closeSetReceipt(browser, first) {
   const links = page.getByLabel('Link do Spotify ou do YouTube');
   await links.fill('https://open.spotify.com/playlist/' + first);
   await page.getByRole('button', { name: 'Conferir músicas' }).click();
-  await page.getByRole('button', { name: 'Montar set da playlist' }).click();
+  const missing = page.locator('#spotify-filters [phx-value-filter=missing]');
+  await missing.press('Enter');
+  const prepare = page.locator('#prepare-playlist-set');
+  await prepare.press('Enter');
+  await page.locator('#playlist-set-versions').waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'back-to-playlist');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.activeElement?.id === 'prepare-playlist-set');
+  assert.equal(await missing.getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#spotify-tracks li').count(), 1);
+  await page.keyboard.press('Enter');
+
   await page.getByRole('button', { name: 'Criar set e baixar as que faltam' }).click();
   const receipt = page.locator('#playlist-set-receipt');
   await receipt.getByText('Set do baile').waitFor();
