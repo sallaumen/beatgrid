@@ -115,3 +115,12 @@ test("the filtered list owns vertical keys on focused rows even with a trace", (
     assert.equal(waveCommand({target, key}, 291_000, segments, 700_000), null)
   }
 })
+
+test("V and the current chapter share the last open chapter's resolved bounds", () => {
+  const last = {state: "untitled", start: 396_000, end: 500_000}
+  const resolved = [{state: "missing", start: 0, end: 396_000}, last]
+  assert.deepEqual(waveCommand({key: "V"}, 1_000, resolved, 500_000), {seek: 396_000, untitled: true})
+  assert.equal(segmentAt(resolved, 396_000), last)
+  assert.equal(segmentAt(resolved, 499_999), last)
+  assert.equal(segmentAt(resolved, 500_000), undefined)
+})

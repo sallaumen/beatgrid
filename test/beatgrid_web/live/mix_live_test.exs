@@ -327,6 +327,18 @@ defmodule BeatgridWeb.MixLiveTest do
     assert has_element?(view, "[data-seg][data-start-ms='396000'][data-end-ms='500000']", "1:44")
   end
 
+  test "filtering out the next named chapter cannot extend an open chapter", %{conn: conn} do
+    mix = insert(:mix, status: :ready, duration_ms: 500_000)
+    insert(:mix_segment, mix: mix, start_ms: 0, end_ms: nil)
+    insert(:mix_segment, mix: mix, position: 1, title: "Fim", start_ms: 396_000, end_ms: 500_000)
+
+    {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}?revisao=sem_titulo")
+
+    assert has_element?(view, "[data-segment-marker][data-start-ms='0'][data-end-ms='396000']")
+    assert has_element?(view, "[data-seg][data-start-ms='0'][data-end-ms='396000']", "06:36")
+    refute has_element?(view, "[data-seg][data-start-ms='396000']")
+  end
+
   test "an old recording gets one trace request, and wave events preserve the name editor", %{
     conn: conn
   } do

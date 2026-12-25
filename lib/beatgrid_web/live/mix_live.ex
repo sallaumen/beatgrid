@@ -848,7 +848,9 @@ defmodule BeatgridWeb.MixLive do
                 class="relative h-5 overflow-hidden rounded-xs bg-deep"
               >
                 <a
-                  :for={{seg, index} <- Enum.with_index(timeline_segments(@mix.segments))}
+                  :for={
+                    {seg, index} <- Enum.with_index(timeline_segments(@mix.segments, @chapter_ends))
+                  }
                   data-segment-marker
                   data-start-ms={seg.start_ms}
                   data-end-ms={seg.end_ms}
@@ -1538,6 +1540,7 @@ defmodule BeatgridWeb.MixLive do
                 >
                   <.segment_row
                     seg={row.seg}
+                    chapter_end={@chapter_ends[row.seg.id]}
                     transition={row.transition}
                     same_as_previous?={row.same_as_previous?}
                     previous={row.previous}
@@ -1986,6 +1989,7 @@ defmodule BeatgridWeb.MixLive do
   defp assign_mix(socket, mix) do
     assign(socket,
       mix: mix,
+      chapter_ends: chapter_ends(mix),
       candidates: Mixes.title_candidates(mix.segments),
       state_counts: MixPresentation.state_counts(mix.segments),
       audd: MixPresentation.audd_counts(mix.segments),
@@ -2165,11 +2169,21 @@ defmodule BeatgridWeb.MixLive do
   defp recorte_error(:too_long), do: "Recorte muito longo — máximo de 15 minutos."
   defp recorte_error(_reason), do: "Não deu pra criar o recorte — veja os logs."
 
-  defp timeline_segments(segments) do
-    Enum.filter(
-      segments,
-      &(is_integer(&1.start_ms) and is_integer(&1.end_ms) and &1.end_ms > &1.start_ms)
-    )
+  # Resolve only the display interval. The merge token and every edit must
+  # still see the stored segment, including an absent end. Work from the
+  # complete recording so a list filter never extends a chapter.
+  defp chapter_ends(%{segments: segments, duration_ms: duration}) do
+    boundaries = Enum.map(Enum.drop(segments, 1), & &1.start_ms) ++ [duration]
+
+    Map.new(Enum.zip(segments, boundaries), fn {seg, boundary} ->
+      finish = seg.end_ms || boundary
+      valid? = is_integer(seg.start_ms) and is_integer(finish) and finish > seg.start_ms
+      {seg.id, if(valid?, do: finish)}
+    end)
+  end
+
+  defp timeline_segments(segments, ends) do
+    for seg <- segments, finish = ends[seg.id], do: %{seg | end_ms: finish}
   end
 
   defp timeline_style(seg, duration) do
@@ -2501,6 +2515,7 @@ defmodule BeatgridWeb.MixLive do
   end
 
   attr :seg, :map, required: true
+  attr :chapter_end, :integer, required: true
   attr :transition, :map, default: nil
   attr :same_as_previous?, :boolean, default: false
   attr :previous, :map, default: nil
@@ -2520,7 +2535,7 @@ defmodule BeatgridWeb.MixLive do
     <div
       data-seg
       data-start-ms={@seg.start_ms}
-      data-end-ms={@seg.end_ms}
+      data-end-ms={@chapter_end}
       tabindex="-1"
       class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-white/8 px-1 py-1.5 @min-[42rem]:col-span-full @min-[42rem]:grid @min-[42rem]:grid-cols-subgrid @min-[42rem]:py-0.5"
     >
@@ -2551,8 +2566,8 @@ defmodule BeatgridWeb.MixLive do
         class="font-mono text-body-sm tabular-nums text-ink-muted"
         title="Duração da faixa"
       >
-        <span class="sr-only">Duração </span>{if @seg.end_ms,
-          do: format_clock(@seg.end_ms - @seg.start_ms),
+        <span class="sr-only">Duração </span>{if @chapter_end,
+          do: format_clock(@chapter_end - @seg.start_ms),
           else: "—"}
       </span>
       <div class="flex min-w-48 flex-1 flex-wrap items-center gap-x-2 gap-y-1 @min-[42rem]:min-w-0">
