@@ -63,7 +63,7 @@ defmodule BeatgridWeb.FirstSetFromFilesTest do
     view |> form("#import-run") |> render_submit()
     assert [job] = all_enqueued(worker: ImportWorker)
     assert job.args["resolve_soundcharts"] == false
-    assert {:ok, %{imported: 2, skipped: 0, failed: 0}} = perform_job(job)
+    assert {:ok, %{imported: 2, skipped: 0, failed: 0}} = perform_job(ImportWorker, job.args)
     refute_enqueued(worker: EnrichWorker)
   end
 
