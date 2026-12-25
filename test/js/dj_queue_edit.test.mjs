@@ -293,6 +293,32 @@ test("a request answers only its own card, and a newer order refuses undo", asyn
   editor.destroy()
 })
 
+test("a request sends the pre-click order so a competing add cannot grant it Undo", async () => {
+  const booth = new EventTarget()
+  const before = ["air", "later"]
+  let order = before
+  booth.querySelector = selector => ({
+    "#dj-console": {dataset: {setId: "dance"}},
+    "#dj-queue-list": {querySelectorAll: () => order.map(trackId => ({dataset: {trackId}}))},
+  })[selector] ?? null
+  let sent
+  const editor = mountQueueEdit(booth, async (_event, payload) => {
+    sent = payload
+    // Another tab has already committed the same song in the same position.
+    order = ["air", "song", "later"]
+    if (payload.order && payload.order.join() !== order.join()) return {error: "A fila mudou."}
+    return {id: "song", position: 2}
+  })
+  const result = await new Promise(answer => {
+    const detail = {track: "song", at: "next", quiet: true, answer}
+    booth.dispatchEvent(new CustomEvent("beatgrid:queue", {detail}))
+  })
+  editor.destroy()
+  assert.equal(result.undo, undefined, "the song belongs to the other tab's edit")
+  assert.deepEqual(sent.order, before)
+  assert.match(result.error, /fila mudou/)
+})
+
 for (const existing of [true, false]) {
   test(`request Undo sends the order it saw before ${existing ? "moving" : "removing"} a seat`, async () => {
     const booth = new EventTarget(), sent = []

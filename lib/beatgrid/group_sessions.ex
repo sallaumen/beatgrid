@@ -154,8 +154,14 @@ defmodule Beatgrid.GroupSessions do
   air or, when that one is not in the queue, after its nearest surviving predecessor.
   """
   def add(session, track, place, pointer, predecessors, :booth) do
-    edit(session, fn slots ->
-      position = insert_position(slots, place, [pointer | predecessors || []])
+    {target, order} =
+      case place do
+        {:next, order} -> {:next, order}
+        other -> {other, :unchecked}
+      end
+
+    edit(session, order, fn slots ->
+      position = insert_position(slots, target, [pointer | predecessors || []])
 
       if position in 1..(length(slots) + 1) do
         slot = %{
