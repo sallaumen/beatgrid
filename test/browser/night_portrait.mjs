@@ -5,7 +5,29 @@ import { createRequire } from 'node:module';
 const { webkit } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const [base, set] = process.argv.slice(2);
 const browser = await webkit.launch();
+const painted = page => page.locator('#night-land').evaluate(canvas => {
+  const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+  return data.some((value, index) => index % 4 === 3 && value > 0);
+});
 try {
+  // A network that takes the request for the fonts and never answers holds no page back.
+  {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    const page = await context.newPage();
+    page.setDefaultTimeout(15_000);
+    let asked = 0;
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, () => { asked++; });
+    for (const path of ['/discotecagem', `/set/${set}/retrato`]) {
+      await page.goto(base + path, { waitUntil: 'commit' });
+      await page.locator('[data-phx-main].phx-connected').waitFor();
+    }
+    await page.waitForFunction(() => document.querySelector('#night-name')?.textContent && !document.querySelector('#night-reading').textContent);
+    await page.waitForTimeout(500);
+    assert(await painted(page), 'the portrait draws without the fonts');
+    assert(asked > 0, 'the fonts were asked for');
+    await context.close();
+    console.log('webkit booth and portrait open while the fonts hang');
+  }
   for (const [width, height] of [[1280, 720], [1280, 800], [3440, 1300]]) {
     const context = await browser.newContext({ viewport: { width, height } });
     const page = await context.newPage();
@@ -39,11 +61,7 @@ try {
     // Under each name, its hour and nothing else; the foot names the folder colours only.
     for (const hour of await page.locator('.rec small').allInnerTexts()) assert.match(hour, /^\d\d:\d\d( não toca)?$/);
     assert.deepEqual(await page.locator('#night-portrait footer li').allInnerTexts(), await page.locator('#night-folders li').allInnerTexts());
-    const drawn = await page.locator('#night-land').evaluate(canvas => {
-      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-      return data.some((value, index) => index % 4 === 3 && value > 0);
-    });
-    assert(drawn, 'the waves must be painted');
+    assert(await painted(page), 'the waves must be painted');
     const over = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]);
     assert(over.every(px => px <= 2), `the page must fit ${width}x${height}, over by ${over}`);
 
