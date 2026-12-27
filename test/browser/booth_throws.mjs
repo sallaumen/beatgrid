@@ -241,7 +241,7 @@ try {
   await page.evaluate(() => window.__djEngine.decks.b.seek(16.5))
   await page.waitForFunction(() => document.getElementById("dj-throw-b-subida").dataset.state === "armed", null, {timeout: 6_000})
   assert.equal(await page.locator("#dj-throw-b-subida").getAttribute("data-origin"), "auto")
-  assert.equal(await page.locator("#dj-fxfeed-b").innerText(), "Auto armou Subida · “Luz no salão”")
+  assert.equal(await page.locator("#dj-fxfeed-b").innerText(), "FX Auto armou Subida · “Luz no salão”")
   assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "0 de 2", "Armed costs nothing yet (Média: the climb into the voice's return, and the room)")
   const planned = await releaseOf()
   assert.ok(Math.abs(planned.atMs - 20_000) < 300,
@@ -257,7 +257,7 @@ try {
   await played("1 de 2") // the Subida sounded; the room is armed
   await until("dj-throw-b-salao", "on")
   await played("2 de 2") // the count pays for what sounded
-  assert.equal(await page.locator("#dj-pauta-b .booth-pauta-tally").innerText(), "Auto tocou 2 de 2")
+  assert.equal(await page.locator("#dj-pauta-b .booth-pauta-tally").innerText(), "FX Auto tocou 2 de 2")
   await page.waitForTimeout(500)
   await shot("room")
   await page.waitForFunction(() => document.getElementById("dj-now-auto-b").innerText === "Salão", null, {timeout: 3_000})
@@ -343,7 +343,7 @@ try {
     // The feed, the pauta and Auto's count hold at every width too.
     for (const d of ["a", "b"]) assert.deepEqual(await fxBankProblems(page, d), [], `deck ${d.toUpperCase()}'s bank at ${width}px`)
     assert.ok(await page.locator("#dj-copilot-count-b").isVisible(), `Auto's count is on screen at ${width}px`)
-    assert.match(await page.locator("#dj-pauta-b .booth-pauta-tally").innerText(), /^Auto tocou \d+ de \d+$/)
+    assert.match(await page.locator("#dj-pauta-b .booth-pauta-tally").innerText(), /^FX Auto tocou \d+ de \d+$/)
     if (shots) await page.locator("#dj-padbank-b").screenshot({path: `${shots}/booth-fx-bank-${width}.png`})
     if (shots) await page.locator("#dj-throws-b").screenshot({path: `${shots}/booth-throws-row-${width}.png`})
   }

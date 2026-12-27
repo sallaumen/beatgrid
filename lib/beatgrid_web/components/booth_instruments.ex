@@ -824,7 +824,7 @@ defmodule BeatgridWeb.BoothInstruments do
             id={"dj-pauta-#{@d}"}
             role="group"
             tabindex="-1"
-            aria-label={"Pauta de efeitos do deck #{String.upcase(@d)}: o roteiro do Auto chegando à agulha"}
+            aria-label={"Pauta de efeitos do deck #{String.upcase(@d)}: o roteiro do FX Auto chegando à agulha"}
             aria-keyshortcuts="N"
             class="booth-pauta"
           >
@@ -838,8 +838,8 @@ defmodule BeatgridWeb.BoothInstruments do
               <button
                 type="button"
                 data-decision-open
-                aria-label="Por que aqui? Ver a decisão do Auto neste trecho"
-                title="Por que aqui? Ver a decisão do Auto neste trecho"
+                aria-label="Por que aqui? Ver a decisão do FX Auto neste trecho"
+                title="Por que aqui? Ver a decisão do FX Auto neste trecho"
                 aria-haspopup="dialog"
                 aria-controls={"dj-pauta-decision-#{@d}"}
                 class="booth-pauta-inspect shrink-0 rounded-sm font-semibold text-ink-secondary hover:text-ink"
@@ -848,7 +848,7 @@ defmodule BeatgridWeb.BoothInstruments do
                 <span class="booth-pauta-inspect-label">Por que aqui?</span>
               </button>
               <p class="booth-pauta-tally">
-                Auto tocou <span id={"dj-copilot-count-#{@d}"} data-on="false"></span>
+                FX Auto tocou <span id={"dj-copilot-count-#{@d}"} data-on="false"></span>
               </p>
             </div>
             <span class="booth-pauta-name" aria-hidden="true">Voz</span>
