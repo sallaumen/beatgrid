@@ -153,7 +153,7 @@ const breakFile = deck => {
   if (!el?.src) return
   el.error = {code: 3}
   say(el, "error")
-  el.error = null
+  if (opens(el.src)) el.error = null // a lost file keeps its error, and PLAY says so
 }
 let denyStart = false
 const gestures = {

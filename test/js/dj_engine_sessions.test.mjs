@@ -259,7 +259,7 @@ async function handMixedNight(t, seed, decoded) {
       if (Date.now() >= taking.at + 200) active = activeDeck // not the one an ending has just put on air
       if (!mine) look()
       const left = heard && other(heard)
-      const waits = left && auto && !over[heard] && engine.decks[left].audible() && shut[left] && !known[left] && !down(left)
+      const waits = left && auto && !over[heard] && !engine.decks[heard].cueState && engine.decks[left].audible() && shut[left] && !known[left] && !down(left)
       for (const id of ["a", "b"]) {
         const el = media[id]
         if (el.paused || el.ended) continue
