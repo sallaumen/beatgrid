@@ -39,6 +39,6 @@
   padding: 0 1px 2px;
   border-bottom: 1px solid var(--border-soft);
 }
-.crate-cell > i { width: 5px; height: 5px; border-radius: 9999px; background: var(--c); }
+.crate-cell > i { width: 6px; height: 6px; border-radius: 9999px; background: var(--c); }
 a.crate-cell:hover { background: color-mix(in srgb, var(--c) 14%, transparent); }
 a.crate-cell:focus-visible { outline-offset: 0; }

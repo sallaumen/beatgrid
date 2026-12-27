@@ -82,7 +82,7 @@ defmodule BeatgridWeb.DashboardLiveTest do
     assert html =~ "1970–1979"
   end
 
-  test "genre distribution opens the exact present library folder and retains the gaps link", %{
+  test "genre distribution opens the exact present library folder", %{
     conn: conn
   } do
     insert(:genre_folder, key: "roots", display_name: "Roots", dir_name: "Roots")
@@ -96,14 +96,14 @@ defmodule BeatgridWeb.DashboardLiveTest do
     path = ~p"/?genre_folder=roots"
 
     assert has_element?(view, "#dashboard-genres th[scope=col]", "Faixas no acervo")
-    assert has_element?(view, "#dashboard-genres th[scope=col]", "Lacunas")
+    # The gaps beside the map already count each folder.
+    refute has_element?(view, "#dashboard-genres", "Lacunas")
+    refute has_element?(view, "#dashboard-genres", "Um ponto por faixa")
 
     assert has_element?(
              view,
              "#dashboard-genres a[href='#{path}'][aria-label='Abrir Biblioteca: Roots, 2 faixas']"
            )
-
-    assert has_element?(view, "#dashboard-genres a[href='/painel?genero=roots#dashboard-gaps']")
 
     assert {:ok, library, _html} =
              view
@@ -208,7 +208,7 @@ defmodule BeatgridWeb.DashboardLiveTest do
     end
   end
 
-  test "opens a genre's saved gaps directly from its distribution and keeps that scope in the URL",
+  test "opens a genre's saved gaps and keeps that scope in the URL",
        %{conn: conn} do
     insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB", sort_order: 1)
     insert(:genre_folder, key: "roots", display_name: "Roots", dir_name: "Roots", sort_order: 2)
@@ -240,13 +240,8 @@ defmodule BeatgridWeb.DashboardLiveTest do
 
     {:ok, view, _} = live(conn, ~p"/painel")
 
-    path = ~p"/painel?genero=roots" <> "#dashboard-gaps"
-
     view
-    |> element(
-      "#dashboard-genres a[href='#{path}'][aria-label='Lacunas de Roots: 2 sugestões salvas']",
-      "2"
-    )
+    |> element("button[phx-value-folder=roots][aria-label='Roots: 2 sugestões salvas']", "2")
     |> render_click()
 
     assert_patch(view, ~p"/painel?genero=roots")
@@ -597,11 +592,6 @@ defmodule BeatgridWeb.DashboardLiveTest do
 
     assert has_element?(
              view,
-             "#dashboard-genres a[aria-label='Lacunas de Roots: 1 sugestão salva']"
-           )
-
-    assert has_element?(
-             view,
              "button[phx-value-folder=roots][aria-label='Roots: 1 sugestão salva']"
            )
 
@@ -644,11 +634,6 @@ defmodule BeatgridWeb.DashboardLiveTest do
     {:ok, view, _html} = live(conn, ~p"/painel?genero=#{key}")
     assert has_element?(view, "#dashboard-genres [title='Roots do acervo']")
     assert has_element?(view, "#dashboard-genres [style='--c:#abc123']")
-
-    assert has_element?(
-             view,
-             "#dashboard-genres a[aria-label='Lacunas de Roots do acervo: 0 sugestões salvas']"
-           )
 
     assert has_element?(view, "button[phx-value-folder=#{key}] [style='background:#abc123']")
     assert has_element?(view, "#gaps-scope [style='background:#abc123']")
