@@ -66,7 +66,7 @@ defmodule Beatgrid.Rescue do
         unchecked
 
       verdict ->
-        reading = verdict |> integrity_attrs() |> with_header(track)
+        reading = verdict |> integrity_attrs() |> clear_scan(track)
 
         with {:ok, updated} <- Tracks.update_reading(track, reading) do
           broadcast({:integrity_checked, updated.id})
@@ -77,19 +77,24 @@ defmodule Beatgrid.Rescue do
   end
 
   # The last scan could not read this file, and it plays now: somebody repaired it outside the
-  # app. Its bytes stay unknown, so a warning to delete it still says that it changed.
-  defp with_header(%{integrity_status: :ok} = reading, track) do
-    if :corrupt in track.quality_issues do
-      abs_path(track.rel_path)
-      |> FileInfo.audio_facts()
-      |> Map.drop([:content_sha256, :file_size_bytes])
-      |> Map.merge(reading)
+  # app. Its bytes stay unknown and the length known stays, as both guard a deletion.
+  defp clear_scan(%{integrity_status: :ok} = reading, track) do
+    with true <- :corrupt in track.quality_issues,
+         %{quality_issues: now} = facts <- FileInfo.audio_facts(abs_path(track.rel_path)),
+         false <- :corrupt in now do
+      Map.merge(
+        %{
+          quality_issues: List.delete(track.quality_issues, :corrupt),
+          duration_ms: track.duration_ms || facts.duration_ms
+        },
+        reading
+      )
     else
-      reading
+      _nothing_to_clear -> reading
     end
   end
 
-  defp with_header(reading, _track), do: reading
+  defp clear_scan(reading, _track), do: reading
 
   defp judge(track) do
     with {:error, :enoent} = missing <- @adapter.check(abs_path(track.rel_path)) do
@@ -354,14 +359,20 @@ defmodule Beatgrid.Rescue do
 
   defp read_changed(result, _copy), do: result
 
-  @doc "Binds the locked copy to the row, path and digest the DJ compared."
-  @spec adopt_compared(Track.t(), Ecto.UUID.t(), String.t(), String.t() | nil) ::
-          {:ok, Track.t()} | {:error, term()}
-  def adopt_compared(%Track{} = ghost, id, rel, sha) do
+  @doc "Binds the locked copy to the row, path and bytes the DJ compared."
+  @spec adopt_compared(Track.t(), Track.t()) :: {:ok, Track.t()} | {:error, term()}
+  def adopt_compared(%Track{} = ghost, %Track{} = compared) do
+    %{id: id, rel_path: rel, content_sha256: content, written_sha256: written} = compared
+
     # Never resolve this ID again into a new candidate after the preview.
     # retire_copy rechecks this exact snapshot and the measured bytes under lock.
     with :ok <- quiet_for_swap(),
-         %Track{status: :present, rel_path: ^rel, content_sha256: ^sha} = copy <- Tracks.get(id) do
+         %Track{
+           status: :present,
+           rel_path: ^rel,
+           content_sha256: ^content,
+           written_sha256: ^written
+         } = copy <- Tracks.get(id) do
       ghost |> adopt_copy(%{source: :library, rel: rel, track: copy}) |> read_changed(copy)
     else
       {:error, _} = error -> error

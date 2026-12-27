@@ -184,17 +184,28 @@ defmodule Beatgrid.RescueTest do
 
     test "checking a broken file the DJ repaired elsewhere clears what the scan said of it",
          ctx do
-      scanned = %{quality_issues: [:corrupt], integrity_status: :corrupt}
+      scanned = %{quality_issues: [:corrupt, :low_bitrate], integrity_status: :corrupt}
       {:ok, broken} = Library.Tracks.update(ctx.track, scanned)
       File.write!(ctx.path, "damaged, and still so")
       assert {:ok, %{integrity_status: :corrupt} = broken} = Rescue.check(broken)
       assert Library.Health.blocking_problem(broken) == :corrupt
 
       File.write!(ctx.path, "repaired in another program")
+      stub(AudioMock, :read_metadata, fn _ -> {:error, :unreadable} end)
+      assert {:ok, unread} = Rescue.check(broken)
+      assert Library.Health.blocking_problem(unread) == :corrupt
+
+      stub(AudioMock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 240_000}} end)
       assert {:ok, repaired} = Rescue.check(broken)
       assert Library.Health.blocking_problem(repaired) == nil
-      assert repaired.duration_ms == 180_020
+      assert repaired.quality_issues == [:low_bitrate]
+
+      # Neither its bytes nor another length are taken in: they guard a deletion.
+      assert repaired.duration_ms == 180_000
       refute Library.known_bytes?(repaired, Library.FileInfo.sha256(ctx.path))
+
+      {:ok, unmeasured} = Library.Tracks.update(broken, %{duration_ms: nil})
+      assert {:ok, %{duration_ms: 240_000}} = Rescue.check(unmeasured)
     end
 
     test "another recording, a damaged or absent file and a link are not taken in", ctx do

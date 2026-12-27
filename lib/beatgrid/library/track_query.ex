@@ -64,6 +64,16 @@ defmodule Beatgrid.Library.TrackQuery do
     )
   end
 
+  @doc "Whether these exact bytes are catalogued as another track."
+  @spec bytes_elsewhere?(Ecto.UUID.t(), String.t()) :: boolean()
+  def bytes_elsewhere?(id, sha) do
+    Repo.exists?(
+      from t in Track,
+        where: t.id != ^id,
+        where: t.content_sha256 == ^sha or t.written_sha256 == ^sha
+    )
+  end
+
   @doc "Count present recordings with at least one automatic cue and the total in the library."
   @spec marker_progress() :: %{mapped: non_neg_integer(), total: non_neg_integer()}
   def marker_progress do

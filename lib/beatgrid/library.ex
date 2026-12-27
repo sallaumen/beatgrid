@@ -359,19 +359,19 @@ defmodule Beatgrid.Library do
           title: String.t() | nil,
           artist: String.t() | nil,
           file: :absent | {tuple(), String.t()},
-          changed?: boolean()
+          recognized?: boolean()
         }
 
   @doc """
-  Pin the selected catalogue entry and disk bytes before displaying the warning. `changed?`
-  says the bytes are not the ones the app last saw, and the warning has to say so.
+  Pin the selected catalogue entry and disk bytes before displaying the warning. Bytes the app
+  never saw are not `recognized?`, and the warning has to say so.
   """
   @spec prepare_deletion(Track.t(), term()) :: {:ok, deletion()} | {:error, term()}
   def prepare_deletion(%Track{} = track, version) do
     with :ok <- check_deletion(track, version),
          :ok <- check_deletion(Tracks.get(track.id), version),
          {:ok, file} <- deletion_file(track),
-         {:ok, changed?} <- changed_elsewhere(track, file) do
+         {:ok, recognized?} <- recognize(track, file) do
       {:ok,
        %{
          id: track.id,
@@ -381,7 +381,7 @@ defmodule Beatgrid.Library do
          version: version,
          token: Uniq.UUID.uuid7(),
          file: file,
-         changed?: changed?
+         recognized?: recognized?
        }}
     end
   end
@@ -400,14 +400,15 @@ defmodule Beatgrid.Library do
          (is_binary(indexed) and is_nil(written) and Operations.wrote_unrecorded?(track.id)))
   end
 
-  # Another program may have tagged this recording, or put another one in its place. Only the
-  # length tells them apart here, so a file of another length is never offered.
-  defp changed_elsewhere(_track, :absent), do: {:ok, false}
+  # Another program may have tagged this recording, or put another one in its place. The bytes
+  # of another track, or another length, are never offered. The rest is for the DJ to hear.
+  defp recognize(_track, :absent), do: {:ok, true}
 
-  defp changed_elsewhere(track, {_stamp, digest}) do
+  defp recognize(track, {_stamp, digest}) do
     cond do
-      known_bytes?(track, digest) -> {:ok, false}
-      keeps_length?(track) -> {:ok, is_binary(track.content_sha256)}
+      known_bytes?(track, digest) -> {:ok, true}
+      Tracks.bytes_elsewhere?(track.id, digest) -> {:error, :different_take}
+      keeps_length?(track) -> {:ok, false}
       true -> {:error, :different_take}
     end
   end
@@ -481,7 +482,7 @@ defmodule Beatgrid.Library do
   @spec hard_delete(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def hard_delete(%Track{} = track) do
     case prepare_deletion(track, deletion_version(track)) do
-      {:ok, %{changed?: true}} -> {:error, :source_changed}
+      {:ok, %{recognized?: false}} -> {:error, :source_changed}
       {:ok, prompt} -> hard_delete(track, prompt)
       {:error, _reason} = error -> error
     end

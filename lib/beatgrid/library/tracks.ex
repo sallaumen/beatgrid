@@ -655,6 +655,9 @@ defmodule Beatgrid.Library.Tracks do
   @spec movable_copies(String.t()) :: [Track.t()]
   defdelegate movable_copies(sha), to: TrackQuery
 
+  @spec bytes_elsewhere?(Ecto.UUID.t(), String.t()) :: boolean()
+  defdelegate bytes_elsewhere?(id, sha), to: TrackQuery
+
   @doc "Marks only confirmed absent paths whose tracks are still present in the catalogue."
   @spec mark_missing([String.t()]) :: non_neg_integer()
   def mark_missing([]), do: 0

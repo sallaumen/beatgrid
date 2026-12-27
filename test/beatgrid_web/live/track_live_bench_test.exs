@@ -203,15 +203,14 @@ defmodule BeatgridWeb.TrackLiveBenchTest do
 
     test "a broken file the DJ repaired elsewhere shows its new verdict when the check ends",
          %{conn: conn} do
-      track = bench(integrity_status: :corrupt)
+      Mox.stub(Beatgrid.Audio.IntegrityCheckerMock, :check, fn _ -> :ok end)
+      [track, other] = for _ <- 1..2, do: bench(integrity_status: :corrupt)
       {view, _} = open(conn, track)
       view |> element("#track-health-file button", "Verificar agora") |> render_click()
+      :ok = perform_job(IntegrityCheckWorker, %{track_id: other.id})
       assert has_element?(view, "#track-health-file [role=status]", "Na fila")
 
-      {:ok, _} = Tracks.update(track, %{integrity_status: :ok})
-      send(view.pid, {:integrity_checked, Ecto.UUID.generate()})
-      assert has_element?(view, "#track-health-file [role=status]", "Na fila")
-      send(view.pid, {:integrity_checked, track.id})
+      :ok = perform_job(IntegrityCheckWorker, %{track_id: track.id})
       assert has_element?(view, "#track-health-file", "Íntegro")
       refute has_element?(view, "#track-health-file button")
       refute has_element?(view, "#track-health-file [role=status]")

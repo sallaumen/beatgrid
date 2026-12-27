@@ -213,7 +213,7 @@ defmodule Beatgrid.LibraryTest do
     end
 
     @tag :tmp_dir
-    test "a file another program tagged is offered with the news, and only those bytes go", %{
+    test "a file another program tagged is offered with the doubt, and only those bytes go", %{
       tmp_dir: root
     } do
       stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 180_020}} end)
@@ -229,10 +229,10 @@ defmodule Beatgrid.LibraryTest do
         )
 
       version = Library.deletion_version(track)
-      assert {:ok, %{changed?: false}} = Library.prepare_deletion(track, version)
+      assert {:ok, %{recognized?: true}} = Library.prepare_deletion(track, version)
 
       File.write!(path, "tagged elsewhere")
-      assert {:ok, %{changed?: true} = warning} = Library.prepare_deletion(track, version)
+      assert {:ok, %{recognized?: false} = warning} = Library.prepare_deletion(track, version)
       assert {:error, :source_changed} = Library.hard_delete(track), "nobody was told"
 
       File.write!(path, "tagged elsewhere again")
@@ -243,6 +243,28 @@ defmodule Beatgrid.LibraryTest do
       assert {:ok, _} = Library.hard_delete(track, warning)
       refute File.exists?(path)
       refute Tracks.get(track.id)
+    end
+
+    @tag :tmp_dir
+    test "the file of another track is never offered, whatever its length", %{tmp_dir: root} do
+      stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 180_000}} end)
+
+      path = Path.join(root, "take.mp3")
+      File.write!(path, "the other song")
+      sha = Library.FileInfo.sha256(path)
+      track = insert(:track, rel_path: "take.mp3", duration_ms: 180_000, content_sha256: "first")
+
+      for bytes <- [[content_sha256: sha], [content_sha256: "imported", written_sha256: sha]] do
+        other = insert(:track, bytes)
+
+        assert {:error, :different_take} =
+                 Library.prepare_deletion(track, Library.deletion_version(track))
+
+        {:ok, _} = Tracks.delete(other)
+      end
+
+      assert {:ok, %{recognized?: false}} =
+               Library.prepare_deletion(track, Library.deletion_version(track))
     end
 
     @tag :tmp_dir

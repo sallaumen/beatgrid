@@ -270,7 +270,10 @@ defmodule Beatgrid.MixesCutTest do
 
       metadata = %Beatgrid.Audio.Metadata{duration_ms: 47_000}
       stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> {:ok, metadata} end)
-      assert {:ok, _} = Beatgrid.Library.hard_delete(old)
+      version = Beatgrid.Library.deletion_version(old)
+      assert {:ok, prompt} = Beatgrid.Library.prepare_deletion(old, version)
+      refute prompt.recognized?, "the app never kept what the cut was"
+      assert {:ok, _} = Beatgrid.Library.hard_delete(old, prompt)
       refute File.exists?(path)
     end
 

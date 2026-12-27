@@ -56,7 +56,7 @@ defmodule BeatgridWeb.TrackDeletionTest do
       view |> element(prepare) |> render_click()
       refute has_element?(view, "[role=alertdialog]")
       assert render(view) =~ "Nada foi apagado"
-      assert render(view) =~ "mova a faixa para a quarentena"
+      assert render(view) =~ "pode ser outra gravação"
       assert File.read!(path) == "BBBB"
       assert Tracks.get(track.id)
     end
@@ -99,7 +99,7 @@ defmodule BeatgridWeb.TrackDeletionTest do
     end
   end
 
-  test "the warning says another program changed the file, and the DJ can still delete it", %{
+  test "the warning says the app does not recognize the file, and the DJ can delete it", %{
     conn: conn,
     tmp_dir: root
   } do
@@ -119,12 +119,12 @@ defmodule BeatgridWeb.TrackDeletionTest do
     prepare = "#prepare-delete-#{track.id}"
     view |> element(prepare) |> render_click()
     assert has_element?(view, "[role=alertdialog]", "take.mp3")
-    refute has_element?(view, "[role=alertdialog]", "Este arquivo mudou fora do app")
+    refute has_element?(view, "[role=alertdialog]", "não reconhece este arquivo")
     view |> element("#cancel-delete") |> render_click()
 
     File.write!(path, "tagged")
     view |> element(prepare) |> render_click()
-    assert has_element?(view, "[role=alertdialog]", "Este arquivo mudou fora do app")
+    assert has_element?(view, "[role=alertdialog]", "não reconhece este arquivo")
     view |> element("button[phx-click=delete_track]") |> render_click()
     refute File.exists?(path)
   end
