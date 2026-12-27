@@ -444,13 +444,16 @@ defmodule BeatgridWeb.WholeBoothTest do
   end
 
   # A record from outside the set plays and ends there; so does a set with one file left.
+  # Left running under one of the set, it takes the floor when that one ends first.
   defp can_go_on?(booth) do
     %{place: place, entries: entries} = assigns(booth)
+    seats = Enum.map(entries, &Track.playback_id(&1.track))
 
     open =
       for %{track: track} <- entries, track.id not in booth.lost, do: Track.playback_id(track)
 
-    length(open) > 1 && place.armed && place.armed.delivery_id in open
+    length(open) > 1 && booth.heard["sounding"] -- seats == [] &&
+      place.armed && place.armed.delivery_id in open
   end
 
   defp goes_on(booth, ticks, minimum) do
