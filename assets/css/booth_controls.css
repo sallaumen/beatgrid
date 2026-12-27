@@ -33,6 +33,18 @@
     }
   }
 }
+/* The notice of each passage lands on the pulse lane: near the waves, clear of every control. */
+@media (min-width: 64rem) and (min-height: 36rem) {
+  .dj-booth #dj-toast {
+    position: absolute;
+    grid-area: waves;
+    inset: auto 0 2px;
+    width: fit-content;
+    margin-inline: auto;
+    padding-block: .25rem;
+    translate: none;
+  }
+}
 .booth-echo-return {
   display: grid;
   grid-template-columns: 14px auto;
@@ -51,6 +63,7 @@
   stroke: currentColor;
   stroke-width: 2;
 }
+.booth-echo-return[data-on="false"] { opacity: 0; }
 .booth-echo-return[data-on="true"] :is(svg, [data-echo-label]) { color: var(--amber); }
 @media (prefers-reduced-motion: no-preference) {
   .booth-echo-return[data-on="true"] path {

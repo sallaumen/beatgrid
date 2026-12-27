@@ -75,7 +75,8 @@ test("disarming does not erase heard history, and a mismatched deck cannot show 
 test("the pulse lane names its own gestures and distinguishes unavailable analysis from an empty plan", () => {
   const {root, snap, view, toggle} = fixture()
   const readout = root.querySelector("[data-show-empty]")
-  assert.match(readout.textContent, /Retorno do grave e recorte rítmico/)
+  assert.equal(readout.textContent, "", "disarmed, the lane has nothing to say")
+  assert.equal(readout.hidden, true)
   toggle.onclick()
   snap.score.awaitingAudio = true
   view.paint(snap)

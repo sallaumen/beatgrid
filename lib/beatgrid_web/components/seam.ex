@@ -16,7 +16,7 @@ defmodule BeatgridWeb.Seam do
   def set_seam(assigns) do
     ~H"""
     <div id={"set-seam-#{@incoming.id}"} class="booth-context basis-full py-1.5">
-      <div class="relative space-y-px" aria-hidden="true">
+      <div class="relative space-y-1 bg-base" aria-hidden="true">
         <div
           :for={
             {side, track, at, skipped} <- [
@@ -24,10 +24,16 @@ defmodule BeatgridWeb.Seam do
               {"in", @incoming, @entry_ms, "left-0 right-1/2"}
             ]
           }
-          class="relative h-8 overflow-hidden rounded-xs bg-input"
+          class="relative h-12 overflow-hidden"
         >
-          <.wave side={side} track={track} at={at} span={30_000} />
-          <span class={["absolute inset-y-0 bg-input/80", skipped]}></span>
+          <.wave
+            side={side}
+            track={track}
+            at={at}
+            span={30_000}
+            class="absolute inset-0 size-full text-ink-secondary"
+          />
+          <span class={["absolute inset-y-0 bg-base/80", skipped]}></span>
         </div>
         <span class="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-amber"></span>
       </div>
@@ -49,11 +55,11 @@ defmodule BeatgridWeb.Seam do
           }
           aria-label={"#{label} de #{title(track)}, #{format_ms(at)}"}
           class={[
-            "booth-feedback inline-flex min-h-6 items-center gap-1 rounded-sm px-1 font-semibold text-primary-soft hover:bg-white/5",
+            "booth-feedback inline-flex min-h-8 items-center gap-1.5 rounded-sm px-2 text-body font-semibold text-primary-soft hover:bg-white/5",
             if(side == "out", do: "justify-self-end", else: "justify-self-start")
           ]}
         >
-          <span class="hero-play-mini size-3" aria-hidden="true" />
+          <span class="hero-play-mini size-3.5" aria-hidden="true" />
           {label}
           <span class="font-mono font-normal tabular-nums text-ink-muted">{format_ms(at)}</span>
         </button>
@@ -66,7 +72,7 @@ defmodule BeatgridWeb.Seam do
   attr :track, :map, required: true
   attr :at, :integer, required: true
   attr :span, :any, required: true
-  attr :class, :string, default: "absolute inset-x-0 inset-y-0.5 h-7 w-full text-ink-secondary"
+  attr :class, :string, required: true
 
   defp wave(assigns) do
     ~H"""
@@ -125,23 +131,6 @@ defmodule BeatgridWeb.Seam do
     ~H"""
     <span :if={@reading && is_nil(@reading.to_ms)} class="sr-only">Referência</span>
     <b :if={!@reading || @reading.to_ms} class="lib-gap-value">{number(@reading)}</b>
-    <span :if={@reading && is_nil(@reading.to_ms)}></span>
-    <span
-      class="lib-gap-side"
-      data-side="out"
-      data-unknown={is_nil(@reading[:out_beats])}
-      aria-hidden="true"
-    >
-      <i style={extent(@reading[:out_beats])}></i>
-    </span>
-    <span
-      class="lib-gap-side"
-      data-side="in"
-      data-unknown={@reading && @reading.to_ms && is_nil(@reading.in_beats)}
-      aria-hidden="true"
-    >
-      <i style={extent(@reading[:in_beats])}></i>
-    </span>
     """
   end
 
@@ -307,7 +296,4 @@ defmodule BeatgridWeb.Seam do
     estimate = if reading.estimated?, do: "cerca de ", else: ""
     "#{estimate}#{reading.gap_beats} #{unit} sem voz"
   end
-
-  defp extent(nil), do: "width:0"
-  defp extent(beats), do: "width:#{Float.round(max(0.0, 32 - beats) * 100 / 32, 2)}%"
 end

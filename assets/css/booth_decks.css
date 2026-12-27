@@ -151,6 +151,8 @@
   stroke-width: 1;
 }
 
+/* An open filter and a silent echo keep their place, so nothing moves when they start. */
+.booth-filter-response[data-engaged="false"] { visibility: hidden; }
 .booth-filter-response[data-engaged="true"] { color: var(--text-primary); }
 .booth-filter-response[data-engaged="true"] svg { color: var(--deck-accent); }
 .booth-filter-response [data-filter-frequency] {
@@ -593,7 +595,7 @@
 
 /* Source selection shares these live controls with the full instrument.
    The right-hand clock and keys keep their slots when the recording changes. */
-#dj-booth:is([data-source-focus="true"],[data-source-focus="night"]) {
+#dj-booth[data-source-focus="true"] {
   & [data-mixing-only],
   & .booth-deck-track [data-version-path] { display: none; }
 
@@ -666,7 +668,7 @@
 }
 
 @container deck-face (min-width: 35rem) {
-  #dj-booth:is([data-source-focus="true"],[data-source-focus="night"]) {
+  #dj-booth[data-source-focus="true"] {
     & .booth-deck-track a { font-size: var(--text-heading); }
     & .booth-deck-readout-number { font-size: var(--text-title); }
     & .booth-deck-instrument {

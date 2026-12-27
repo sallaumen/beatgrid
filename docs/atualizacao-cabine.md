@@ -52,10 +52,10 @@ Comparação de código entre `537fd635` de 18/12 e `0ebf4c8a` de 25/12. É uma 
 | Onde | O que procurar |
 | --- | --- |
 | Achar | Busca de músicas, sets e telas por `Cmd+K`, com opção de mandar uma faixa para a fila durante o set. |
-| Biblioteca e player | Ondas nas linhas e no player, envio da seleção a um set, referência de mixagem por `R` e comparação de pulsos em metade ou dobro do andamento. |
+| Biblioteca e player | Onda no player, envio da seleção a um set, referência de mixagem por `R` e comparação de pulsos em metade ou dobro do andamento. |
 | Montagem | Visão do set ao longo do tempo, prévia de mover blocos, comparação da ordem guardada e desfazer plano ou remix. |
-| Cabine | Aviso de desconexão, reserva no navegador, relógio com a ordem do set, teclas na tela com `?` e Telão acompanhando a faixa no ar. A reserva depende do que o navegador já recebeu. |
-| Vistoria e Retrato | Conferência antes da festa, visão da noite, cópia da lista de faixas e pôster vertical. |
+| Cabine | Aviso de desconexão, reserva no navegador, relógio com a ordem do set e teclas na tela com `?`. A reserva depende do que o navegador já recebeu. |
+| Vistoria e Retrato | Conferência antes da festa, visão da noite e cópia da lista de faixas. |
 | Revisão, Duplicatas e Resgate | Destaque das palavras que mudam, comparação na mesma escala de tempo e confirmação antes de mover cópias. |
 | Importações e Manutenção | Aviso de playlist incompleta e mensagens de andamento ou falha dos trabalhos. |
 

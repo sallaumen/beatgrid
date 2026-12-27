@@ -1444,7 +1444,6 @@ defmodule BeatgridWeb.LibraryLive do
           :if={@reference}
           reference={@reference}
           filters={@filters}
-          count={@total}
           reading={@seams[@reference.id]}
         />
         <datalist id="library-tag-options">
@@ -1645,11 +1644,9 @@ defmodule BeatgridWeb.LibraryLive do
           </script>
           <script :type={Phoenix.LiveView.ColocatedHook} name=".LibraryKeys">
             import {glideRows, rowPlaces} from "@/js/glide.js"
-            import {mountLibraryWaves} from "@/js/library_waves.js"
             export default {
               mounted() {
                 this.pane = this.el.closest("#library-rows");
-                this.waves = mountLibraryWaves(this.el, this.pane);
                 this.rows = () => Array.from(this.el.querySelectorAll("[data-row]"));
                 // The table leaves the page while a search matches nothing; the pane keeps the cursor.
                 if (this.pane.libraryCursor) this.setCursor(this.pane.libraryCursor, false);
@@ -1701,7 +1698,11 @@ defmodule BeatgridWeb.LibraryLive do
                   } else if (key === "x") {
                     this.pushEvent("toggle_select", {id: this.cursor});
                   } else if (key === "arrowleft" || key === "arrowright") {
-                    if (!this.waves.skip(this.cursor, key === "arrowleft" ? -10 : 10)) return;
+                    // Only inside the record that plays, from its own row.
+                    const audio = document.getElementById("player-audio");
+                    if (!audio?.getAttribute("src")?.startsWith(`/audio/${this.cursor}`)) return;
+                    const to = audio.currentTime + (key === "arrowleft" ? -10 : 10);
+                    audio.currentTime = Math.max(0, Math.min((audio.duration || 0) - 1, to));
                   } else if (event.key === " " && !target.closest("button, a")) {
                     rows[index].querySelector(".cover-preview button")?.click();
                   } else {
@@ -1765,13 +1766,7 @@ defmodule BeatgridWeb.LibraryLive do
               },
               setCursor(id, reveal) {
                 this.cursor = this.pane.libraryCursor = id;
-                // The keys open the wave of their row. Under a mouse the rows stay where they are.
-                if (reveal) this.opened = id;
-                else if (this.opened !== id) this.opened = null;
-                for (const row of this.rows()) {
-                  if (row.dataset.row === id) row.dataset.cursor = this.opened ? "open" : "";
-                  else delete row.dataset.cursor;
-                }
+                for (const row of this.rows()) row.toggleAttribute("data-cursor", row.dataset.row === id);
                 if (reveal) document.getElementById(`library-track-${id}`)?.scrollIntoView({block: "nearest"});
               },
               // A patch rewrites the rows: put the cursor back on its track.
@@ -1781,7 +1776,6 @@ defmodule BeatgridWeb.LibraryLive do
               },
               updated() {
                 if (this.cursor) this.setCursor(this.cursor, false);
-                this.waves.refresh();
                 const {reference, referenceId} = this.el.dataset;
                 if (reference === this.asked) return;
                 // The record asked about takes the middle and the others gather around it.
@@ -1795,7 +1789,6 @@ defmodule BeatgridWeb.LibraryLive do
               },
               destroyed() {
                 this.cancelSeam();
-                this.waves.destroy();
                 window.removeEventListener("keydown", this.onKey);
                 this.el.removeEventListener("click", this.onClick, true);
               }
@@ -1863,7 +1856,7 @@ defmodule BeatgridWeb.LibraryLive do
         </div>
 
         <p
-          :if={@tracks != []}
+          :if={@tracks != [] and not @selecting?}
           id="library-keys"
           class="hidden shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/6 bg-rail px-5 py-1.5 text-caption text-ink-muted lg:flex"
         >
@@ -2294,20 +2287,11 @@ defmodule BeatgridWeb.LibraryLive do
           </div>
         </div>
         <span class="lib-release">Álbum</span>
-        <div :if={@reference} class="lib-fader lib-fader-scale" aria-hidden="true">
-          <span>−{@reach}%</span><span>0</span><span>+{@reach}%</span>
-        </div>
-        <div :if={@reference} class="lib-gap lib-gap-head" title="Batidas sem voz">
-          <span>Vão</span><span>Ela sai</span><span>A outra entra</span>
-        </div>
+        <span :if={@reference} class="lib-fader" aria-hidden="true"><span class="text-right">±</span></span>
+        <span :if={@reference} class="lib-gap" title="Batidas sem voz entre uma e outra">Vão</span>
         <span :if={@mixing?} class="lib-length text-right">Dur.</span>
-        <div :if={!@mixing?} class="lib-sound lib-ruler">
-          <span :for={minute <- 0..3} style={"left:#{minute * 20}%"} aria-hidden="true">
-            {minute}:00
-          </span>
-          <div class="lib-length">
-            <.sort_header field={:duration} label="Duração" sort={@sort} align="right" />
-          </div>
+        <div :if={!@mixing?} class="lib-length">
+          <.sort_header field={:duration} label="Duração" sort={@sort} align="right" />
         </div>
         <.sort_header field={:bpm} label="BPM" sort={@sort} align="right" />
         <.sort_header field={:key} label="Tom" sort={@sort} />
@@ -2499,13 +2483,9 @@ defmodule BeatgridWeb.LibraryLive do
           reading={@seams[track.id]}
           open={open?}
         />
-        <span
-          :if={@mixing?}
-          class="lib-length text-right font-mono text-body-sm tabular-nums text-ink-secondary"
-        >
+        <span class="lib-length text-right font-mono text-body-sm tabular-nums text-ink-secondary">
           {length_label(track)}
         </span>
-        <.row_wave :if={!@mixing?} track={track} />
         <span class="lib-tempo text-right font-mono text-body text-primary">
           <span :if={pitch && elem(pitch, 0) != :original} class="text-ink-secondary">
             {if elem(pitch, 0) == :half, do: "½", else: "2×"}
@@ -2613,8 +2593,6 @@ defmodule BeatgridWeb.LibraryLive do
 
   attr :reference, :map, required: true
   attr :filters, :map, required: true
-  attr :count, :integer, required: true
-
   attr :reading, :any, required: true
 
   defp reference_bar(assigns) do
@@ -2633,9 +2611,6 @@ defmodule BeatgridWeb.LibraryLive do
         </span>
         <span :if={@reading && is_nil(@reading.out_beats)} class="block text-body-sm text-ink-muted">Sem medida da última voz da referência.</span>
       </p>
-      <span role="status" class="font-mono text-body-sm tabular-nums text-ink-secondary">
-        {max(@count - 1, 0)} {if @count == 2, do: "faixa", else: "faixas"}
-      </span>
       <div role="group" aria-label="Alcance do pitch" class="lib-segments">
         <button
           :for={span <- ~w(6 10 16)}
@@ -2689,7 +2664,7 @@ defmodule BeatgridWeb.LibraryLive do
     ~H"""
     <div class="lib-fader" style={"--at:#{@at}"}>
       <span class="lib-fader-label">
-        {@label}<span class="block text-caption text-ink-muted">BPM</span><span class="sr-only">{case @pulse do
+        {@label}<span class="sr-only"> BPM{case @pulse do
           :half -> " em relação à metade do andamento da referência"
           :double -> " em relação ao dobro do andamento da referência"
           :original -> " em relação à referência"
@@ -2698,47 +2673,6 @@ defmodule BeatgridWeb.LibraryLive do
       <span class="lib-fader-lane" aria-hidden="true"></span>
     </div>
     """
-  end
-
-  # The ruler of every wave in the table (RULER_MS in library_waves.js).
-  @ruler_ms 300_000
-
-  attr :track, :map, required: true
-
-  # The recording itself in the row, in its folder's color. The hook draws it; the length is
-  # text, at the point where the sound ends.
-  defp row_wave(assigns) do
-    ~H"""
-    <div
-      class="lib-sound"
-      style={[
-        "--at:#{min(1.0, (@track.duration_ms || 0) / ruler_ms())};",
-        if(@track.genre_folder, do: "color:#{folder_color(@track.genre_folder)}", else: "")
-      ]}
-    >
-      <div
-        id={"library-wave-#{@track.id}"}
-        phx-update="ignore"
-        class="lib-wave"
-        aria-hidden="true"
-        data-src={"/audio/#{@track.id}"}
-        data-levels={wave_path(@track)}
-        data-ms={@track.duration_ms || 0}
-        data-marks={wave_marks(@track)}
-      >
-      </div>
-      <span class="lib-length">{length_label(@track)}</span>
-    </div>
-    """
-  end
-
-  defp ruler_ms, do: @ruler_ms
-
-  defp wave_marks(track) do
-    Jason.encode!(
-      for %{"ms" => ms, "type" => type} = mark <- track.cue_points || [],
-          do: %{ms: ms, type: type, label: mark["label"]}
-    )
   end
 
   defp length_label(%{duration_ms: ms}) when is_integer(ms) and ms > 0, do: format_ms(ms)
@@ -2752,7 +2686,7 @@ defmodule BeatgridWeb.LibraryLive do
     |> String.replace_suffix(" dB", "")
   end
 
-  defp key_legend(reference) do
+  defp key_legend(nil) do
     [
       {"J K", "linha"},
       {"0–9", "nota"},
@@ -2763,8 +2697,12 @@ defmodule BeatgridWeb.LibraryLive do
       {"R", "o que casa"},
       {"S", "pôr no set"},
       {"Espaço", "prévia"}
-    ] ++ if(reference, do: [{"P", "ouvir a emenda"}], else: [])
+    ]
   end
+
+  # Around a reference, only the keys that choose the next record.
+  defp key_legend(_reference),
+    do: [{"J K", "linha"}, {"P", "ouvir a emenda"}, {"R", "o que casa"}, {"S", "pôr no set"}]
 
   defp filter_action_class,
     do:
@@ -3484,7 +3422,9 @@ defmodule BeatgridWeb.LibraryLive do
 
     fixes =
       for {action, label, _work} <- @fixes,
-          do: {action, label, Map.get(accepts, action, assigns.count)}
+          accepts = Map.get(accepts, action, assigns.count),
+          accepts > 0,
+          do: {action, label, accepts}
 
     assigns = assign(assigns, fixes: fixes)
 
@@ -3532,44 +3472,30 @@ defmodule BeatgridWeb.LibraryLive do
         <span role="status" class="text-body font-semibold tabular-nums text-primary-soft">
           {@count} {if @count == 1, do: "selecionada", else: "selecionadas"}
         </span>
-        <button
-          :if={@total > @count}
-          type="button"
-          phx-click="select_all"
-          class="rounded-md border border-white/8 bg-input px-2.5 py-1 text-body-sm text-ink-secondary hover:text-ink"
+        <form
+          id="batch-set"
+          phx-submit={JS.push("set_selected") |> JS.focus(to: "#library-rows")}
+          class="flex min-w-0 items-center gap-1.5"
         >
-          Selecionar as {@total}
-        </button>
-
-        <div
-          role="group"
-          aria-label="Corrigir a seleção"
-          class="flex flex-wrap items-center gap-1.5"
-        >
-          <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-            Corrigir
-          </span>
-          <button
-            :for={{action, label, accepts} <- @fixes}
-            type="button"
-            phx-click="fix_selected"
-            phx-value-action={action}
-            data-confirm={
-              warning = action == "gain" && Loudness.mp3_loss_warning()
-              warning && "Aplicar o ganho em #{track_count(accepts)}? #{warning}"
-            }
-            phx-disable-with="Enfileirando…"
-            disabled={accepts == 0}
-            class="booth-feedback booth-press inline-flex h-8 items-center gap-1.5 rounded-md border border-white/10 bg-input px-2 text-body-sm text-ink-secondary hover:text-ink disabled:text-ink-disabled"
+          <select
+            name="set"
+            required
+            aria-label="Set que recebe a seleção"
+            class="h-9 w-56 rounded-md border border-primary/40 bg-input px-2 py-1 text-body font-semibold text-ink focus:border-primary/50"
           >
-            {label} <span class="font-mono tabular-nums text-ink-muted">{accepts}</span>
+            <option value="">Pôr no set…</option>
+            <option value="new">Novo set</option>
+            <option :for={set <- @sets} value={set.id}>{set.name}</option>
+          </select>
+          <button
+            type="submit"
+            class="booth-feedback booth-press h-9 rounded-md bg-primary-deep px-3 text-body font-semibold text-white"
+          >
+            Pôr
           </button>
-        </div>
+        </form>
 
         <div role="group" aria-label="Marcar a seleção" class="flex flex-wrap items-center gap-2">
-          <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-            Marcar
-          </span>
           <form
             id="batch-move"
             phx-submit={JS.push("move_selected") |> JS.focus(to: "#library-search-input")}
@@ -3623,29 +3549,6 @@ defmodule BeatgridWeb.LibraryLive do
           </form>
         </div>
 
-        <form
-          id="batch-set"
-          phx-submit={JS.push("set_selected") |> JS.focus(to: "#library-rows")}
-          class="flex min-w-0 items-center gap-1.5"
-        >
-          <select
-            name="set"
-            required
-            aria-label="Set que recebe a seleção"
-            class="h-8 max-w-40 rounded-md border border-white/10 bg-input px-2 py-1 text-body-sm focus:border-primary/50"
-          >
-            <option value="">Pôr no set…</option>
-            <option value="new">Novo set</option>
-            <option :for={set <- @sets} value={set.id}>{set.name}</option>
-          </select>
-          <button
-            type="submit"
-            class="booth-feedback booth-press h-8 rounded-md border border-white/10 bg-input px-2 text-body-sm text-ink-secondary hover:text-ink"
-          >
-            Pôr
-          </button>
-        </form>
-
         <button
           type="button"
           phx-click="quarantine_ask"
@@ -3664,9 +3567,36 @@ defmodule BeatgridWeb.LibraryLive do
 
         <button
           phx-click="clear_selection"
-          class="ml-auto rounded-md border border-white/10 bg-input px-2.5 py-1 text-body-sm text-ink-muted hover:text-ink"
+          class="booth-feedback ml-auto min-h-8 rounded-md px-2 text-body-sm text-ink-muted hover:bg-white/5 hover:text-ink"
         >
           Limpar seleção
+        </button>
+      </div>
+      <div class="mt-1 flex flex-wrap items-center gap-x-1">
+        <div role="group" aria-label="Corrigir a seleção" class="-ml-2 flex flex-wrap items-center">
+          <button
+            :for={{action, label, accepts} <- @fixes}
+            type="button"
+            phx-click="fix_selected"
+            phx-value-action={action}
+            data-confirm={
+              warning = action == "gain" && Loudness.mp3_loss_warning()
+              warning && "Aplicar o ganho em #{track_count(accepts)}? #{warning}"
+            }
+            phx-disable-with="Enfileirando…"
+            class="booth-feedback inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-body-sm text-ink-secondary hover:bg-white/5 hover:text-ink"
+          >
+            {label}
+            <span :if={accepts != @count} class="font-mono tabular-nums text-ink-muted">{accepts}</span>
+          </button>
+        </div>
+        <button
+          :if={@total > @count}
+          type="button"
+          phx-click="select_all"
+          class="booth-feedback ml-auto min-h-8 rounded-md px-2 text-body-sm text-ink-muted hover:bg-white/5 hover:text-ink"
+        >
+          Selecionar as {@total}
         </button>
       </div>
     </div>

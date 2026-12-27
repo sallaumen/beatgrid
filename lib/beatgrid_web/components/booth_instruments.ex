@@ -36,7 +36,7 @@ defmodule BeatgridWeb.BoothInstruments do
         <strong>FX de pulso</strong><span data-show-armed>Desarmados</span>
       </button>
       <div id="dj-show-cues" role="status" aria-atomic="true">
-        <span data-show-empty>Retorno do grave e recorte rítmico nas viradas.</span>
+        <span data-show-empty hidden></span>
         <ol aria-label="Gestos em ordem de reprodução">
           <li :for={_ <- 1..3} data-show-event hidden>
             <span data-show-state></span>
@@ -222,6 +222,7 @@ defmodule BeatgridWeb.BoothInstruments do
   attr :set_id, :string, default: nil
   attr :active, :boolean, default: false
   attr :accent, :string, required: true
+  attr :ambiguous?, :boolean, default: false, doc: "another recording has the same name"
 
   @doc "Renders a deck’s recording identity and client-owned playback controls."
   def deck_panel(assigns) do
@@ -295,7 +296,7 @@ defmodule BeatgridWeb.BoothInstruments do
             <p class="break-words text-body-sm leading-tight text-ink-muted [overflow-wrap:anywhere]">
               {@track.tag_artist || "—"}
             </p>
-            <.version_path track={@track} class="mt-0.5" />
+            <.version_path :if={@ambiguous?} track={@track} class="mt-0.5" />
           </div>
         </div>
         <div :if={!@track} class="booth-deck-track flex flex-col justify-center gap-1">
@@ -823,7 +824,7 @@ defmodule BeatgridWeb.BoothInstruments do
             id={"dj-pauta-#{@d}"}
             role="group"
             tabindex="-1"
-            aria-label={"Pauta de efeitos do deck #{String.upcase(@d)}: o roteiro do Auto chegando à agulha"}
+            aria-label={"Pauta de efeitos do deck #{String.upcase(@d)}: o roteiro do FX Auto chegando à agulha"}
             aria-keyshortcuts="N"
             class="booth-pauta"
           >
@@ -837,8 +838,8 @@ defmodule BeatgridWeb.BoothInstruments do
               <button
                 type="button"
                 data-decision-open
-                aria-label="Por que aqui? Ver a decisão do Auto neste trecho"
-                title="Por que aqui? Ver a decisão do Auto neste trecho"
+                aria-label="Por que aqui? Ver a decisão do FX Auto neste trecho"
+                title="Por que aqui? Ver a decisão do FX Auto neste trecho"
                 aria-haspopup="dialog"
                 aria-controls={"dj-pauta-decision-#{@d}"}
                 class="booth-pauta-inspect shrink-0 rounded-sm font-semibold text-ink-secondary hover:text-ink"
@@ -847,7 +848,7 @@ defmodule BeatgridWeb.BoothInstruments do
                 <span class="booth-pauta-inspect-label">Por que aqui?</span>
               </button>
               <p class="booth-pauta-tally">
-                Auto tocou <span id={"dj-copilot-count-#{@d}"} data-on="false"></span>
+                FX Auto tocou <span id={"dj-copilot-count-#{@d}"} data-on="false"></span>
               </p>
             </div>
             <span class="booth-pauta-name" aria-hidden="true">Voz</span>

@@ -523,10 +523,6 @@ a file that cannot be read leaves the lane plain.
   the player, `ink-secondary` or `ink-faint` where the wave is only reference.
 - **One time scale when waves are compared.** Copies of a duplicate and the two
   sides of a passage share it, and what lies outside a record stays blank.
-- **The library's ruler.** In Biblioteca every row shares one ruler of five minutes and
-  one of loudness (`assets/js/library_waves.js`): the width is the length, the height
-  is not scaled to the record's own peak, and the color is the folder's. The keys (J/K)
-  open their row's wave; a mouse never moves the rows under it.
 - **The set's tape.** In Montagem de sets the running order carries one tape
   (`assets/js/set_tape.js`): each record is as tall as it is long and hangs at its
   tempo, solid instead of barred because a row is only 40 to 100px. Between two
@@ -535,13 +531,6 @@ a file that cannot be read leaves the lane plain.
   each record was. That is the only motion of the list.
 - The bars cover about 0.3s each on a four-minute record. They place a section,
   never a beat; beat work stays with the booth's scrolling wave.
-
-### The Telão
-The one screen made for the floor and not for the DJ (`assets/js/night_hall.js`): the
-record on air in letters read from ten meters, its wave lit to the needle, the night
-underneath. It leaves the 8 to 13px band on purpose, keeps the palette and the wave's
-rules, and never shows what comes next. A change of record leaves to the left and
-arrives from the right, in 260ms and 420ms, because it is watched from afar.
 
 ### The reference
 In Mixagem one record can ask the library what mixes with it (`R`). It is the pitch

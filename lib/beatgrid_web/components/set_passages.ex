@@ -355,7 +355,10 @@ defmodule BeatgridWeb.SetPassages do
       assign(assigns,
         automatic?: transition_on?(assigns.entry),
         risks: assigns.reading.risks,
-        breather?: Sets.breather?(assigns.entry)
+        breather?: Sets.breather?(assigns.entry),
+        waves?:
+          assigns.open? and transition_on?(assigns.entry) and is_map(assigns.timing) and
+            known_length?(assigns.previous, assigns.entry.track)
       )
 
     ~H"""
@@ -386,7 +389,7 @@ defmodule BeatgridWeb.SetPassages do
           }
           class="booth-feedback inline-flex min-h-6 items-center gap-1 rounded-sm px-1 font-semibold hover:bg-white/5 hover:text-ink aria-expanded:text-primary-soft"
         >
-          {transition_name(@entry.transition["type"] || "cut")}
+          {unless @open?, do: transition_name(@entry.transition["type"] || "cut")}
           <span
             class={[
               "size-3.5",
@@ -411,7 +414,7 @@ defmodule BeatgridWeb.SetPassages do
           incoming={@entry.track}
         />
         <span
-          :if={@timing && @timing.source != :vocal}
+          :if={@timing && @timing.source != :vocal && !(@waves? && plain_times?(@timing))}
           class={["font-mono tabular-nums", :fallback_exit in @risks && "text-amber"]}
           title="Saída da faixa anterior e entrada desta faixa."
         >
@@ -438,8 +441,7 @@ defmodule BeatgridWeb.SetPassages do
             aria-label={breather_title(@entry)}
             aria-pressed={to_string(@breather?)}
           >
-            <span class="hero-pause size-3.5" aria-hidden="true" />
-            <span>Respiro</span>
+            Respiro
           </button>
           <button
             type="button"
@@ -453,8 +455,7 @@ defmodule BeatgridWeb.SetPassages do
               if @next_trio, do: "Tocar até o fim em sequência", else: "Desconectar transição"
             }
           >
-            <span class="hero-link-slash size-3.5" aria-hidden="true" />
-            <span>{if @next_trio, do: "Tocar até o fim", else: "Desconectar"}</span>
+            {if @next_trio, do: "Tocar até o fim", else: "Desconectar"}
           </button>
         </div>
         <.voice_clash :if={@clash} clash={@clash} id={"set-voices-#{@entry.track.id}"} />
@@ -500,7 +501,7 @@ defmodule BeatgridWeb.SetPassages do
         </span>
       </span>
       <BeatgridWeb.Seam.set_seam
-        :if={(@open? and @automatic? and @timing) && known_length?(@previous, @entry.track)}
+        :if={@waves?}
         outgoing={@previous}
         incoming={@entry.track}
         exit_ms={@timing.from_ms || @previous.duration_ms}
@@ -639,6 +640,10 @@ defmodule BeatgridWeb.SetPassages do
   defp pair_summary(timing) do
     "#{exit_label(timing)} · #{entry_label(timing[:entry_source])} #{format_ms(timing.to_ms)}"
   end
+
+  # The open passage shows both moments on its waves; only a reason still needs words.
+  defp plain_times?(timing),
+    do: timing.source not in [:fallback, :learned] and is_nil(timing[:entry_source])
 
   defp exit_label(%{source: :record_end}), do: "toca até o fim"
   defp exit_label(%{source: :breather}), do: "fim com respiro"

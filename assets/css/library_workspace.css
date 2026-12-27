@@ -26,6 +26,9 @@
 /* Mixagem around a reference: each record sits where the pitch fader would have to go, so in
    tempo order the list draws the fader's own slope through the one that asks. */
 .lib-refer { display: none; }
+@media (hover: hover) {
+  .library-ref-table .lib-row:not(:hover, :focus-within, [data-cursor]) .lib-refer[aria-pressed=false] { opacity: 0; }
+}
 .lib-fader { display: none; }
 @media (min-width: 64rem) {
   .lib-refer { display: grid; }
@@ -58,55 +61,14 @@
 .lib-fader-lane::after { left: calc(50% + var(--at) * 47%); width: 5px; height: 15px; margin: -7.5px 0 0 -2.5px; border-radius: 1px; }
 .lib-ref-row { background: color-mix(in srgb, var(--primary) 14%, transparent); }
 .lib-ref-row .lib-fader-lane::after { background: var(--text-primary); }
-.library-ref-table .lib-fader-scale { display: flex; justify-content: space-between; padding-inline-start: 2.5rem; font: 500 var(--text-caption)/1 var(--font-mono); letter-spacing: 0; }
 .lib-segments { display: inline-flex; padding: 2px; border: 1px solid var(--border-soft); border-radius: var(--radius-md); background: var(--surface-deep); }
 .lib-segments button { padding: .25rem .5rem; border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--text-body-sm); font-weight: 600; white-space: nowrap; }
 .lib-segments button:hover { color: var(--text-primary); }
 .lib-segments button[aria-pressed="true"] { background: color-mix(in srgb, var(--primary) 22%, transparent); color: var(--text-primary); }
 
-/* The recording in the row (library_waves.js): one ruler of five minutes for the whole list,
-   its minutes drawn as hairlines, the length written where the sound ends. */
-.lib-sound { position: relative; display: none; min-width: 0; color: var(--color-ink-muted); }
-@media (min-width: 64rem) {
-  .lib-sound {
-    display: block;
-    align-self: stretch;
-    margin-block: -.25rem;
-    padding-block: .25rem;
-    background: linear-gradient(90deg, var(--border-subtle) 1px, transparent 1px) 0 0 / 20% 100%;
-  }
-  .lib-row .lib-sound { display: flex; align-items: flex-end; }
-  .lib-sound .lib-length {
-    position: absolute;
-    left: min(calc(var(--at) * 100% + 6px), calc(100% - 2.25rem));
-    bottom: .25rem;
-    padding-inline: 2px;
-    background: color-mix(in srgb, var(--bg-base) 72%, transparent);
-    color: var(--color-ink-secondary);
-    font: 500 var(--text-caption)/1.2 var(--font-mono);
-    pointer-events: none;
-  }
-}
-.lib-wave { position: relative; flex: 1; height: 30px; min-width: 0; cursor: pointer; }
-.lib-wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: bottom; }
-.lib-ruler { container: ruler / inline-size; margin-block: -.5rem; padding-block: .5rem; min-height: 1.75rem; }
-.lib-ruler > span { position: absolute; padding-inline-start: 4px; font: 500 var(--text-caption)/1rem var(--font-mono); letter-spacing: 0; }
-.lib-ruler .lib-length { inset: .5rem 0 auto auto; padding: 0; background: none; color: inherit; font: inherit; pointer-events: auto; }
-/* Leave the duration sort visible. Thin out only the minute labels as
-   their 20% intervals run out of room, retaining the five-minute grid. */
-@container ruler (width < 17rem) { .lib-ruler > span:nth-child(4) { display: none; } }
-@container ruler (width < 12rem) { .lib-ruler > span:nth-child(n+2) { display: none; } }
-@container ruler (width < 7.5rem) { .lib-ruler > span { display: none; } }
-/* The keys open their row's wave; the marks gain their names. */
 .lib-row { scroll-margin-block: 3.5rem; }
-.lib-row[data-cursor="open"] .lib-wave { height: 78px; }
-@media (prefers-reduced-motion: no-preference) {
-  .lib-wave { transition: height var(--motion-disclosure) ease-out; }
-  .lib-wave-in canvas { animation: lib-wave-in var(--motion-context) ease-out; }
-  @keyframes lib-wave-in { from { transform: scaleY(0); } }
-}
 
-/* The folder says its name in its own color, under the title; that color is the wave's too. */
+/* The folder says its name in its own color, under the title. */
 @media (min-width: 64rem) {
   .lib-artist { flex-shrink: 1; min-width: 3rem; }
   .lib-folder { display: flex; }
@@ -117,7 +79,7 @@
   .lib-folder [id^="library-folder-trigger-"] .bg-folder-badge { padding: 0; border: 0; background: none; line-height: 1rem; white-space: nowrap; }
 }
 
-/* A small wave: the key to the folders' colors. */
+/* A small wave in the folder's color, on its filter. */
 .lib-peak {
   display: inline-block;
   width: 11px;
@@ -128,7 +90,7 @@
 }
 
 /* The collection's filters. In the drawer they stack; from 1280px they are lines over the table,
-   so the width goes to the recordings. */
+   so the width goes to the list. */
 .lib-filters:not(.hidden) { display: grid; gap: 1rem; margin-top: 1rem; }
 .lib-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; }
 .lib-filter-name {
@@ -164,49 +126,34 @@
   #library-filter-panel[data-section="collection"] #library-compact-sort { position: absolute; right: 1.25rem; bottom: .375rem; margin: 0; }
 }
 
-/* Native beats to either side of a cut. Keep a single, straight zero line
-   through the rows, so a change of singer can be picked by eye. */
+/* Native beats without a voice across the cut. */
 .library-ref-table .lib-gap,
 .library-ref-table .lib-length,
 .library-ref-table .lib-mix-energy { display: none; }
 @media (min-width: 64rem) {
   .library-mix-table.library-ref-table {
-    --mix-columns: 24px 28px minmax(160px, 1fr) minmax(88px, 15rem) minmax(150px, 18rem) 48px 116px 28px 28px;
+    --mix-columns: 24px 28px minmax(160px, 1fr) minmax(120px, 13rem) 48px 48px 116px 28px 28px;
   }
   .library-ref-table .lib-gap {
-    display: grid;
-    grid-template-columns: 2.75rem 1fr 1fr;
-    align-items: center;
-    align-self: stretch;
-    min-height: 2rem;
-    margin-block: -.25rem;
+    display: block;
+    text-align: right;
   }
-  .library-ref-table .lib-gap-head {
-    text-transform: none;
-    letter-spacing: normal;
-    text-align: center;
-    font-weight: 500;
-    color: var(--text-muted);
-  }
+  .library-ref-table button.lib-gap { min-height: 2rem; }
 }
 @container library (min-width: 80rem) {
   .library-mix-table.library-ref-table {
-    --mix-columns: 24px 28px minmax(200px, 1fr) minmax(130px, 16rem) minmax(196px, 21rem) 58px 56px 140px 90px 56px 28px 28px;
+    --mix-columns: 24px 28px minmax(200px, 1fr) minmax(160px, 22rem) 56px 58px 56px 140px 90px 56px 28px 28px;
   }
   .library-ref-table .lib-length { display: block; }
   .library-ref-table .lib-mix-energy { display: flex; }
 }
 @media (min-width: 1920px) {
   .library-mix-table.library-ref-table {
-    --mix-columns: 24px 28px minmax(18rem, 1.8fr) minmax(12rem, 1fr) minmax(160px, 24rem) minmax(220px, 29rem) 64px 64px 144px 100px 62px 28px 28px;
+    --mix-columns: 24px 28px minmax(18rem, 1.8fr) minmax(12rem, 1fr) minmax(160px, 26rem) 64px 64px 64px 144px 100px 62px 28px 28px;
   }
 }
-.lib-gap-value { font: 600 var(--text-body-lg) var(--font-mono); color: var(--text-secondary); text-align: right; padding-right: .5rem; }
-.lib-gap-side { display: flex; align-items: center; height: 100%; }
-.lib-gap-side[data-side="in"] { justify-content: flex-end; border-left: 1px solid var(--border-strong); }
-.lib-gap-side i, .lib-seam-voice { display: block; height: .5rem; background: var(--primary-soft); }
-.lib-gap-side[data-side="out"] i { opacity: .55; }
-.lib-gap-side[data-unknown]::before { content: ""; width: 100%; border-bottom: 1px dashed var(--text-muted); }
+.lib-gap-value { font: 600 var(--text-body-lg) var(--font-mono); color: var(--text-secondary); }
+.lib-seam-voice { display: block; height: .5rem; background: var(--primary-soft); }
 button.lib-gap:hover b, button.lib-gap[aria-expanded=true] b { color: var(--primary-soft); }
 
 .lib-row:has(.lib-seam) { background: color-mix(in srgb, var(--primary) 8%, var(--bg-base)); }
@@ -285,14 +232,14 @@ button.lib-gap:hover b, button.lib-gap[aria-expanded=true] b { color: var(--prim
   .lib-seam [data-lane="in"] { animation: seam-arrive 200ms var(--motion-out); }
   @keyframes seam-arrive { from { transform: translateX(24px); opacity: 0; } }
 }
+/* A choice brings its own button: nothing chosen, nothing to press. */
+#library-batch-bar form:has(:invalid) button { display: none; }
 @media (max-width: 63.999rem) {
-  .library-ref-table .lib-fader-scale { display: none; }
   .library-ref-table button.lib-gap {
     display: flex; align-items: center; grid-column: 3 / -1; order: 1; justify-content: start; min-height: 44px;
   }
   .library-ref-table button.lib-gap::after { content: "batidas · ver emenda"; font-size: var(--text-body-sm); }
   .library-ref-table button.lib-gap[aria-expanded=true]::after { content: "batidas · fechar emenda"; }
-  .library-ref-table .lib-gap-side { display: none; }
   .lib-seam { grid-column: 1 / -1; order: 2; grid-template-columns: minmax(0, 1fr); padding-inline: .25rem; }
   .lib-seam-ruler, .lib-seam-result, .lib-seam-actions { grid-column: 1; }
   .lib-seam-ruler { padding-right: 3rem; }

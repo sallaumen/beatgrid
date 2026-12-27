@@ -325,8 +325,10 @@ defmodule BeatgridWeb.LibraryLiveReviewTest do
 
       gain = "#library-batch-bar button[phx-value-action=gain]"
       assert has_element?(view, gain, "1")
-      assert has_element?(view, "#library-batch-bar button[phx-value-action=lyrics][disabled]")
-      assert has_element?(view, "#library-batch-bar button[phx-value-action=markers]", "2")
+      # A fix nobody needs stays out, and one the whole selection takes repeats no count.
+      refute has_element?(view, "#library-batch-bar button[phx-value-action=lyrics]")
+      refute has_element?(view, "#library-batch-bar button[phx-value-action=markers]", "2")
+      refute has_element?(view, "#library-keys")
 
       view |> element(gain) |> render_click()
       assert [%{args: %{"track_id" => queued}}] = all_enqueued(worker: GainApplyWorker)
@@ -360,7 +362,7 @@ defmodule BeatgridWeb.LibraryLiveReviewTest do
 
       {:ok, view, _html} = live(conn, ~p"/")
       check(view, silent)
-      view |> element("#library-batch-bar button[phx-value-action=lyrics]", "1") |> render_click()
+      view |> element("#library-batch-bar button[phx-value-action=lyrics]") |> render_click()
       assert [%{args: %{"track_id" => queued}}] = all_enqueued(worker: VocalReviewWorker)
       assert queued == silent.id
     end

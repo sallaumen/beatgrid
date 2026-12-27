@@ -16,8 +16,7 @@ async function confirmMove(page, engine) {
   await folder.selectOption('forro');
   await folder.selectOption('baiao');
   await folder.selectOption('');
-  await move.press('Enter');
-  assert(await folder.evaluate(el => el.validity.valueMissing && el === document.activeElement));
+  await move.waitFor({ state: 'hidden' });
   assert.equal(await page.locator('[phx-click=toggle_select][aria-pressed=true]').count(), 2);
 
   await folder.selectOption('forro');

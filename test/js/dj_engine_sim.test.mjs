@@ -716,6 +716,164 @@ for (const [auto, what, on] of [[true, "pause ended", "b"], [true, "ended", "b"]
   })
 }
 
+// The hand is still placing the record behind the fader when the one the room hears is over.
+for (const [auto, what, on] of [[true, "pause ended", "b"], [true, "ended", "b"], [false, "pause ended", null], [false, "error", "b"]]) {
+  test(`the record the room heard is over under the hand on the next one (${what.replace(" ", ", ")}, Auto ${auto ? "on" : "off"}): letting go ${on ? "is heard" : "leaves the fader to the hand"}`, async t => {
+    const moves = []
+    const {engine, a, run} = await onAir(t, 9, {xfadePos: e => moves.push(e)})
+    engine.setAuto(auto)
+    engine.setCrossfader(0)
+    engine.playPause("b")
+    await Promise.resolve()
+    run(500)
+    engine.jogTouch("b", true)
+    run(200)
+    moves.length = 0
+    if (what === "error") a.error = {code: 3}
+    else Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+    for (const said of what.split(" ")) a.dispatchEvent(new Event(said))
+    run(500)
+    assert.deepEqual(moves, [], "the fader never moves under a hand on the platter")
+    engine.jogTouch("b", false)
+    await Promise.resolve()
+    run(500)
+    assert.equal(engine.programDeck(), on)
+    assert.equal(engine.sessionDeck(), "b")
+  })
+}
+
+for (const [what, act, held] of [
+  ["the DJ moved the fader before letting go", e => { e.setCrossfader(.4); e.setCrossfader(0) }],
+  ["PLAY started the other record again", e => e.playPause("a")],
+  ["another player paused the booth under the hand", e => e.pauseAll()],
+  ["the DJ had closed the level of the one that ran out", () => {}, e => e.setDeckLevel("a", 0)],
+]) {
+  test(`letting go of the platter leaves the fader where the DJ left it: ${what}`, async t => {
+    const {engine, a, run} = await onAir(t)
+    engine.setAuto(true)
+    engine.setCrossfader(0)
+    engine.playPause("b")
+    await Promise.resolve()
+    run(500)
+    held?.(engine)
+    engine.jogTouch("b", true)
+    Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+    a.dispatchEvent(new Event("pause"))
+    a.dispatchEvent(new Event("ended"))
+    act(engine)
+    engine.jogTouch("b", false)
+    run(300)
+    assert.equal(engine.snapshot().xfadePos, 0)
+  })
+}
+
+test("the next record is still loading when the one the room hears is over: it starts with the fader open", async t => {
+  const {engine, a, b, run} = await onAir(t)
+  engine.setAuto(true)
+  engine.setCrossfader(0)
+  b.readyState = 0
+  engine.playPause("b")
+  run(200)
+  Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("pause"))
+  a.dispatchEvent(new Event("ended"))
+  b.readyState = 4
+  b.dispatchEvent(new Event("canplay"))
+  await Promise.resolve()
+  run(500)
+  assert.equal(engine.programDeck(), "b")
+})
+
+test("a fader the DJ moved after the end answers every MIDI step while the hand holds the platter", async t => {
+  const {engine, a, run} = await onAir(t)
+  engine.setAuto(true)
+  engine.setCrossfader(0)
+  engine.playPause("b")
+  await Promise.resolve()
+  run(500)
+  engine.jogTouch("b", true)
+  Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("ended"))
+  const seen = [1, 2, 1].map(step => {
+    engine.setCrossfader(step / 127, 1 / 127)
+    return Math.round(engine.snapshot().xfadePos * 127)
+  })
+  assert.deepEqual(seen, [0, 2, 1])
+})
+
+test("a record that breaks while it loads behind the fader does not move it", async t => {
+  const {engine, b, run} = await onAir(t)
+  engine.playPause("a")
+  engine.setCrossfader(0)
+  b.readyState = 0
+  engine.playPause("b")
+  run(100)
+  b.error = {code: 3}
+  b.dispatchEvent(new Event("error"))
+  assert.equal(engine.snapshot().xfadePos, 0)
+})
+
+test("a resting MIDI fader does not take the opening from the hand on the platter", async t => {
+  const {engine, a, run} = await onAir(t)
+  engine.setAuto(true)
+  engine.setCrossfader(0)
+  engine.playPause("b")
+  await Promise.resolve()
+  run(500)
+  engine.jogTouch("b", true)
+  Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("ended"))
+  engine.setCrossfader(1 / 127, 1 / 127)
+  engine.jogTouch("b", false)
+  run(300)
+  assert.equal(engine.snapshot().xfadePos, 1)
+  engine.setCrossfader(1 - 1 / 127, 1 / 127)
+  assert.notEqual(engine.snapshot().xfadePos, 1, "the fader answers every step again")
+})
+
+test("a touch that opened nothing leaves no order behind for the next one", async t => {
+  const {engine, a, run} = await onAir(t)
+  engine.setAuto(true)
+  engine.setCrossfader(0)
+  engine.playPause("b")
+  await Promise.resolve()
+  run(500)
+  engine.jogTouch("b", true)
+  Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("ended"))
+  a.currentTime = 5
+  engine.playPause("a")
+  engine.jogTouch("b", false)
+  for (let i = 0; i < 2; i++) engine.playPause("b") // stops it, then starts it behind the fader again
+  await Promise.resolve()
+  run(300)
+  assert.deepEqual([engine.snapshot().activeDeck, engine.programDeck()], ["b", "a"])
+  engine.jogTouch("b", true)
+  engine.jogTouch("b", false)
+  run(300)
+  assert.equal(engine.programDeck(), "a")
+})
+
+test("a later touch of the platter does not open a fader the DJ closed since", async t => {
+  const {engine, a, run} = await onAir(t)
+  engine.setAuto(true)
+  engine.setCrossfader(0)
+  engine.playPause("b")
+  await Promise.resolve()
+  run(500)
+  engine.jogTouch("b", true)
+  Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("ended"))
+  engine.jogTouch("b", false)
+  run(300)
+  assert.equal(engine.snapshot().xfadePos, 1)
+  engine.setCrossfader(0)
+  engine.jogTouch("b", true)
+  engine.jogTouch("b", false)
+  run(300)
+  assert.equal(engine.snapshot().xfadePos, 0)
+})
+
 test("a record that runs out inside its own passage leaves the fader to the passage", async t => {
   const moves = []
   const {engine, a, run} = await onAir(t, 9, {xfadePos: e => moves.push(e)})
@@ -903,6 +1061,54 @@ test("stopping the record a brake leaves for one that has not started is still a
   run(3000)
   assert.deepEqual([a.paused, b.paused, engine.programDeck()], [true, true, null])
   assert.deepEqual(passed, [])
+})
+
+// Deck A holds a decoded record that ran out, and B plays.
+async function besideEndedRecord(t, name) {
+  const rig = await engineRig(t), {ctx, engine, a, b, run, track} = rig
+  decode(t, ctx)
+  for (const el of [a, b]) {
+    el.duration = 30
+    // As in the HTML spec: PLAY on an element that reached its end starts it over.
+    const play = el.play
+    el.play = () => { if (el.ended) el.currentTime = 0; return play.call(el) }
+  }
+  const [over, live] = ["r1", "r2"].map(src => ({...track(`${src}-${name}`), src, duration_ms: 30_000}))
+  for (const record of [over, live]) await loadPeaks(record.id, record.src, ctx)
+  engine.loadDeck("a", over, {autoplay: true})
+  await Promise.resolve()
+  Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("ended"))
+  engine.loadDeck("b", live, {autoplay: true})
+  await Promise.resolve()
+  run(2000)
+  assert.equal(engine.programDeck(), "b")
+  return {...rig, over, play: async ms => { for (let at = 0; at < ms; at += 100) { await Promise.resolve(); run(100) } }}
+}
+
+for (const type of ["cut", "fade", "brake"]) {
+  test(`a ${type} into a record left at its end starts it over`, async t => {
+    const {engine, play} = await besideEndedRecord(t, type)
+    assert.ok(engine.fireManual(type).ok)
+    await play(9000)
+    assert.equal(engine.programDeck(), "a")
+    assert.ok(engine.decks.a.positionMs() > 5000 && engine.decks.a.positionMs() < 10_000, `A is at ${engine.decks.a.positionMs()} ms`)
+  })
+}
+
+test("a passage into an ended record, called off before it starts, leaves the queue's entry point alone", async t => {
+  const {engine, a, over, play} = await besideEndedRecord(t, "called-off")
+  const starts = a.play
+  a.play = () => new Promise(() => Object.assign(a, {paused: false, ended: false, currentTime: 0}))
+  assert.ok(engine.fireManual("fade").ok)
+  assert.equal(engine.cancelTransition().ok, true)
+  a.play = starts
+  await play(500)
+  engine.armHint({track: over, source_track_id: engine.decks.b.trackId, transition: {type: "cut", to_ms: 12_000}})
+  assert.ok(engine.fireHint().ok)
+  await play(1000)
+  assert.equal(engine.programDeck(), "a")
+  assert.ok(Math.abs(engine.decks.a.positionMs() - 13_000) < 200, `A is at ${engine.decks.a.positionMs()} ms`)
 })
 
 test("the fader opens before the next record of the set takes the deck that ran out", async t => {

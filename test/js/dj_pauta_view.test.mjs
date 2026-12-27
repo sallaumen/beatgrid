@@ -359,7 +359,7 @@ test("empty lanes say the real reason", t => {
   assert.match(emptyText({...base, why: "sem-bpm"}), /^Faixa sem BPM/)
   assert.equal(emptyText({...base, why: "vazio", reason: "faixa sem letra transcrita (sensibilidade baixa)"}),
     "Sem roteiro: faixa sem letra transcrita (sensibilidade baixa).")
-  assert.equal(emptyText({...base, why: "desligado"}), "Auto desligado: o roteiro desta faixa tem 4 efeitos.")
+  assert.equal(emptyText({...base, why: "desligado"}), "FX Auto desligado: 4 efeitos no roteiro.")
   assert.equal(emptyText({...base, why: null, ahead: {name: "Eco voz", atMs: 60_000}}), "Nada nos próximos 16 tempos.")
   assert.equal(emptyText({...base, why: null}), "Roteiro completo nesta faixa.")
 })
@@ -370,7 +370,7 @@ for (const [name, options, expected] of [
   ["no lyrics", {level: "baixa", track: {id: "t2", lyrics: [], markers: []}}, /^Sem roteiro: faixa sem letra transcrita \(sensibilidade baixa\)\.$/],
   ["no fitting rest", {level: "baixa", track: {id: "t3", lyrics: lyrics.map(line => ({...line, gap_ms: 300})), markers: []}},
     /^Sem roteiro: nenhuma linha desta letra deixa 1 tempo de respiro \(sensibilidade baixa\)\.$/],
-  ["Auto off", {auto: false}, /^Auto desligado: o roteiro desta faixa tem \d+ efeitos\.$/],
+  ["Auto off", {auto: false}, /^FX Auto desligado: \d+ efeitos no roteiro\.$/],
 ]) {
   test(`the booth reports ${name} to the pauta`, t => {
     const {paint, empty, next, chips} = pauta(t, options)
@@ -440,12 +440,12 @@ test("the loop bank previews the next Auto slice and follows a skipped repeat", 
   const preview = doc.ids["dj-repeat-preview-a"]
   paint(2_000)
   tick(400)
-  assert.equal(preview.textContent, "Auto · Repete 1 tempo × 4 em 0:20")
+  assert.equal(preview.textContent, "FX Auto · Repete 1 tempo × 4 em 0:20")
   assert.equal(next.children[2].textContent, "1 tempo × 4")
   decks.a.loop = {on: true, startMs: 2_000, endMs: 4_000}
   tick(400)
   assert.match(preview.textContent, /após o loop$/)
   assert.equal(fx.skip("a", "r1"), true)
   tick(400)
-  assert.equal(preview.textContent, "Auto · Sem Repete previsto")
+  assert.equal(preview.textContent, "FX Auto · Sem Repete previsto")
 })

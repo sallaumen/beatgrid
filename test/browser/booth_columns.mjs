@@ -36,10 +36,29 @@ try {
   }
   await page.evaluate(() => document.fonts.ready)
 
-  // "?" puts each key on its control, and the booth still answers them.
+  // At rest the booth has nothing to read out: no file path under a title only one
+  // recording has, no open filter, no silent echo, no disarmed pulse lane.
+  const shown = selector => page.locator(selector).evaluate(el =>
+    el.checkVisibility({visibilityProperty: true, opacityProperty: true}))
+  assert.equal(await page.locator(".booth-deck-face [data-version-path]").count(), 0, "the title already names the record")
+  for (const idle of ["#dj-filter-response-a", "#dj-filter-response-b", "#dj-echo-light", "[data-show-empty]"]) {
+    assert.equal(await shown(idle), false, `${idle} stays quiet at rest`)
+  }
+  await page.locator("#dj-filter-a").press("ArrowRight")
+  assert.deepEqual([await shown("#dj-filter-response-a"), await shown("#dj-filter-response-b")], [true, false], "a turned filter shows on its deck")
+  await page.locator("#dj-filter-a").press("0")
+  assert.equal(await shown("#dj-filter-response-a"), false)
+  await page.locator("#dj-filter-a").blur() // a focused knob keeps the keys to itself
+
+  // "?" puts each key on its control, and the booth still answers them. A click on the record
+  // map leaves the focus there for fine seeking: the letters reach the booth all the same.
+  const map = page.locator("#dj-strip-a input")
+  await map.click()
+  assert.ok(await map.evaluate(el => document.activeElement === el))
   await page.keyboard.press("Shift+?")
   const caps = await page.locator("#dj-keys .dj-keymark").allTextContents()
   for (const cap of ["E", "⇧E", "A", "/", "← →"]) assert.ok(caps.includes(cap), `the ${cap} key shows on the booth: ${caps}`)
+  await map.blur() // on the map the arrows seek
   const fader = () => page.locator("#dj-xfader").inputValue()
   const rest = await fader()
   await page.keyboard.press("ArrowRight")
@@ -47,6 +66,11 @@ try {
   await page.keyboard.press("ArrowLeft")
   await page.keyboard.press("Escape")
   assert.ok(await page.locator("#dj-keys").isHidden(), "Escape puts the keys away")
+  await map.click()
+  await map.press("Home") // the needle back where the record was loaded
+  await page.waitForFunction(() => /^0:00/.test(document.querySelector("#dj-strip-a [data-map-time]").textContent) &&
+    !document.querySelector("#dj-audio-a").seeking)
+  await map.blur()
 
   // At 1920px both crates dock, leaving less room for each deck than on the notebook.
   await page.setViewportSize({width: 1920, height: 1080})
@@ -236,6 +260,21 @@ try {
   await note.waitFor({state: "visible"})
   assert.match(await lastLine(), /AUTO ligado/)
   assert.equal(await toast.textContent(), "AUTO ligado")
+  // It covers nothing the DJ may want to press while it shows.
+  const size = page.viewportSize()
+  for (const [width, height] of [[1280, 720], [1512, 860], [3440, 1300]]) {
+    await page.setViewportSize({width, height})
+    const covered = await toast.evaluate(el => {
+      const notice = el.getBoundingClientRect()
+      return [...document.querySelectorAll("#dj-booth :is(button, select, input, a)")].filter(control => {
+        const box = control.getBoundingClientRect()
+        return control.checkVisibility() && box.right > notice.left && box.left < notice.right &&
+          box.bottom > notice.top && box.top < notice.bottom
+      }).map(control => control.id || control.ariaLabel || control.textContent.trim())
+    })
+    assert.deepEqual(covered, [], `the notice is clear of the controls at ${width}x${height}`)
+  }
+  await page.setViewportSize(size)
 
   await checkFxNavigation(page)
   await checkKnobDrag(page)

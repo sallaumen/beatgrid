@@ -188,8 +188,8 @@ async function checkLibraryColumns(page, wide) {
   }, wide);
 }
 
-// A quiet library can share the desk with the guide. The recording ruler
-// must fit its own column even when the filters and a keyboard wave are open.
+// A quiet library can share the desk with the guide. The duration and its
+// sort must fit their own column even when the filters are open.
 async function checkLibraryGuide(page) {
   await page.locator('#find-view.phx-connected').waitFor({state: 'attached'});
   await page.locator('#library-filter-panel').waitFor({state: 'visible'});
@@ -197,21 +197,13 @@ async function checkLibraryGuide(page) {
   if (!await sheet.isVisible()) await page.locator('#guide-open').press('Enter');
   await sheet.waitFor({state: 'visible'});
   await page.locator('#library-rows').press('j');
-  const wave = page.locator('[data-row][data-cursor="open"] .lib-wave');
-  await wave.waitFor({state: 'visible'});
-  const errors = await wave.evaluate(node => {
-    const ruler = document.querySelector('.lib-ruler');
+  const row = page.locator('[data-row][data-cursor]');
+  await row.waitFor({state: 'visible'});
+  const errors = await row.evaluate(() => {
+    const head = document.querySelector('.lib-length');
     const pane = document.getElementById('library-rows');
-    const box = ruler.getBoundingClientRect();
     const errors = [];
-    let left = box.left;
-    for (const label of ruler.children) {
-      const bounds = label.getBoundingClientRect();
-      if (!bounds.width) continue;
-      if (bounds.left < left - 1 || bounds.right > box.right + 1) errors.push('Overlapping minute or duration');
-      left = bounds.right;
-    }
-    if (box.width < 80 || Math.abs(node.getBoundingClientRect().width - box.width) > 1) errors.push('Collapsed wave');
+    if (head.firstElementChild.scrollWidth > head.clientWidth) errors.push('Duration sort does not fit its column');
     if (pane.scrollWidth > pane.clientWidth + 1) errors.push('Library overflows beside guide');
     return errors;
   });
@@ -228,7 +220,7 @@ async function checkPage(page, path, viewport) {
   try {
     await visit(page, path);
     // Leaving while the waves are read fails the reads under way.
-    if (path.endsWith('/retrato')) await page.locator('#night-save:enabled').waitFor();
+    if (path.endsWith('/retrato')) await page.waitForFunction(() => document.querySelector('#night-name')?.textContent && !document.querySelector('#night-reading').textContent);
     const measure = await dimensions(page);
     const desk = width >= 1024 && height >= 576;
     if (measure.documentWidth > width + 2) errors.push('Horizontal document overflow');

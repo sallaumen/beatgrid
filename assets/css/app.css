@@ -50,7 +50,6 @@
 @import "./recording_wave.css";
 @import "./track_workspace.css";
 @import "./booth_stage.css";
-@import "./booth_night.css";
 @import "./booth_record_map.css";
 @import "./booth_show_timeline.css";
 @import "./booth_controls.css";
@@ -297,18 +296,18 @@ body:has(#player-bar:not(.hidden)) #workspace-content {
    the grid item disappears with the column. Two earlier one-line attempts were measured and
    rejected: `overflow-x` here forces `overflow-y: auto` and clips the row menu,
    and a minmax alone pushes the last column past a clipping ancestor.
-   Order at desk width: box, cover, title (with the folder), the recording's wave,
-   BPM, key, rating, state, menu. */
+   Order at desk width: box, cover, title (with the folder), duration, BPM,
+   key, rating, state, menu. */
 #library-rows { container: library / inline-size; }
-.lib-grid { grid-template-columns: 24px 28px minmax(220px, 2fr) minmax(0, 3fr) 46px 52px 40px 136px 28px; }
+.lib-grid { grid-template-columns: 24px 28px minmax(220px, 1fr) 68px 46px 52px 40px 136px 28px; }
 
 /* The guide leaves less room than the viewport suggests. Keep a readable
-   title, the health chip and a usable wave in the list's narrowest desk. */
+   title and the health chip in the list's narrowest desk. */
 @media (min-width: 64rem) {
   @container library (width < 55rem) {
     #library-table:not(.library-mix-table) .lib-grid {
       column-gap: .25rem;
-      grid-template-columns: 24px 28px minmax(160px, 1fr) minmax(0, 1fr) 40px 52px 36px 136px 28px;
+      grid-template-columns: 24px 28px minmax(160px, 1fr) 68px 40px 52px 36px 136px 28px;
     }
   }
 }
@@ -322,7 +321,7 @@ body:has(#player-bar:not(.hidden)) #workspace-content {
 @container library (min-width: 80rem) {
   /* Energy (a number) and the gain hint join; the title keeps its floor. The gain
      column is 56px so its "Vol. dB" header stays on one line. */
-  .lib-grid { grid-template-columns: 24px 28px minmax(260px, 2fr) minmax(0, 3fr) 52px 56px 34px 52px 56px 220px 28px; }
+  .lib-grid { grid-template-columns: 24px 28px minmax(260px, 1fr) 68px 52px 56px 34px 52px 56px 220px 28px; }
 }
 
 /* Tags give way before the artist does: the artist never shrinks, the tags take
@@ -347,7 +346,7 @@ body:has(#player-bar:not(.hidden)) #workspace-content {
 @media (min-width: 1920px) {
   .library-mix-table .lib-release { display: block; }
   @container library (min-width: 80rem) {
-    .lib-grid { grid-template-columns: 24px 28px minmax(18rem, 2fr) minmax(12rem, 1fr) minmax(0, 3fr) 52px 56px 34px 52px 56px 232px 28px; }
+    .lib-grid { grid-template-columns: 24px 28px minmax(18rem, 1.8fr) minmax(12rem, 1fr) 68px 52px 56px 34px 52px 56px 232px 28px; }
     .lib-release { display: block; }
   }
 }

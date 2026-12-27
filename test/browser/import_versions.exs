@@ -116,7 +116,7 @@ end)
 
 # Exercise the empty library shortcut and actual copy worker. The files differ
 # in length, so exact-content dedup leaves two distinct playable recordings.
-first_pair = fn url ->
+local_import = fn url ->
   # The app holds maintenance during the first minute, even with no player.
   :ok = QuietMode.hold()
   true = QuietMode.active?()
@@ -146,7 +146,7 @@ first_pair = fn url ->
 
   browser =
     Task.async(fn ->
-      System.cmd("node", [Path.join(__DIR__, "first_pair.mjs"), url, source],
+      System.cmd("node", [Path.join(__DIR__, "local_import.mjs"), url, source],
         into: IO.stream(),
         stderr_to_stdout: true
       )
@@ -171,7 +171,7 @@ quiet_mode = Application.fetch_env!(:beatgrid, QuietMode)
 
 try do
   Application.put_env(:beatgrid, QuietMode, Keyword.put(quiet_mode, :grace_ms, 60_000))
-  BrowserFixture.run(first_pair)
+  BrowserFixture.run(local_import)
 after
   Application.put_env(:beatgrid, QuietMode, quiet_mode)
 end

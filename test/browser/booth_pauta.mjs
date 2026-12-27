@@ -155,13 +155,13 @@ try {
     assert.equal(await count.isVisible(), false, "with Auto off there is no count to read")
     await loadFromLibrary(page, track, "b")
     await page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
-    await page.waitForFunction(() => /^Auto desligado/.test(document.querySelector("#dj-pauta-b [data-pauta-empty]").textContent))
-    assert.match(await empty.innerText(), /^Auto desligado: o roteiro desta faixa tem \d+ efeitos\.$/)
+    await page.waitForFunction(() => /^FX Auto desligado/.test(document.querySelector("#dj-pauta-b [data-pauta-empty]").textContent))
+    assert.match(await empty.innerText(), /^FX Auto desligado: \d+ efeitos no roteiro\.$/)
     assert.deepEqual(await sound(), [], `${size}: the bank with Auto off`)
     assert.deepEqual(await decisionOpenerProblems(page, "b"), [], `${size}: the opener's press area`)
 
     // FX Auto's title is the level's own description.
-    assert.match(await page.locator("#dj-fxauto").getAttribute("title"), /^Auto desligado nos dois decks\. Sensibilidade Média com 1 ajuste seu: Até 14/)
+    assert.match(await page.locator("#dj-fxauto").getAttribute("title"), /^FX Auto desligado nos dois decks\. Sensibilidade Média com 1 ajuste seu: Até 14/)
 
     // 14 s in, at Média: the first move is the Ping-pong answer on “Que o forró não tem hora pra acabar” (35 s),
     // still beyond the window, so the pauta names it by the clock.
@@ -169,12 +169,12 @@ try {
     const next = pauta.locator("[data-pauta-next]")
     await page.waitForFunction(() => document.querySelector("#dj-pauta-b [data-pauta-empty]").textContent === "Nada nos próximos 16 tempos.")
     assert.match(await next.innerText(), /^PRÓXIMO\s+Ping-pong\s+em 0:35\s+“Que o forró não tem hora pra acabar”$/i)
-    assert.match(await page.locator("#dj-fxauto").getAttribute("title"), /^Auto ligado nos dois decks\. Sensibilidade Média com 2 ajustes seus: Até 8 efeitos principais/)
+    assert.match(await page.locator("#dj-fxauto").getAttribute("title"), /^FX Auto ligado nos dois decks\. Sensibilidade Média com 2 ajustes seus: Até 8 efeitos principais/)
     await page.waitForFunction(() => /^0 de \d+$/.test(document.getElementById("dj-copilot-count-b").textContent))
     const total = Number((await count.innerText()).split(" de ")[1])
     assert.equal(total, 8, "Média respects the DJ’s eight-move limit")
     assert.ok(await count.isVisible(), "Auto's count reads over the pauta at this width")
-    assert.equal(await pauta.locator(".booth-pauta-tally").innerText(), `Auto tocou 0 de ${total}`)
+    assert.equal(await pauta.locator(".booth-pauta-tally").innerText(), `FX Auto tocou 0 de ${total}`)
     assert.deepEqual(await sound(), [], `${size}: nothing in the window`)
 
     // Only the voice answer is due in this chorus.
@@ -248,7 +248,7 @@ try {
     assert.equal(await panel.locator("[data-decision-action]").innerText(), "Retirar do roteiro")
     await panel.getByRole("button", {name: "Fechar"}).click()
     assert.equal(await echo.getAttribute("data-state"), "armed", "reading the decision takes nothing out")
-    assert.equal(await feed.innerText(), "Auto armou Ping-pong · “Que o forró não tem hora pra acabar”")
+    assert.equal(await feed.innerText(), "FX Auto armou Ping-pong · “Que o forró não tem hora pra acabar”")
     assert.equal(await pauta.locator('.booth-pauta-chip[data-hand="true"]').count(), 0)
     await shot("armed")
 
@@ -376,8 +376,8 @@ try {
   await page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
   // Leave several beats before the planned capture; Linux WebKit can take a frame to settle a seek.
   await ride(page, 29.5)
-  await page.waitForFunction(() => document.getElementById("dj-fxfeed-b").textContent.includes("Auto armou Ping-pong"))
-  assert.equal(await page.locator("#dj-fxfeed-b").innerText(), "Auto armou Ping-pong · “Que o forró não tem hora pra acabar”")
+  await page.waitForFunction(() => document.getElementById("dj-fxfeed-b").textContent.includes("FX Auto armou Ping-pong"))
+  assert.equal(await page.locator("#dj-fxfeed-b").innerText(), "FX Auto armou Ping-pong · “Que o forró não tem hora pra acabar”")
   assert.deepEqual(await fxBankProblems(page, "b"), [], "2×: the chorus answer on the feed")
   assert.equal(await page.locator('#dj-pauta-b .booth-pauta-chip[data-hand="true"]').count(), 0)
   if (shots) await page.locator("#dj-padbank-b").screenshot({path: `${shots}/pauta-2x-feed.png`})

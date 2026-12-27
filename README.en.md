@@ -88,13 +88,13 @@ Navigation labels are in Brazilian Portuguese.
 
 | Menu group | Page | Tasks |
 | --- | --- | --- |
-| Coleção | Biblioteca | Find and audition music, see each recording's wave on one time ruler and click it to listen from there, filter by tempo or key, and organize multiple tracks. In **Mixagem**, press `R` to see what mixes with a track: how far the pitch has to go and whether the key fits. Open a track to edit its metadata, notes, cues and gold status. |
+| Coleção | Biblioteca | Find and audition music, filter by tempo or key, and organize multiple tracks. In **Mixagem**, press `R` to see what mixes with a track: how far the pitch has to go and whether the key fits. Open a track to edit its metadata, notes, cues and gold status. |
 | Coleção | Importações | Paste a track or playlist, audition versions and confirm the recordings to download under **YouTube e Spotify**. The batch shows queue and import times. Review and copy local files under **Pasta ou arquivo**. |
 | Coleção | Repertório | View collection statistics and get suggestions for a folder. A selected recommendation opens in Imports for review. |
 | Curadoria | Revisão de sugestões | Approve, edit or reject proposed names and classifications. Inspect and undo applied batches. |
 | Curadoria | Duplicatas · Gêneros · Recuperação de arquivos | Compare duplicate files, manage genre folders and recover damaged or quarantined audio in their respective pages. |
 | Sets e palco | Montagem de sets | Use **Editar set** to adjust the running order, duplicate a set or merge two into a new sequence of three-track groups. On a computer, the tape beside the list draws each recording's wave at its BPM: a step is a tempo jump. `↑` and `↓` walk the tracks, typing a number goes to that track and `Alt` with the arrows changes the order. You can also plan by duration, audition the result and export M3U. **Abrir na cabine** opens the selected set in the booth. |
-| Sets e palco | Retrato da noite | Use **Retrato** in a set or a group to see the whole night drawn from each recording's waveform, play from any point, save a poster for the feed or for a story, or copy the track list. **Telão** shows the song on air in letters for the hall: open the portrait in another window, take it to the projector and play from the booth. |
+| Sets e palco | Retrato da noite | Use **Retrato** in a set or a group to see the whole night drawn from each recording's waveform, play from any point or copy the track list. |
 | Sets e palco | [Grupos de sets](docs/performance.md#grupos-de-sets) | Use **Escolher grupo** in a set to link originals and arrange blocks. In the booth, **Grupos** lets you start an independent **Nova fila** or use **Retomar** to reopen the last saved queue. Both allow repeated recordings. |
 | Sets e palco | Sets gravados | Study long recordings, identify segments and open extracted tracks. Paid AudD recognition requires confirmation. |
 | Sets e palco | Vistoria | Before a party, check in about a minute whether the night is safe: every file of the set decoded to its end, track preparation, disk, the tools that download requests, the backup and a sound test only your ear can confirm. The internet is not tested. |
@@ -236,19 +236,6 @@ mix lint     # format + credo --strict + sobelow + dialyzer
 To check the analysis without starting the app, use Python with the [audio dependencies](priv/scripts/requirements-audio.txt) and run `python3 priv/scripts/analysis_accuracy_test.py -v`. The test creates synthetic signals in memory and in a temporary directory. It does not read the library or use the database. With `ffmpeg` and `ffprobe` on PATH, it also compares BPM for the same WAV in track, set segment and marker analysis.
 
 A detected beat counts as a hit within 35 ms of its target. Precision measures the share of detections that were correct. Recall measures the share of expected beats found. Each tested section must reach at least 95% on both measures. The test also checks key, silent breaks and entry timing. Choosing an entry on a real recording still requires listening.
-
-#### Compare a recording with listening marks
-
-1. Open [tools/escuta.html](tools/escuta.html) in a browser from the downloaded project. Pick a local recording. The page works offline and starts paused.
-2. Listen first. Use the waveform and the 10 ms arrows to adjust the position. Press `E` for the first sustained sound and `B` for each beat you can identify. Pause to fine-tune the marks. Tapping during playback includes your reaction time. Enter the tempo and key if known.
-3. Choose **Salvar marcações**. The file `marcacoes.json` identifies the recording by its bytes. Keep it private with the original recording.
-4. With the analysis dependencies above, run this from the project directory. Replace both file names with your paths.
-
-```sh
-python3 priv/scripts/compare_marks.py "track.wav" "marcacoes.json"
-```
-
-Both grids report hits within 35 ms and the offset for each mark in order. Positive means late. The sample measures only the points you marked. The command accepts `--json` and rejects a different recording even if it has the same name.
 
 CI runs `mix hex.audit` separately. If it reports dependency issues or the audit fails, GitHub shows a warning and continues with lint and tests. The local command keeps its original exit status.
 

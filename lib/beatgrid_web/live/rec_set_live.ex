@@ -2027,7 +2027,7 @@ defmodule BeatgridWeb.RecSetLive do
                     :if={@entries != []}
                     id="set-portrait"
                     navigate={~p"/set/#{@set.id}/retrato"}
-                    title="Ver a noite inteira desenhada e salvar o pôster com as músicas"
+                    title="Ver a noite inteira desenhada, com a onda de cada gravação"
                     class="group-action text-primary-soft"
                   >
                     <.icon name="hero-photo" class="size-4" />Retrato

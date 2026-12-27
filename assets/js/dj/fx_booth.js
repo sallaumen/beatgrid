@@ -31,6 +31,8 @@ const FEED_LONG_MS = 9_000 // two lines of it stay longer
 const NOTHING = Object.freeze([]) // no roteiro: Auto off, or no record
 const NAME_LIST = new Intl.ListFormat("pt-BR", {type: "conjunction"}) // "Queda do grave, Jato e Phaser"
 
+// The record is still being decoded: a wait, not a refusal.
+const WAITING = "aguardando o áudio para avaliar a banda"
 const REASONS = {
   parado: "toque o deck para armar",
   "sem-bpm": "faixa sem BPM — marque o BPM na página da faixa",
@@ -443,16 +445,16 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // Name the slice and the total plays separately from the manual controls.
   function repeatPreview(d) {
     if (!track(d)) return ""
-    if (!settings.on) return "Auto desligado"
+    if (!settings.on) return "FX Auto desligado"
     const deck = engine.decks[d], pilot = pilots[d], at = deck.positionMs()
     const repeat = script(d).find(move => move.kind === "repete" && playable(d, pilot, move, at, 60_000 / deck.bpm))
-    if (!repeat) return "Auto · Sem Repete previsto"
+    if (!repeat) return "FX Auto · Sem Repete previsto"
     const when = deck.loop?.on && repeat.fromMs >= deck.loop.endMs ? "após o loop" : `em ${clock(moveStart(repeat))}`
-    if (repeat.answer) return `Auto · Repete em camada ${when}`
-    return `Auto · Repete ${repeatLength(repeat.sliceBeats)} ${when}`
+    if (repeat.answer) return `FX Auto · Repete em camada ${when}`
+    return `FX Auto · Repete ${repeatLength(repeat.sliceBeats)} ${when}`
   }
 
-  // "Auto tocou 1 de 4" over the pauta, at every width.
+  // "FX Auto tocou 1 de 4" over the pauta, at every width.
   function paintPilot(d) {
     const preview = byId(`dj-repeat-preview-${d}`)
     if (preview) {
@@ -525,7 +527,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     if (toggle) {
       const waiting = request ? ` Aguardando ${pendingOnLoad() ? "a próxima faixa" : "uma frase segura"} para ${findProfile(profileId(pending())).label}.` : ""
       toggle.setAttribute("aria-pressed", String(settings.on))
-      toggle.setAttribute("title", `Auto ${settings.on ? "ligado" : "desligado"} nos dois decks. ${profileLabel()}${
+      toggle.setAttribute("title", `FX Auto ${settings.on ? "ligado" : "desligado"} nos dois decks. ${profileLabel()}${
         tuned ? ` com ${tuned === 1 ? "1 ajuste seu" : `${tuned} ajustes seus`}` : ""}: ${profileDescription()}${waiting} Toque num efeito da pauta para ver a decisão. A tecla N retira ou devolve o próximo efeito.`)
     }
     sheet?.paint()
@@ -618,7 +620,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const held = before.on && !settings.on ? Object.values(live[d]).filter(fx => fx.moveId) : []
       release(d)
       const cut = held.filter(fx => !live[d][fx.kind]).map(fx => NAMES[fx.kind])
-      if (cut.length) say(d, `Auto desligado: ${NAME_LIST.format(cut)} ${cut.length === 1 ? "cancelado" : "cancelados"}`, "auto")
+      if (cut.length) say(d, `FX Auto desligado: ${NAME_LIST.format(cut)} ${cut.length === 1 ? "cancelado" : "cancelados"}`, "auto")
       paintPilot(d)
     }
     paintAuto()
@@ -702,13 +704,16 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // Why Auto will (or cannot) act on this record: said once when it is switched on
   // and on every load while on, so a silent Auto is never a mystery.
   function explainPilot(d, loadNotice = false) {
-    const loaded = track(d), deck = engine.decks[d], name = `Auto do deck ${d.toUpperCase()}`
+    const loaded = track(d), deck = engine.decks[d], name = "FX Auto"
     if (!loaded) return
     const sense = profileLabel().toLowerCase()
     const explain = (reason, tone) => say(d, `${name}: ${reason}`, tone, loadNotice)
     if (!(deck.bpm > 0)) return explain(REASONS["sem-bpm"], "refused")
     const plan = roteiro(d)
-    if (plan.length === 0) return explain(`${emptyReason(loaded, deck)} (${sense})`, "refused")
+    if (plan.length === 0) {
+      const reason = emptyReason(loaded, deck)
+      return explain(`${reason} (${sense})`, reason === WAITING ? "auto" : "refused")
+    }
     explain(`roteiro com ${describe(plan)} (${sense})`, "auto")
   }
 
@@ -718,7 +723,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     // Only a level with a band layer looks at the record's sections.
     if (loaded.transcribed && checksBand(rules) && spans.length < 2) {
       if (!tracked(loaded).beatTimes) return "faltam batidas rastreadas para avaliar a banda"
-      if (!getDeckAudio(deck.trackId)) return "aguardando o áudio para avaliar a banda"
+      if (!getDeckAudio(deck.trackId)) return WAITING
       return "nenhuma mudança de banda coube entre os trechos protegidos"
     }
     if (spans.length === 0) return "faixa sem letra transcrita"
@@ -755,13 +760,13 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     let context = null
     if (!loaded) context = "Carregue uma faixa neste deck."
     else if (!(deck.bpm > 0)) context = "A faixa ainda não tem BPM para planejar os lances."
-    else if (!settings.on) context = "O Auto está desligado neste deck."
+    else if (!settings.on) context = "O FX Auto está desligado."
     else if (engine.snapshot().transitioning) context = "A transição tem prioridade sobre novas entradas de efeitos."
-    else if (engine.programDeck() !== d) context = "O Auto só dispara no deck que está na pista."
+    else if (engine.programDeck() !== d) context = "O FX Auto só dispara no deck que está na pista."
     if (!context && !rows.length) {
       const vocals = pilot.protectedWindows.filter(([start, end]) => start <= positionMs && positionMs < end)
-      if (vocals.length) context = vocals.some(([, , hook]) => hook) ? "Refrão protegido neste trecho. O Auto reserva os efeitos de banda para fora dele." :
-        "Há canto marcado aqui. O Auto preserva a voz ao escolher onde entram os efeitos de banda."
+      if (vocals.length) context = vocals.some(([, , hook]) => hook) ? "Refrão protegido neste trecho. O FX Auto reserva os efeitos de banda para fora dele." :
+        "Há canto marcado aqui. O FX Auto preserva a voz ao escolher onde entram os efeitos de banda."
       else if (!plan.length) context = emptyReason(loaded, deck)
       else context = "Nenhum candidato registrado neste instante."
     }
@@ -961,7 +966,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     }
   }
 
-  const who = move => move.finale ? "Respiro" : "Auto"
+  const who = move => move.finale ? "Respiro" : "FX Auto"
   const where = move => move.label ? ` · “${move.label}”` : ["subida", "repete", "queda"].includes(move.kind) ? " · até a virada" : ""
 
   // A move Auto will not play on this pass, said where the DJ is looking.
@@ -1216,7 +1221,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         if (live[deck][kind]?.decision) pilot.playedDecision.set(moveId, live[deck][kind].decision)
         const {used, total} = count(deck)
         if (settings.on && inRoteiro && !isSupportFx(kind) && used >= total) {
-          say(deck, `Auto: roteiro completo nesta faixa (${used} de ${total})`, "auto")
+          say(deck, `FX Auto: roteiro completo nesta faixa (${used} de ${total})`, "auto")
         }
       }
       paintPilot(deck)

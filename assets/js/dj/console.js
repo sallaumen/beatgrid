@@ -1,4 +1,3 @@
-import {createNightLog} from "../night_log.js"
 import {announceOnAir} from "./on_air.js"
 import {createEngine} from "./engine.js"
 import {mountDeckFace} from "./deck_face.js"
@@ -53,8 +52,6 @@ const SET_LOOP_KEY = "beatgrid:set-loop"
 
 export const DjConsole = {
   mounted() {
-    this.nightLog = createNightLog()
-    window.addEventListener("pagehide", this.nightLog.flush)
     this.session = createSetSession(this.el.dataset.setId)
     this.tracks = {a: null, b: null}
     this.waves = {a: null, b: null}
@@ -123,7 +120,6 @@ export const DjConsole = {
             {score: null, descriptive, metrics: [], summary: "O trecho da pista não foi medido por inteiro."}
           this.programScore.show(result, {reference: {pair}, effect: type})
           const lance = this.placar?.add(passageLance(result, {name: type, from, to: into}))
-          this.nightLog.score(this.session.setId, lance)
           if (lance) this.log(`placar ${lance.points > 0 ? "+" : ""}${lance.points} · ${lance.reason}`)
         },
         roomScore: ({data, reference}) => this.roomScore.show(data ? scorePassage(data) :
@@ -492,10 +488,7 @@ export const DjConsole = {
     this.onKeptBooth = () => this.notice("A cabine está tocando. Pause os decks para voltar à página anterior.")
     window.addEventListener("beatgrid:kept-booth", this.onKeptBooth)
 
-    this.sourceWorkspace = mountSourceWorkspace(this.el.closest("#dj-booth"), {
-      engine, session: this.session, push: (name, args) => this.pushEvent(name, args),
-      connected: () => this.online && this.liveSocket.isConnected(),
-    })
+    this.sourceWorkspace = mountSourceWorkspace(this.el.closest("#dj-booth"))
     this.controller = mountController({
       doc: document, win: window, engine, knobs: this.knobs, fireButtons: this.fireBtns, workspace: this.sourceWorkspace,
       desk: {sync: d => this.faces[d].sync(), pitch: (d, v, step) => this.faces[d].pitch(v, step), length: s => this.applyLen(s)},
@@ -527,11 +520,7 @@ export const DjConsole = {
       },
     })
 
-    this.stopAnnouncing = announceOnAir(() => {
-      const snap = this.engine.snapshot()
-      this.nightLog.observe(this.session.setId, this.engine.programDeck(), snap, this.tracks)
-      return [snap, this.tracks]
-    })
+    this.stopAnnouncing = announceOnAir(() => [this.engine.snapshot(), this.tracks])
 
     // Loop de pintura: SÓ espelha a UI — o áudio nunca depende dele.
     const masterRms = byId("dj-master-rms")
@@ -660,14 +649,11 @@ export const DjConsole = {
       loop: this.storedLoop(),
     })
     this.session.reported()
-    this.sourceWorkspace?.refreshNight?.()
   },
 
   destroyed() {
     cancelAnimationFrame(this.raf)
     this.stopAnnouncing()
-    window.removeEventListener("pagehide", this.nightLog.flush)
-    this.nightLog.flush()
     this.reserve.destroy()
     this.booth.removeEventListener("click", this.onTransportClick, true)
     this.fxBooth?.destroy()
@@ -933,7 +919,7 @@ export const DjConsole = {
     this.showTimeline.paint(snap)
     // Only the scrolling canvas disappears. Keep the overview and lyric
     // navigation on the live platter even while the desk is covered.
-    const showWave = !document.hidden && !this.trip.open && !this.sourceWorkspace.inSources() && !this.sourceWorkspace.inNight()
+    const showWave = !document.hidden && !this.trip.open && !this.sourceWorkspace.inSources()
     const fireMs = showWave && snap.auto ? this.engine.firePointMs() : null
     const lyricsBand = showWave && ["a", "b"].some(d => this.tracks[d]?.lyrics?.length)
     for (const d of ["a", "b"]) {

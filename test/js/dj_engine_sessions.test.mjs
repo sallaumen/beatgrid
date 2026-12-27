@@ -131,8 +131,8 @@ async function night(t, seed, decoded = false) {
       t.mock.timers.tick(TICK_MS)
       for (let i = 0; i < 6; i++) await null
       // A drop or breather can start and be cancelled between two paints
-      // (9662, 9762). Those ticks were not time alone at rest.
-      if (decoded && settled && engine.snapshot().transitioning) settled = 0
+      // (9662, 9762, 271228238). Those ticks were not time alone at rest.
+      if (settled && engine.snapshot().transitioning) settled = 0
       if (at % 100) continue
       const paint = frame
       frame = null
@@ -189,7 +189,10 @@ async function night(t, seed, decoded = false) {
   load("a", record(1), {autoplay: true})
   await run(300)
   for (let step = 0; step < 45 && !broken; step++) {
-    if (over) resume()
+    if (over) {
+      resume()
+      await run(100) // a hand starts a record and then reaches for the next control (271254424)
+    }
     const name = pick(Object.keys(HANDS)), deck = live()
     said.push(`${(Date.now() / 1000 - 1).toFixed(1)}s ${name} · ${deck.id}:${deck.trackId}@${(deck.positionMs() / 1000).toFixed(1)}`)
     const release = HANDS[name]()

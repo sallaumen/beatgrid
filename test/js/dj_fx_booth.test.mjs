@@ -213,7 +213,7 @@ test("Auto says by the pads what it armed and what it had to skip", t => {
   decks.a.position = 14_000
   tick(400)
   // The load and the first move fell in one pass: both stay, one line each.
-  assert.equal(feed("a").textContent, "Auto do deck A: roteiro com 2 na voz (sensibilidade baixa)\nAuto armou Eco voz · “linha 0”")
+  assert.equal(feed("a").textContent, "FX Auto: roteiro com 2 na voz (sensibilidade baixa)\nFX Auto armou Eco voz · “linha 0”")
   assert.equal(feed("a").dataset.stack, "true")
   assert.equal(feed("a").dataset.tone, "auto")
   // Line 1 opens while line 0's two-beat echo still rings: Auto tries line 2, the last sung, with Salão.
@@ -221,7 +221,7 @@ test("Auto says by the pads what it armed and what it had to skip", t => {
   decks.a.position = 21_500
   refuse("sem-bpm")
   tick(400)
-  assert.equal(feed("a").textContent, "Auto pulou Salão: faixa sem BPM — marque o BPM na página da faixa · “linha 2”")
+  assert.equal(feed("a").textContent, "FX Auto pulou Salão: faixa sem BPM — marque o BPM na página da faixa · “linha 2”")
   assert.equal(feed("a").dataset.tone, "refused")
 })
 
@@ -440,7 +440,7 @@ test("with Auto on, the rests it may take light up and a record it cannot work s
   assert.deepEqual(fx.wave("a").suggestions.map(m => m.auto), [false, false], "Auto off: no lamps (the short rest holds no repeat: no mark at all)")
   ids["dj-fxauto"].click()
   assert.deepEqual(fx.wave("a").suggestions.map(m => [m.atMs, m.auto]), [[15_500, false], [23_000, true]])
-  assert.match(feed("a").textContent, /^Auto do deck A: roteiro com 1 na voz \(sensibilidade baixa\)/, "Auto says what it will work with")
+  assert.match(feed("a").textContent, /^FX Auto: roteiro com 1 na voz \(sensibilidade baixa\)/, "Auto says what it will work with")
   ids["dj-fxauto"].click()
   tracks.a = {...tracks.a, lyrics: lyrics.slice(0, 2)}
   ids["dj-fxauto"].click()
@@ -462,14 +462,14 @@ test("a sensitivity set from the bandeja is the night's on both decks: tallies, 
   const sense = name => fx.setSettings(setLevel(fx.settings(), name))
   const title = () => ids["dj-fxauto"].getAttribute("title")
   assert.equal(fx.settings().level, "media", "Média by default")
-  assert.match(title(), /^Auto desligado nos dois decks\. Sensibilidade Média: /)
+  assert.match(title(), /^FX Auto desligado nos dois decks\. Sensibilidade Média: /)
   sense("alta")
   sense("media")
   assert.deepEqual([feed("a").textContent, feed("b").textContent], ["", ""], "with Auto off a level is chosen in silence")
   ids["dj-fxauto"].click()
   assert.deepEqual(fx.wave("a").suggestions.map(m => m.auto), [true], "800 ms is 1,6 beats: enough for a repeat")
   sense("baixa")
-  assert.match(title(), /^Auto ligado nos dois decks\. Sensibilidade Baixa: /, "one level for the night, named in the header")
+  assert.match(title(), /^FX Auto ligado nos dois decks\. Sensibilidade Baixa: /, "one level for the night, named in the header")
   for (const d of ["a", "b"]) assert.match(feed(d).textContent, /^Sensibilidade Baixa · .*até 4 por faixa, respiro de 1 tempo$/)
   assert.deepEqual(fx.wave("a").suggestions.map(m => m.auto), [true], "every level takes a rest that holds a repeat: the budget is what changes")
   sense("alta") // straight to any level: there is no cycle to step through
@@ -483,7 +483,7 @@ test("a sensitivity set from the bandeja is the night's on both decks: tallies, 
   assert.deepEqual(JSON.parse(storage.get(FX_SETTINGS_KEY)), {on: true, level: "alta", effects: {}, mix: {}})
   const again = booth(t, {lyrics, storage})
   assert.equal(again.fx.settings().level, "alta", "remembered between sessions")
-  assert.match(again.ids["dj-fxauto"].getAttribute("title"), /^Auto ligado nos dois decks\. Sensibilidade Alta: /)
+  assert.match(again.ids["dj-fxauto"].getAttribute("title"), /^FX Auto ligado nos dois decks\. Sensibilidade Alta: /)
 })
 
 test("at Alta a ringing throw never grants the band permission to filter a sung pickup", t => {

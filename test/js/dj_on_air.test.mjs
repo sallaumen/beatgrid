@@ -7,7 +7,7 @@ const snap = extra => ({audibleDeck: "a", breather: null, a: {playing: true, pos
 
 test("tells the recording on air and where its needle is", () => {
   assert.deepEqual(reading(snap(), {a: {id, title: "Xote", artist: "Trio", duration_ms: 90_000}, b: null}),
-    {track: id, title: "Xote", artist: "Trio", ms: 90_000, at: 12.5})
+    {track: id, at: 12.5})
   assert.equal(reading(snap(), {a: {id: `${id}--${id}`}, b: null}).track, id)
 })
 

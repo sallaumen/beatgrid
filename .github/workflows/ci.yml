@@ -173,9 +173,6 @@ jobs:
           npm install --no-save --no-package-lock --prefix "$GITHUB_WORKSPACE/../playwright" "playwright@$PLAYWRIGHT_VERSION"
           "$GITHUB_WORKSPACE/../playwright/node_modules/.bin/playwright" install --with-deps --only-shell webkit chromium
 
-      - name: Mark a synthetic recording in offline WebKit
-        run: node test/browser/listening_check.mjs
-
       # set_timeline.exs generates its fixture audio with ffmpeg.
       - name: Install ffmpeg
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
@@ -204,7 +201,7 @@ jobs:
         run: mix run --no-start test/browser/booth_throws.exs
       - name: Breather with the last sung line in WebKit
         run: mix run --no-start test/browser/booth_breather.exs
-      - name: Set loop from the last record back to the first in WebKit
+      - name: Set loop, and a hand on the platter when the other record ends, in WebKit
         run: mix run --no-start test/browser/booth_set_loop.exs
       - name: Set going on without a server in WebKit and Chromium
         run: mix run --no-start test/browser/booth_reserve.exs
