@@ -131,8 +131,8 @@ async function night(t, seed, decoded = false) {
       t.mock.timers.tick(TICK_MS)
       for (let i = 0; i < 6; i++) await null
       // A drop or breather can start and be cancelled between two paints
-      // (9662, 9762). Those ticks were not time alone at rest.
-      if (decoded && settled && engine.snapshot().transitioning) settled = 0
+      // (9662, 9762, 271228238). Those ticks were not time alone at rest.
+      if (settled && engine.snapshot().transitioning) settled = 0
       if (at % 100) continue
       const paint = frame
       frame = null
