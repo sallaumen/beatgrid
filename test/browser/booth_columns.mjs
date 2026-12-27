@@ -67,10 +67,6 @@ try {
   await page.keyboard.press("Escape")
   assert.ok(await page.locator("#dj-keys").isHidden(), "Escape puts the keys away")
   await map.click()
-  for (const open of ["true", "false"]) {
-    await page.keyboard.press("m")
-    assert.equal(await page.locator("#dj-night-focus").getAttribute("aria-pressed"), open, "M opens the night from the map, and closes it")
-  }
   await map.press("Home") // the needle back where the record was loaded
   await page.waitForFunction(() => /^0:00/.test(document.querySelector("#dj-strip-a [data-map-time]").textContent) &&
     !document.querySelector("#dj-audio-a").seeking)

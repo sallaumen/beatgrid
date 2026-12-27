@@ -81,13 +81,6 @@ defmodule BeatgridWeb.WhatsNew do
           </li>
           <li>
             <div>
-              <strong>A noite inteira</strong>
-              <p>No computador, M abre o mapa. J e K percorrem a fila.</p>
-            </div>
-            <kbd>M · J K</kbd>
-          </li>
-          <li>
-            <div>
               <strong>Sem próxima armada</strong>
               <p>
                 O número só carrega a sugestão. Espere o foco em Corte. Enter faz a troca seca.

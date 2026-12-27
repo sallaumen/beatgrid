@@ -35,7 +35,7 @@
 }
 /* The notice of each passage lands on the pulse lane: near the waves, clear of every control. */
 @media (min-width: 64rem) and (min-height: 36rem) {
-  .dj-booth:not([data-source-focus="night"]) #dj-toast {
+  .dj-booth #dj-toast {
     position: absolute;
     grid-area: waves;
     inset: auto 0 2px;
