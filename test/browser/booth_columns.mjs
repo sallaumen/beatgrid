@@ -50,10 +50,15 @@ try {
   assert.equal(await shown("#dj-filter-response-a"), false)
   await page.locator("#dj-filter-a").blur() // a focused knob keeps the keys to itself
 
-  // "?" puts each key on its control, and the booth still answers them.
+  // "?" puts each key on its control, and the booth still answers them. A click on the record
+  // map leaves the focus there for fine seeking: the letters reach the booth all the same.
+  const map = page.locator("#dj-strip-a input")
+  await map.click()
+  assert.ok(await map.evaluate(el => document.activeElement === el))
   await page.keyboard.press("Shift+?")
   const caps = await page.locator("#dj-keys .dj-keymark").allTextContents()
   for (const cap of ["E", "⇧E", "A", "/", "← →"]) assert.ok(caps.includes(cap), `the ${cap} key shows on the booth: ${caps}`)
+  await map.blur() // on the map the arrows seek
   const fader = () => page.locator("#dj-xfader").inputValue()
   const rest = await fader()
   await page.keyboard.press("ArrowRight")
@@ -61,6 +66,11 @@ try {
   await page.keyboard.press("ArrowLeft")
   await page.keyboard.press("Escape")
   assert.ok(await page.locator("#dj-keys").isHidden(), "Escape puts the keys away")
+  await map.click()
+  for (const open of ["true", "false"]) {
+    await page.keyboard.press("m")
+    assert.equal(await page.locator("#dj-night-focus").getAttribute("aria-pressed"), open, "M answers from the map")
+  }
 
   // At 1920px both crates dock, leaving less room for each deck than on the notebook.
   await page.setViewportSize({width: 1920, height: 1080})

@@ -92,8 +92,13 @@ test("fine seeking after clicking a record overview keeps arrows away from the c
   slider.closest = selector => selector === ".dj-record-map" ? {} : null
   pointerUp()
   assert.equal(doc.activeElement, slider)
-  key("ArrowRight")
+  for (const k of ["ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", " "]) {
+    assert.equal(key(k), false, `${k} moves the needle`)
+  }
   assert.deepEqual(calls, [])
+  // The click only chose a passage: the letters still belong to the booth.
+  for (const k of ["t", "w", "x", "a", "e", "n", "?"]) assert.equal(key(k), true, `${k} reaches the booth`)
+  assert.deepEqual(calls, ["fire", 1000, "cancel", "auto", "eco", "skip", "keys"])
 })
 
 test("the open FX sheet keeps only the keys its focused control uses; the booth answers the rest once", () => {

@@ -3,14 +3,15 @@
 // Whether the focused control uses this key itself. A field that takes typing keeps every
 // key. The FX sheet stays open over a playing record, so its tabs, switches, sliders and
 // scrolling catalog keep only Space and the named keys (arrows, Home, End, Page, Enter, Tab,
-// Escape): every shortcut character still reaches the booth from there.
+// Escape): every shortcut character still reaches the booth from there. A record overview
+// keeps focus after a click for the same fine seeking, under the same rule.
 export function controlKeepsKey(target, key) {
   if (!target?.tagName) return false
   const {tagName, type} = target
-  const inSheet = Boolean(target.closest?.("#dj-fxsheet"))
-  const input = tagName === "INPUT" && !(inSheet && (type === "range" || type === "checkbox"))
+  const shares = Boolean(target.closest?.("#dj-fxsheet") || target.closest?.(".dj-record-map"))
+  const input = tagName === "INPUT" && !(shares && (type === "range" || type === "checkbox"))
   if (input || tagName === "TEXTAREA" || tagName === "SELECT" || target.isContentEditable) return true
-  return inSheet && (key.length > 1 || key === " ")
+  return shares && (key.length > 1 || key === " ")
 }
 
 export function standbyStatus(deck) {
