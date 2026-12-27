@@ -2001,7 +2001,6 @@ defmodule BeatgridWeb.RecSetLive do
                   class="w-full min-w-0 @min-[36rem]:flex-1"
                 >
                   <input type="hidden" name="set_id" value={@set.id} />
-                  <label for="set-title-input" class="block text-caption text-ink-muted">Nome do set</label>
                   <input
                     id="set-title-input"
                     name="name"
@@ -2150,7 +2149,6 @@ defmodule BeatgridWeb.RecSetLive do
                 :if={@entries != []}
                 set_id={@set.id}
                 counts={@problem_counts}
-                pending={@pending_tracks}
                 filter={@list_filter}
                 shown={@shown && MapSet.size(@shown)}
                 total={@entry_count}
@@ -2244,7 +2242,7 @@ defmodule BeatgridWeb.RecSetLive do
                     ]}
                   >
                     <span
-                      class="hero-bars-2 size-4 shrink-0 cursor-grab text-ink-disabled group-hover/entry:text-ink-muted"
+                      class="hero-bars-2 size-4 shrink-0 cursor-grab text-ink-muted desk:opacity-0 desk:group-hover/entry:opacity-100"
                       title="Arraste para reordenar. No teclado: Alt+↑ e Alt+↓."
                       aria-hidden="true"
                     />
@@ -2309,11 +2307,8 @@ defmodule BeatgridWeb.RecSetLive do
                         </p>
                         <span
                           :if={@readiness[e.track.id] == []}
-                          class="size-1.5 shrink-0 rounded-full bg-green/70"
-                          title="Pronta para a cabine"
-                        >
-                          <span class="sr-only">Pronta</span>
-                        </span>
+                          class="sr-only"
+                        >Pronta</span>
                         <.health_chips
                           problems={@readiness[e.track.id]}
                           max={2}
@@ -2870,7 +2865,6 @@ defmodule BeatgridWeb.RecSetLive do
 
   attr :set_id, :string, required: true
   attr :counts, :list, required: true
-  attr :pending, :integer, required: true
   attr :filter, :any, required: true
   attr :shown, :any, required: true
   attr :total, :integer, required: true
@@ -2906,17 +2900,6 @@ defmodule BeatgridWeb.RecSetLive do
         style={"--c:#{health_color(Health.severity(problem))}"}
       >
         <span class="font-mono tabular-nums">{n}</span> {health_label(problem)}
-      </button>
-      <button
-        :if={@counts != []}
-        type="button"
-        id="set-only-pending"
-        phx-click="filter_list"
-        phx-value-by="pending"
-        aria-pressed={to_string(@filter == :pending)}
-        class="booth-feedback ml-auto rounded-sm px-1.5 py-0.5 text-caption font-semibold text-ink-secondary hover:bg-white/5 aria-pressed:bg-white/8 aria-pressed:text-ink"
-      >
-        Só pendências · <span class="font-mono tabular-nums">{@pending}</span>
       </button>
       <div
         :if={@problem}

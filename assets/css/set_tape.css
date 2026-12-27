@@ -51,7 +51,7 @@
   }
   .set-tape-hint { margin-inline: .625rem auto; }
   .set-tape-ticks { position: relative; width: var(--tape); height: 1rem; }
-  .set-tape-ticks span { position: absolute; translate: -50%; color: var(--primary); font: 500 var(--text-caption)/1rem var(--font-mono); }
+  .set-tape-ticks span { position: absolute; translate: -50%; color: var(--text-muted); font: 500 var(--text-caption)/1rem var(--font-mono); }
   .set-tape-unit { width: var(--facts); }
 }
 

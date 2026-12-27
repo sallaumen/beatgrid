@@ -179,6 +179,8 @@ defmodule BeatgridWeb.RecSetLiveTest do
     refute has_element?(view, "#set-track-#{b.id} select")
     open_passage(view, b)
     assert has_element?(view, "#set-track-#{b.id} option[value=crossfade][selected]")
+    assert has_element?(view, "[data-passage-controls='#{b.id}']", "mesmo tom")
+    refute has_element?(view, "[data-passage-controls='#{c.id}']", "mesmo tom")
     # The open passage draws both recordings around the moment one gives way to the other.
     assert has_element?(view, "#set-seam-#{b.id} canvas[data-src^='/audio/#{a.id}/waveform']")
     assert has_element?(view, "#set-seam-#{b.id} canvas[data-src^='/audio/#{b.id}/waveform']")
@@ -198,20 +200,19 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert has_element?(view, "#set-track-#{d.id} h3", "Trio 2")
     assert has_element?(view, "[data-route-group='2'] [data-trio-heading]", "Trio 2")
     assert has_element?(view, "[data-route-group='2'] #set-index-row-#{d.id}")
-    assert has_element?(view, "[data-passage-controls='#{d.id}']", "Saída do trio 1")
     assert has_element?(view, "[data-passage-controls='#{d.id}']", "Em sequência")
 
     view |> element("#set-connect-#{d.id}") |> render_click()
     # Connecting opens the passage: the waves carry both moments and Respiro is a button.
     breather = "#set-track-#{d.id} button[phx-click=toggle_breather]"
     assert has_element?(view, breather <> "[aria-pressed=true]")
-    refute has_element?(view, "[data-passage-controls='#{d.id}']", "fim com respiro")
     {:ok, _} = Sets.set_breather(set, d, false)
     assert has_element?(view, breather <> "[aria-pressed=false]")
     assert has_element?(view, "#set-seam-#{d.id} button[data-seam-play=in]", "0:00")
     refute has_element?(view, "[data-passage-controls='#{d.id}']", "toca até o fim")
     open_passage(view, d)
-    assert has_element?(view, "[data-passage-controls='#{d.id}']", "toca até o fim · entra 0:00")
+    assert has_element?(view, "[data-passage-controls='#{d.id}']", "toca até o fim")
+    refute has_element?(view, "[data-passage-controls='#{d.id}']", "entra 0:00")
     open_passage(view, d)
     exit = "#set-track-#{d.id} button[aria-label='Tocar até o fim em sequência']"
     view |> element(exit) |> render_click()

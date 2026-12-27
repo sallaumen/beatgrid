@@ -55,8 +55,9 @@ export function mountSetTape(scroll) {
     const item = el.closest("li"), row = item.querySelector("[data-set-row]")
     const top = row.offsetTop - el.offsetTop, tall = row.offsetHeight
     const clear = top < OPEN ? 0 : top
+    // The grid is for aiming a record in hand; at rest the wave and its number say the tempo.
     pen.fillStyle = paint("--border-subtle")
-    for (const bpm of scale.ticks) pen.fillRect(Math.round(place(bpm, w)), clear, 1, h - clear)
+    if (hand) for (const bpm of scale.ticks) pen.fillRect(Math.round(place(bpm, w)), clear, 1, h - clear)
 
     const x = place(bpmOf(el) || (scale.low + scale.high) / 2, w)
     const before = item.previousElementSibling
@@ -159,7 +160,7 @@ export function mountSetTape(scroll) {
     if (!ticks || !scale) return
     const width = ticks.clientWidth
     const held = hand?.bpm
-    const marks = held ? [...scale.ticks.filter(b => Math.abs(place(b, width) - place(held, width)) > 25), held] : scale.ticks
+    const marks = held ? [...scale.ticks.filter(b => Math.abs(place(b, width) - place(held, width)) > 25), held] : [scale.ticks[0], scale.ticks.at(-1)]
     ticks.replaceChildren(...marks.map(bpm => {
       const tick = document.createElement("span")
       if (bpm === held) tick.dataset.heldTempo = ""
