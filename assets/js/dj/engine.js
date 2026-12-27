@@ -185,7 +185,6 @@ class Deck {
     this.playToken = 0
     this.playPending = false
     this.takenOut = false // the hand closed the crossfader on it since its last PLAY
-    this.opensFader = null // the crossfader opens to its first sound, unless the hand moves it first
 
     this.gain = ctx.createGain() // deck level fader
     Object.assign(this, createEq(ctx))
@@ -577,7 +576,6 @@ class Deck {
     this.wantsPlayback = false
     this.playToken++
     this.playPending = false
-    this.opensFader = null
     this.el.pause()
     // An effect scheduled on the audio clock would carry on over a stopped record.
     this.fx?.reset()
@@ -1304,23 +1302,25 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function openOnAir(over) {
     const deck = decks[state.activeDeck]
     if (!over.wantsPlayback || muted(over) || state.cancelEntry || !deck || deck === over || !shut(deck)) return
-    const pad = autoScratch[deck.id]
     if (deck.audible()) setCrossfader(sideOf(deck.id))
-    // One still loading may never come, and the DJ goes back to the other.
-    else if (deck.playPending) deck.opensFader = faderVersion
-    // In the DJ's hand it opens when the hand lets go, unless that hand moves the fader first.
-    else if (pad?.wasPlaying) pad.opensFader = faderVersion
-    else if (platterWillResume(deck)) jog[deck.id].opensFader = faderVersion
+    // One still loading may never come, and the DJ goes back to the other. In the DJ's hand it
+    // sounds when the hand lets go.
+    else if (deck.playPending || autoScratch[deck.id]?.wasPlaying || platterWillResume(deck)) openingFor = faderVersion
   }
+
+  // The room is empty and the crossfader opens to the first record that sounds, unless the hand
+  // moves it before. Holds the fader's version, so that any move withdraws it.
+  let openingFor = null
+  const faderWillOpen = () => openingFor === faderVersion
 
   function openToFirstSound(deck) {
-    const opens = deck.opensFader === faderVersion && deck.id === state.activeDeck && deck.audible()
-    deck.opensFader = null
-    if (opens) setCrossfader(sideOf(deck.id))
+    if (!faderWillOpen() || !deck.audible() || deck.cueState) return
+    const other = decks[otherId(deck.id)]
+    // The DJ went back to the record on the open side. One still loading may yet follow it.
+    if (!shut(deck) && other.playPending) return
+    openingFor = null
+    if (shut(deck) && !other.audible()) setCrossfader(sideOf(deck.id))
   }
-
-  const faderWillOpen = () => ["a", "b"].some(id =>
-    [decks[id], jog[id], autoScratch[id]].some(owner => owner?.opensFader === faderVersion))
 
   function startOnFloor(deck) {
     deck.takenOut = false
@@ -1328,6 +1328,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (state.hint?.deck === deck.id) state.hint = null
     state.postponeMs = 0
     emit("deckStarted", {deck: deck.id, trackId: deck.trackId})
+    openToFirstSound(deck)
   }
 
   let autoCueTimer
@@ -1944,10 +1945,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function resumePlatter(deck, fromRecording, {atMs = null, softenStart = false} = {}) {
     const head = atMs == null ? deck.platterTime() : deck.clampPosition(atMs / 1000)
-    if (fromRecording && playCachedCue(deck, head, softenStart)) {
-      deck.followRecording()
-      openToFirstSound(deck)
-    } else {
+    if (fromRecording && playCachedCue(deck, head, softenStart)) deck.followRecording()
+    else {
       // Even a ready element can fail before play() resolves. A new token revokes this start.
       deck.play(atMs, () => {
         if (deck.startingPlatter === token) deck.startingPlatter = null
@@ -1956,6 +1955,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const token = deck.playToken
       deck.startingPlatter = token
     }
+    openToFirstSound(deck)
   }
 
   // A native MP3 seek can report the requested position while playing a different frame.
@@ -2505,6 +2505,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   let faderVersion = 0
   function setXfadeTo(target, seconds, minimum = 0.05) {
     if (state.faderVersion !== faderVersion) return
+    openingFor = null
     const now = ctx.currentTime
     xfade.rampEnd = now + Math.max(seconds, minimum)
     for (const side of ["a", "b"]) {
@@ -2672,8 +2673,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // ── jog wheel: top touch = vinyl hold/scratch; edge turn = pitch bend ───────
 
   const jog = {
-    a: {held: false, resumeToken: null, opensFader: null, bend: 0, decay: null},
-    b: {held: false, resumeToken: null, opensFader: null, bend: 0, decay: null},
+    a: {held: false, resumeToken: null, bend: 0, decay: null},
+    b: {held: false, resumeToken: null, bend: 0, decay: null},
   }
 
   // ── real scratch: an AudioWorklet per deck reads the mono PCM back and forth
@@ -2913,8 +2914,6 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // and its release would steal the transition's stop.
     if (held && (state.pendingEntry === deckId || deck.cueState || deck.stopBrake || (s.active && !autoScratch[deckId]))) return
     j.held = held
-    const opens = j.opensFader === faderVersion && deckId === state.activeDeck
-    j.opensFader = null
     if (deck.trackId == null) {
       if (!held) emit("deckFreed", {deck: deckId})
       return
@@ -2928,7 +2927,6 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       applyRate(deck, "bend")
       stopAutoScratch(deckId)
       if (deck.audible() || deck.playPending) {
-        j.opensFader = deck.opensFader
         deck.pause()
         j.resumeToken = deck.playToken
       }
@@ -2946,8 +2944,6 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     } else {
       const resume = platterWillResume(deck)
       j.resumeToken = null
-      if (resume && opens && !deck.ready()) deck.opensFader = faderVersion
-      else if (resume && opens) setCrossfader(sideOf(deckId))
       if (s.active) {
         scratchEnd(deckId, resume)
       } else if (resume) {
@@ -3030,7 +3026,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const a = {
       pattern, center, groove: scratchGroove(getScratchPcm(deck.trackId), center, sr), bed, grid, sourceTime, clock: ctx.currentTime, measuredAt: sourceTime,
       load: bed.loadToken, seek: bed.seekVersion, playingReference: bed.audible() || wasPlaying,
-      savedXfade: returnPosition(), faderVersion, opensFader: deck.opensFader, wasPlaying, timer: null
+      savedXfade: returnPosition(), faderVersion, wasPlaying, timer: null
     }
     autoScratch[deckId] = a
     s.active = true
@@ -3124,8 +3120,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     autoScratch[deckId] = null
     scratch[deckId].pos = a.center // resume where the scratch began, not mid-swing
     scratchEnd(deckId, a.wasPlaying)
-    if (a.opensFader === faderVersion && deckId === state.activeDeck) setCrossfader(sideOf(deckId))
-    else if (a.faderVersion === faderVersion) setCrossfader(a.savedXfade)
+    if (a.faderVersion === faderVersion) {
+      const waits = faderWillOpen()
+      setCrossfader(a.savedXfade)
+      if (waits) openingFor = faderVersion // still loading: it opens when it sounds
+    }
     emit("scratchEnded", {deck: deckId})
   }
 
