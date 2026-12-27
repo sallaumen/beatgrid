@@ -229,7 +229,7 @@ jobs:
         run: mix run --no-start test/browser/set_timeline.exs
         env:
           BEATGRID_BROWSER: webkit
-      - name: Portrait of a set and its playback in WebKit
+      - name: Portrait of a set, its playback and its poster in WebKit
         run: mix run --no-start test/browser/night_portrait.exs
       - name: Night check verdicts and the sound test in WebKit
         run: mix run --no-start test/browser/night_check.exs
