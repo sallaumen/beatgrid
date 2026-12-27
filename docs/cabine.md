@@ -66,7 +66,7 @@ BOOTH_SESSIONS=100 mix test test/beatgrid_web/live/booth_sessions_test.exs
 ENGINE_SESSIONS=300 node --test test/js/dj_engine_sessions.test.mjs
 ```
 
-O primeiro confere se servidor e navegador concordam sobre o que está no ar e o que vem depois. O segundo confere que a sala nunca fica muda por engano e que uma música sozinha no ar toca inteira, sem resto de efeito. Ele também toca noites de quem mixa na mão, sem fila: quando a música que a sala ouve acaba, a que já tocava atrás do crossfader é ouvida, a não ser que o DJ tenha fechado o crossfader ou o volume dela. Quando um falha, ele mostra a semente e os últimos gestos. No CI de cada PR as noites são sempre as mesmas; de madrugada, `.github/workflows/nights.yml` toca noites inéditas.
+O primeiro confere se servidor e navegador concordam sobre o que está no ar e o que vem depois. O segundo confere que a sala nunca fica muda por engano e que uma música sozinha no ar toca inteira, sem resto de efeito. Ele também toca noites de quem mixa na mão, sem fila, e confere que a música que já tocava atrás do crossfader é ouvida quando a outra acaba. Quando um falha, ele mostra a semente e os últimos gestos. No CI de cada PR as noites são sempre as mesmas; de madrugada, `.github/workflows/nights.yml` toca noites inéditas.
 
 Um terceiro, `whole_booth_test.exs`, junta servidor, console e motor de verdade na mesma noite e acha o que cai entre eles. Em cada PR, ele toca as noites 1 a 8. De madrugada, toca 100 noites novas. O próprio arquivo explica como repetir uma noite com Node e jsdom.
 

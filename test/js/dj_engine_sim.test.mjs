@@ -743,28 +743,67 @@ async function behindTheLastOne(t, callbacks) {
 for (const [what, act, fader, heard] of [
   ["it is heard", () => {}, 1, "b"],
   ["a resting MIDI fader does not hold it back", e => { for (const step of [1, 0, 1]) e.setCrossfader(step / 127, 1 / 127) }, 1, "b"],
-  ["it was heard and the DJ closed the fader on it", e => { e.setCrossfader(1); e.setCrossfader(0) }, 0, null],
-  ["the DJ closed the fader on it little by little", e => { for (const at of [.5, .3, .1, .02, 0]) e.setCrossfader(at) }, 0, null],
+  ["it was heard and the DJ closed the fader on it", (e, slide) => slide(1, 0), 0, null],
+  ["the DJ closed the fader on it little by little", (e, slide) => slide(.5, .3, .1, .02, 0), 0, null],
+  ["it was heard and the sharp curve closed on it", (e, slide, run) => { slide(.25); e.setCrossfaderCurve("sharp"); run(200); slide(0) }, 0, null],
   ["the DJ had closed the level of the one that ran out", e => e.setDeckLevel("a", 0), 0, null],
   ["Auto is off", e => e.setAuto(false), 0, null],
 ]) {
   test(`nothing follows the last record and another runs behind the fader: ${what}`, async t => {
     const {engine, run, finish} = await behindTheLastOne(t)
-    act(engine)
+    act(engine, (...way) => { for (const at of way) { engine.setCrossfader(at); run(200) } }, run)
     run(300)
     finish()
+    engine.setCrossfaderCurve("smooth")
     assert.deepEqual([engine.snapshot().xfadePos, engine.programDeck(), engine.sessionDeck()], [fader, heard, "b"])
   })
 }
 
-test("nothing follows the last record: one whose level the DJ closed stays down", async t => {
-  const {engine, run, finish} = await behindTheLastOne(t)
+test("nothing follows the last record: one whose level the DJ closed stays down, and the fader stays for the next", async t => {
+  const {engine, a, run, track, finish} = await behindTheLastOne(t)
   engine.setDeckLevel("b", 0)
   run(300)
   finish()
-  assert.equal(engine.decks.b.controls.level, 0)
-  assert.equal(engine.programDeck(), null)
+  assert.deepEqual([engine.decks.b.controls.level, engine.programDeck()], [0, null])
+  a.ended = false
+  engine.loadDeck("a", track("three"))
+  engine.playPause("a")
+  await Promise.resolve()
+  run(500)
+  assert.equal(engine.programDeck(), "a")
 })
+
+for (const taken of [false, true]) {
+  test(`the last record ends in its decoded copy before its media element does: ${taken ? "one the DJ took out stays out" : "the one behind the fader is heard"}`, async t => {
+    const {engine, a, b, ctx, run} = await engineRig(t)
+    decode(t, ctx)
+    a.duration = b.duration = 30
+    const name = `ends decoded ${taken}`
+    for (const [id, src] of [["a", "r1"], ["b", "r2"]]) {
+      const record = {id: `${name} ${id}`, src, duration_ms: 30_000, bpm: 100}
+      engine.loadDeck(id, record)
+      await loadPeaks(record.id, src, ctx)
+    }
+    engine.setAuto(true)
+    engine.setCrossfader(0)
+    for (const id of ["b", "a"]) {
+      engine.playPause(id)
+      await Promise.resolve()
+      run(300)
+    }
+    if (taken) for (const at of [1, 0]) { engine.setCrossfader(at); run(200) }
+    assert.deepEqual([engine.programDeck(), engine.snapshot().activeDeck, !!engine.decks.a.entry], ["a", "a", true])
+    engine.cueTo("a", 28_000)
+    for (let ms = 0; engine.decks.a.entry && ms < 4_000; ms += 10) { run(10); await Promise.resolve() }
+    assert.equal(engine.decks.a.entry, null)
+    for (const said of ["pause", "ended"]) { // as a browser reports it, after the voice
+      Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+      a.dispatchEvent(new Event(said))
+    }
+    run(300)
+    assert.deepEqual([engine.snapshot().xfadePos, engine.programDeck()], taken ? [0, null] : [1, "b"])
+  })
+}
 
 test("the DJ mixed out of a record and left it running: it does not come back when the last one ends", async t => {
   const {engine, b, run} = await onAir(t)
@@ -784,8 +823,7 @@ test("the DJ mixed out of a record and left it running: it does not come back wh
 
 test("a record the DJ closed and started again behind the fader is heard when the last one ends", async t => {
   const {engine, run, finish} = await behindTheLastOne(t)
-  engine.setCrossfader(1)
-  engine.setCrossfader(0)
+  for (const at of [1, 0]) { engine.setCrossfader(at); run(200) }
   engine.playPause("b")
   engine.playPause("b")
   await Promise.resolve()
@@ -796,6 +834,61 @@ test("a record the DJ closed and started again behind the fader is heard when th
   finish()
   assert.equal(engine.programDeck(), "b")
 })
+
+test("a record the DJ cut away from in the middle of a blend stays out when the last one ends", async t => {
+  const {engine, b, run} = await onAir(t)
+  engine.setAuto(true)
+  assert.ok(engine.fireManual("crossfade").ok)
+  await Promise.resolve()
+  run(1500)
+  engine.setCrossfader(1)
+  run(300)
+  for (let i = 0; i < 2; i++) engine.playPause("b")
+  await Promise.resolve()
+  run(300)
+  assert.deepEqual([engine.programDeck(), engine.decks.a.audible()], ["b", true])
+  Object.assign(b, {ended: true, paused: true, currentTime: b.duration})
+  b.dispatchEvent(new Event("ended"))
+  run(500)
+  assert.deepEqual([engine.snapshot().xfadePos, engine.programDeck()], [1, null])
+})
+
+for (const hand of [false, true]) {
+  test(`a scratch pad opened the fader on a record nobody had taken out: ${hand ? "the DJ closing it" : "giving the fader back"} ${hand ? "takes it out" : "does not"}`, async t => {
+    globalThis.AudioWorkletNode = class extends SimNode {
+      constructor(context) { super(context, "worklet"); this.port = {close() {}, postMessage() {}} }
+    }
+    t.after(() => { delete globalThis.AudioWorkletNode })
+    const {engine, a, b, ctx, run} = await engineRig(t)
+    decode(t, ctx)
+    a.duration = b.duration = 30
+    for (const [id, src] of [["a", "r1"], ["b", "r2"]]) {
+      const record = {id: `pad ${hand} ${id}`, src, duration_ms: 30_000, bpm: 100}
+      engine.loadDeck(id, record)
+      await loadPeaks(record.id, src, ctx)
+    }
+    engine.setAuto(true)
+    engine.setCrossfader(0)
+    for (const id of ["b", "a"]) { engine.playPause(id); await Promise.resolve(); run(300) }
+    assert.ok(engine.startAutoScratch("b", "baby").ok)
+    for (let ms = 0; engine.snapshot().xfadePos !== .5 && ms < 2_000; ms += 10) run(10)
+    assert.equal(engine.snapshot().xfadePos, .5)
+    run(100)
+    if (hand) engine.setCrossfader(0)
+    engine.stopAutoScratch("b")
+    await Promise.resolve()
+    run(300)
+    assert.deepEqual([engine.programDeck(), engine.snapshot().activeDeck, engine.snapshot().xfadePos], ["a", "a", 0])
+    engine.cueTo("a", 28_000)
+    for (let ms = 0; engine.decks.a.entry && ms < 4_000; ms += 10) { run(10); await Promise.resolve() }
+    for (const said of ["pause", "ended"]) {
+      Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+      a.dispatchEvent(new Event(said))
+    }
+    run(300)
+    assert.deepEqual([engine.snapshot().xfadePos, engine.programDeck()], hand ? [0, null] : [1, "b"])
+  })
+}
 
 test("the last record ends with the hand on the platter of the one behind the fader: letting go is heard", async t => {
   const moves = []
