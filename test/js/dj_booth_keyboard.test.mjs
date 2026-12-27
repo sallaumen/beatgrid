@@ -87,13 +87,25 @@ test("N takes Auto's next effect out of the roteiro, once per press", () => {
 })
 
 test("fine seeking after clicking a record overview keeps arrows away from the crossfader", () => {
-  const {doc, rehearsal, slider, pointerUp, key, calls} = fixture()
+  const {doc, rehearsal, slider, body, pointerUp, key, calls} = fixture()
   rehearsal.open = false
   slider.closest = selector => selector === ".dj-record-map" ? {} : null
   pointerUp()
   assert.equal(doc.activeElement, slider)
-  key("ArrowRight")
+  for (const k of ["ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", " "]) {
+    assert.equal(key(k), false, `${k} stays with the map`)
+  }
   assert.deepEqual(calls, [])
+  // The click only chose a passage: the letters still belong to the booth.
+  for (const k of ["w", "x", "a", "e", "n", "?", "."]) assert.equal(key(k), true, `${k} reaches the booth`)
+  assert.deepEqual(calls, [1000, "cancel", "auto", "eco", "skip", "keys", "lyric1"])
+  assert.equal(doc.activeElement, slider, "the arrows can go on seeking")
+  // T may put this very record on air: from here an arrow must not skip through it.
+  calls.length = 0
+  assert.equal(key("t"), true)
+  assert.equal(doc.activeElement, body)
+  assert.equal(key("ArrowRight"), true)
+  assert.deepEqual(calls, ["fire", .56])
 })
 
 test("the open FX sheet keeps only the keys its focused control uses; the booth answers the rest once", () => {
