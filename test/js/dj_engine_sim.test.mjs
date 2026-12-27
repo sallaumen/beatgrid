@@ -819,6 +819,28 @@ test("a drop back to a record that runs out first leaves the other one playing",
   assert.ok(!b.paused)
 })
 
+for (const first of ["crossfade", "echo"]) {
+  test(`stopping the record a drop leaves brings in the one that already plays, after ${first === "echo" ? "an" : "a"} ${first}`, async t => {
+    const said = [], tell = name => e => said.push([name, e.type ?? e.trackId])
+    const {engine, a, run} = await onAir(t, 9, {deckStarted: tell("started"), transitionStarted: tell("passed"), transitionCancelled: tell("cancelled")})
+    assert.ok(engine.fireManual(first).ok)
+    await Promise.resolve()
+    run(700)
+    assert.deepEqual(engine.fireManual("brake"), {ok: true, from: "a", to: "b", type: "brake"})
+    await Promise.resolve()
+    run(200)
+    said.length = 0
+    engine.playPause("a")
+    await Promise.resolve()
+    run(3000)
+    assert.equal(a.paused, true)
+    assert.equal(engine.programDeck(), "b")
+    assert.equal(engine.snapshot().xfadePos, 1)
+    assert.ok(engine.decks.b.gain.gain.value > 0.99, `B stays at ${engine.decks.b.gain.gain.value.toFixed(2)} of its level`)
+    assert.deepEqual(said, [["passed", "cut"]])
+  })
+}
+
 test("the fader opens before the next record of the set takes the deck that ran out", async t => {
   let next = null
   const {engine, a, run, track} = await onAir(t, 9, {deckFreed: ({deck}) => deck === "a" && next && engine.armHint(next)})

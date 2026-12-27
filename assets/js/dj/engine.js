@@ -3337,9 +3337,15 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function pauseTransport(deck) {
     show.cancel(deck)
+    const other = decks[otherId(deck.id)]
+    // The DJ stops the record a drop was leaving, and the other one already plays. Calling the
+    // drop off would leave it wherever the blend before the drop had got to.
+    if (state.cancelEntry && state.dropBetween && state.pendingEntry === other.id) {
+      state.cancelEntry(false)
+      fireTransition(deck, other, {type: "cut"}, "manual", "palette")
+    }
     state.cancelEntry?.()
     passage.mixChanged()
-    const other = decks[otherId(deck.id)]
     if (roomAvailable && state.activeDeck === deck.id && other.audible() && !other.cueState) {
       // Restore the mix to the outgoing deck, respecting a manual fader takeover.
       const keepFader = state.faderVersion !== faderVersion
