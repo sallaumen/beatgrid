@@ -120,7 +120,7 @@ defmodule BeatgridWeb.ReviewLiveTest do
 
     html = view |> element(select_btn(r.id)) |> render_click()
     assert html =~ "Aplicar 1 no disco"
-    assert has_element?(view, "#review-selection", "1 selecionada nesta fila")
+    assert has_element?(view, "#review-selection", "1 marcada")
     # the key fix: selecting is ephemeral — it must NOT mutate the row (no reorder/reload)
     assert NameSync.get(r.id).status == :pending
 
@@ -199,6 +199,95 @@ defmodule BeatgridWeb.ReviewLiveTest do
     assert html =~ "Aplicar 2 no disco"
   end
 
+  test "a group checkbox says how much of it is marked and lets go of a full group", %{
+    conn: conn
+  } do
+    high = pending_rename()
+    low = pending_low_rename()
+    {:ok, view, _html} = live(conn, ~p"/revisao")
+
+    assert has_element?(view, "button[phx-click=select_high][aria-checked=false]")
+    assert has_element?(view, "button[phx-click=select_all][aria-checked=false]")
+
+    view |> element(select_btn(high.id)) |> render_click()
+    assert has_element?(view, "button[phx-click=select_high][aria-checked=true]")
+    assert has_element?(view, "button[phx-click=select_all][aria-checked=mixed]")
+    assert has_element?(view, "#{select_btn(high.id)}[aria-checked=true]")
+
+    view |> element("button[phx-click=select_high]") |> render_click()
+    assert has_element?(view, "#{select_btn(high.id)}[aria-checked=false]")
+
+    # The lows are decided one by one: the group has no checkbox, only the queue has.
+    view |> element("button[phx-click=select_all]") |> render_click()
+    assert has_element?(view, "#{select_btn(low.id)}[aria-checked=true]")
+    assert has_element?(view, "h2", "confira uma a uma")
+
+    view |> element("button[phx-click=select_all]") |> render_click()
+    refute has_element?(view, "button[phx-click=apply]")
+  end
+
+  test "marking all leaves a rejected suggestion out", %{conn: conn} do
+    rejected = pending_rename()
+    {:ok, _} = NameSync.set_status(rejected, :rejected)
+    open = pending_low_rename()
+    {:ok, view, _html} = live(conn, ~p"/revisao")
+
+    view |> element("button[phx-click=select_all]") |> render_click()
+    view |> element("button[phx-click=apply]") |> render_click()
+
+    assert [job] = all_enqueued(worker: Beatgrid.Workers.ReviewApplyWorker)
+    assert job.args["ids"] == [open.id]
+  end
+
+  test "the queue reads from the surest group down, a rename with no match included", %{
+    conn: conn
+  } do
+    high = pending_rename()
+    low = pending_low_rename()
+    {:ok, _} = NameSync.refine(low, %{confidence: nil, rationale: "sem catálogo"})
+    {:ok, _} = NameSync.refine(high, %{rationale: "mesma gravação"})
+    {:ok, view, html} = live(conn, ~p"/revisao")
+
+    assert [first, second] =
+             html
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("article")
+             |> LazyHTML.attribute("id")
+
+    assert {first, second} == {high.id, low.id}
+    assert has_element?(view, "h2", "SEM MATCH")
+    assert html =~ "sem catálogo"
+    refute html =~ "mesma gravação"
+  end
+
+  test "while a name is being edited, saving it is the only strong action", %{conn: conn} do
+    first = pending_rename()
+    second = pending_low_rename()
+    {:ok, view, _html} = live(conn, ~p"/revisao")
+    view |> element(select_btn(first.id)) |> render_click()
+    assert has_element?(view, "button[phx-click=apply].bg-primary-deep")
+
+    view |> element("##{second.id} button[phx-click=edit_start]") |> render_click()
+    assert has_element?(view, "#edit-#{second.id} button.bg-primary-deep", "Salvar")
+    assert has_element?(view, "button[phx-click=apply]:not(.bg-primary-deep)", "Aplicar 1")
+  end
+
+  test "an audit flag nobody translated still shows as it was written", %{conn: conn} do
+    r = pending_rename()
+
+    for {flag, sentence} <- [
+          {"do_not_rename/medley", "Melhor não renomear, o nome junta duas músicas"},
+          {"verify/other", "Vale conferir"},
+          {"odd_flag/odd_cause", "odd_flag, odd_cause"}
+        ] do
+      {:ok, _} = NameSync.set_reason(NameSync.get(r.id), "[audit:#{flag}] soundcharts: A - B")
+      {:ok, view, _html} = live(conn, ~p"/revisao?aba=auditoria")
+      assert has_element?(view, "##{r.id} p", sentence)
+      {:ok, view, _html} = live(conn, ~p"/revisao?aba=renames")
+      assert has_element?(view, "##{r.id} p", "Auditoria:")
+    end
+  end
+
   test "Limpar clears the current selection", %{conn: conn} do
     pending_rename()
     pending_low_rename()
@@ -262,7 +351,7 @@ defmodule BeatgridWeb.ReviewLiveTest do
 
     assert has_element?(view, "#edit-#{rename.id}")
     assert has_element?(view, "#flash-error", "Não foi possível salvar a proposta")
-    assert has_element?(view, "button[phx-click=apply][disabled]")
+    refute has_element?(view, "button[phx-click=apply]")
     assert NameSync.get(rename.id).status == :pending
     assert NameSync.get(rename.id).to_filename == rename.to_filename
   end
@@ -283,7 +372,7 @@ defmodule BeatgridWeb.ReviewLiveTest do
     })
 
     assert has_element?(view, "#flash-error", "A proposta saiu da fila")
-    assert has_element?(view, "button[phx-click=apply][disabled]")
+    refute has_element?(view, "button[phx-click=apply]")
     assert NameSync.get(stale.id).to_filename == stale.to_filename
     assert NameSync.get(other.id).status == :pending
   end
@@ -311,7 +400,7 @@ defmodule BeatgridWeb.ReviewLiveTest do
     view |> element("nav a[href='/revisao?aba=renames']") |> render_click()
     assert_patch(view, ~p"/revisao?aba=renames")
     assert has_element?(view, "a[aria-current=page]", "Renomeações")
-    assert has_element?(view, "h2", "Sugestões rejeitadas")
+    assert has_element?(view, "h2", "Rejeitadas")
     assert has_element?(view, "##{rename.id} button[phx-click=reject]")
     refute has_element?(view, select_btn(rename.id))
   end
@@ -339,7 +428,7 @@ defmodule BeatgridWeb.ReviewLiveTest do
 
       view |> element("#review-empty a", "Revisar 1 classificação") |> render_click()
       assert_patch(view, ~p"/revisao?aba=classifications")
-      assert has_element?(view, "#review-selection", "1 selecionada nesta fila")
+      assert has_element?(view, "#review-selection", "1 marcada")
     end
   end
 
@@ -380,7 +469,7 @@ defmodule BeatgridWeb.ReviewLiveTest do
     assert has_element?(view, "button[phx-click=dismiss_audit]")
 
     assert has_element?(view, "a[href='/track/#{flagged.track_id}?aba=auditoria&from=review']")
-    refute has_element?(view, "h2", "Sugestões rejeitadas")
+    refute has_element?(view, "h2", "Rejeitadas")
   end
 
   test "track details return to the review queue without retaining an armed selection", %{
@@ -389,7 +478,7 @@ defmodule BeatgridWeb.ReviewLiveTest do
     rename = pending_rename()
     {:ok, view, _} = live(conn, ~p"/revisao?aba=renames")
     view |> element(select_btn(rename.id)) |> render_click()
-    assert has_element?(view, "#review-selection", "1 selecionada nesta fila")
+    assert has_element?(view, "#review-selection", "1 marcada")
 
     path = "/track/#{rename.track_id}?aba=renames&from=review"
 
@@ -440,12 +529,15 @@ defmodule BeatgridWeb.ReviewLiveTest do
     assert_patch(view, ~p"/revisao?aba=classifications")
     assert has_element?(view, "a[href='/revisao?aba=classifications'][aria-current=page]")
     assert has_element?(view, "a[href='/generos']", "Editar critérios de gênero")
-    assert html =~ "soa como MPB"
+    # A sure suggestion keeps the AI's reason one click away.
+    refute html =~ "soa como MPB"
+    reason = view |> element("button[phx-click=toggle_explanations]") |> render_click()
+    assert reason =~ "IA:"
+    assert reason =~ "soa como MPB"
 
     assert has_element?(view, "a[href='/track/#{t.id}?aba=classifications&from=review']")
-    assert html =~ "IA:"
     assert html =~ "Aplicar 1 no disco"
-    assert has_element?(view, "#review-selection", "1 em outra fila")
+    assert has_element?(view, "#review-selection", "1 marcada em outra fila")
 
     assert render_patch(view, ~p"/revisao") =~ "Djavan - Sina.mp3"
     assert render(view) =~ "Aplicar 1 no disco"
@@ -467,12 +559,12 @@ defmodule BeatgridWeb.ReviewLiveTest do
     {:ok, view, _html} = live(conn, ~p"/revisao")
 
     html = view |> element("a[href='/revisao?aba=auditoria']") |> render_click()
-    assert html =~ "verify/title"
+    assert html =~ "Vale conferir, o título não bate"
 
     view |> element("button[phx-click=dismiss_audit][phx-value-id='#{r.id}']") |> render_click()
 
     refute NameSync.get(r.id).reason =~ "[audit:"
-    refute render(view) =~ "verify/title"
+    refute render(view) =~ "Vale conferir"
   end
 
   test "an audit action on a card that already left the queue flashes instead of crashing", %{
@@ -521,9 +613,15 @@ defmodule BeatgridWeb.ReviewLiveTest do
     # strand a DJ who had reloaded the page after applying.
     {:ok, view, html} = live(conn, ~p"/revisao")
 
-    assert html =~ "Últimos lotes aplicados"
-    assert html =~ "1 alteração"
-    assert has_element?(view, "button[phx-click=undo][phx-value-batch=\"#{batch}\"]")
+    assert html =~ "Lotes aplicados"
+    assert html =~ "1 mudança de nome"
+    assert html =~ "Você aplicou"
+
+    assert has_element?(
+             view,
+             "button[phx-click=undo][phx-value-batch=\"#{batch}\"]",
+             "Desfazer 1 alteração"
+           )
   end
 
   test "a partial apply is not dressed as a success", %{conn: conn} do
@@ -590,7 +688,7 @@ defmodule BeatgridWeb.ReviewLiveTest do
     {:ok, view, _html} = live(conn, ~p"/revisao")
 
     view
-    |> element("button[phx-click='reevaluate'][phx-value-scope='unevaluated']")
+    |> element("button[phx-value-scope='unevaluated']")
     |> render_click()
 
     assert [job] = all_enqueued(worker: Beatgrid.Workers.ReevaluateWorker)
@@ -605,7 +703,7 @@ defmodule BeatgridWeb.ReviewLiveTest do
       {:reevaluate_progress, %{batch_id: "b1", status: :running, done: 3, total: 10}}
     )
 
-    assert render(view) =~ "3/10"
+    assert render(view) =~ "3 de 10"
   end
 
   test "re-avaliar com IA updates a rename suggestion's name via job + progress", %{conn: conn} do
@@ -628,7 +726,7 @@ defmodule BeatgridWeb.ReviewLiveTest do
     end)
 
     {:ok, view, _html} = live(conn, ~p"/revisao")
-    view |> element("button[phx-click='reevaluate'][phx-value-scope='pending']") |> render_click()
+    view |> element("button[phx-value-scope='pending']") |> render_click()
 
     [job] = all_enqueued(worker: Beatgrid.Workers.ReevaluateWorker)
     perform_job(Beatgrid.Workers.ReevaluateWorker, job.args)

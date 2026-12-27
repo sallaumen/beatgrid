@@ -3,28 +3,76 @@ defmodule BeatgridWeb.NameDiffTest do
 
   alias BeatgridWeb.NameDiff
 
-  test "marks only the added words, without the space before them" do
-    assert {[same: "Trio - Xote", same: ".mp3"], to} =
-             NameDiff.parts("Trio - Xote.mp3", "Trio - Xote (Remasterizado).mp3")
+  defp text(parts), do: Enum.map_join(parts, &elem(&1, 1))
+  defp column(parts, word), do: parts |> text() |> :binary.match(word) |> elem(0)
 
-    assert to == [same: "Trio - Xote", same: " ", changed: "(Remasterizado)", same: ".mp3"]
+  defp name(rows, side) do
+    for row <- rows, {kind, text} <- elem(row, side), kind != :gap, into: "", do: text
+  end
+
+  test "marks only the added words and leaves the extension apart" do
+    assert [{from, to}] = NameDiff.rows("Trio - Xote.mp3", "Trio - Xote (Remasterizado).mp3")
+    assert from == [same: "Trio - Xote", extension: ".mp3"]
+    assert to == [same: "Trio - Xote ", changed: "(Remasterizado)", extension: ".mp3"]
+  end
+
+  test "what stays sits in the same column when words come in before it" do
+    assert [{from, to}] = NameDiff.rows("Luar do rio.mp3", "Trio do Norte - Luar do rio.mp3")
+    assert [{:gap, _}, {:same, "Luar do rio"}, {:extension, ".mp3"}] = from
+    assert column(from, "Luar") == column(to, "Luar")
+  end
+
+  test "what stays sits in the same column after a word grows or shrinks" do
+    {short, long} = {"Zefa do Acordeom - Maré.mp3", "Zefa do Acordeon e Nena - Maré.mp3"}
+
+    for {from, to} <- [{short, long}, {long, short}] do
+      assert [{old, new}] = NameDiff.rows(from, to)
+      assert String.length(text(old)) == String.length(text(new))
+      assert {:changed, _} = List.keyfind(old, :changed, 0)
+      assert {:changed, _} = List.keyfind(new, :changed, 0)
+    end
+  end
+
+  test "a long name breaks both lines at the same word" do
+    from = "Orquestra Sanfônica da Zona da Mata - Suíte das águas em três movimentos.mp3"
+    to = "Orquestra Sanfônica da Zona da Mata - Suíte das águas (Ao Vivo) em três movimentos.mp3"
+
+    assert [_, _ | _] = rows = NameDiff.rows(from, to, 40)
+    assert name(rows, 0) == from
+    assert name(rows, 1) == to
+
+    for {old, new} <- rows do
+      assert String.length(text(old)) <= 40
+      assert String.length(text(new)) <= 40
+    end
+
+    {old, new} = Enum.find(rows, fn {old, _} -> text(old) =~ "movimentos" end)
+    assert column(old, "movimentos") == column(new, "movimentos")
+  end
+
+  test "a change longer than a line still shows whole" do
+    to = "Xote do vale (gravado ao vivo na praça da matriz de Campina Grande em junho).mp3"
+    rows = NameDiff.rows("Xote do vale.mp3", to, 30)
+    assert name(rows, 1) == to
   end
 
   test "rebuilds both names exactly, accents and double spaces included" do
     from = "Trio Candeeiro  - São João [YouTube].mp3"
     to = "Trio Candeeiro - São João.mp3"
-    {old, new} = NameDiff.parts(from, to)
+    rows = NameDiff.rows(from, to)
 
-    assert Enum.map_join(old, &elem(&1, 1)) == from
-    assert Enum.map_join(new, &elem(&1, 1)) == to
+    assert name(rows, 0) == from
+    assert name(rows, 1) == to
   end
 
   test "leaves names with little in common unmarked" do
-    assert {[same: "03 faixa.mp3"], [same: "Orquestra do Terreiro - Suíte.mp3"]} =
-             NameDiff.parts("03 faixa.mp3", "Orquestra do Terreiro - Suíte.mp3")
+    assert [{[same: "03 faixa", extension: ".mp3"], to}] =
+             NameDiff.rows("03 faixa.mp3", "Orquestra do Terreiro - Suíte.mp3")
+
+    assert to == [same: "Orquestra do Terreiro - Suíte", extension: ".mp3"]
   end
 
   test "a missing name shows a dash" do
-    assert {[same: "—"], [same: "a.mp3"]} = NameDiff.parts(nil, "a.mp3")
+    assert [{[same: "—"], [same: "a", extension: ".mp3"]}] = NameDiff.rows(nil, "a.mp3")
   end
 end

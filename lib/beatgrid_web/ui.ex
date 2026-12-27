@@ -1060,75 +1060,85 @@ defmodule BeatgridWeb.UI do
   end
 
   @doc """
-  Review card for one suggestion (a rename or an AI classification). Presentational:
+  One suggestion of the review queue (a rename or an AI classification). Presentational:
   the LiveView maps a suggestion to these attrs and handles the `toggle_select`/
   `reject`/`edit_start`/`edit_save`/`edit_cancel` events (each carries `id` + `type`).
 
   Selection (`selected`) is ephemeral UI state owned by the LiveView — ticking the
-  checkbox never mutates the row, so the list never reorders mid-review. Only the
+  box never mutates the row, so the list never reorders mid-review. Only the
   "Aplicar" action writes to disk.
   """
   attr :id, :string, required: true
   attr :type, :atom, required: true, doc: ":rename | :classification"
   attr :status, :atom, required: true, doc: ":pending | :rejected | :applied …"
-  attr :selected, :boolean, default: false, doc: "checkbox state (queued to apply)"
-  attr :selectable, :boolean, default: true, doc: "false hides the checkbox (e.g. Auditoria)"
+  attr :selected, :boolean, default: false, doc: "marked to apply"
+  attr :auditing, :boolean, default: false, doc: "decided one by one: no mark, the alert leads"
   attr :editing, :boolean, default: false
   attr :return_focus, :boolean, default: false
   attr :artist, :string, default: nil
   attr :title, :string, default: nil
-  attr :from, :string, default: nil, doc: "rename: old filename (struck)"
+  attr :from, :string, default: nil, doc: "rename: the file's current name"
   attr :to, :string, default: nil, doc: "rename: new filename; classification: target folder key"
 
   attr :from_folder, :string,
     default: nil,
     doc: "classification: current folder key (nil = inbox)"
 
-  attr :confidence_level, :atom, default: nil
-  attr :rationale, :string, default: nil, doc: "classification: AI justification"
+  attr :rationale, :string, default: nil, doc: "what the AI said, when it helps to decide"
   attr :apply_error, :string, default: nil, doc: "recoverable error while applying this review"
-  attr :audit, :string, default: nil, doc: "rename: audit flag text"
+  attr :alert, :string, default: nil, doc: "rename: the audit alert, as a sentence"
   attr :folders, :list, default: [], doc: "classification: folder options for the edit picker"
   attr :audio_src, :string, default: nil, doc: "URL to preview the track (▶ skips to 20s)"
   attr :track_id, :string, default: nil, doc: "track id for the global player"
   attr :track_path, :string, default: nil, doc: "optional contextual track detail route"
   attr :cover_src, :string, default: nil, doc: "album art URL"
   attr :playing?, :boolean, default: false, doc: "true when this card's track is the current one"
-  slot :extra, doc: "optional extra action buttons (e.g. audit-tab actions)"
   slot :action, doc: "optional quiet action beside Editar"
+  slot :decision, doc: "audit: what to do about the alert, beside Rejeitar"
+  slot :removal, doc: "audit: takes the file out of the library"
 
   def suggestion_card(assigns) do
-    {from_parts, to_parts} =
-      if assigns.type == :rename, do: NameDiff.parts(assigns.from, assigns.to), else: {[], []}
-
-    assigns = assign(assigns, from_parts: from_parts, to_parts: to_parts)
-
     ~H"""
     <article
       id={@id}
       aria-labelledby={"review-title-#{@id}"}
       class={[
-        "booth-feedback grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 px-2 py-2 @2xl:grid-cols-[auto_minmax(0,1fr)_minmax(0,2fr)_auto] @2xl:px-3",
+        "review-row booth-feedback hover:bg-white/[.025]",
         @selected && "bg-green/5",
-        @status == :rejected && "bg-coral/5",
         @playing? && "ring-1 ring-inset ring-primary/50"
       ]}
     >
+      <div class="grid size-9 place-items-center">
+        <.mark_box
+          :if={!@auditing and @status != :rejected}
+          checked={@selected}
+          label={"Marcar: #{@title}"}
+          phx-click="toggle_select"
+          phx-value-id={@id}
+        />
+        <span
+          :if={@auditing}
+          class="hero-exclamation-triangle size-[18px] text-amber"
+          aria-hidden="true"
+        />
+      </div>
+
       <.cover_play
         :if={@audio_src && @track_id}
         src={@cover_src}
         artist={@artist}
-        size={42}
+        size={36}
         play_src={@audio_src}
         track_id={@track_id}
         preview={true}
         playing?={@playing?}
       />
-      <.cover :if={!(@audio_src && @track_id)} src={@cover_src} artist={@artist} size={42} />
+      <.cover :if={!(@audio_src && @track_id)} src={@cover_src} artist={@artist} size={36} />
+
       <div class="min-w-0">
-        <h2
+        <h3
           id={"review-title-#{@id}"}
-          class="text-body-lg font-semibold text-ink [overflow-wrap:anywhere]"
+          class="text-body-lg leading-[18px] font-semibold text-ink [overflow-wrap:anywhere]"
         >
           <.link
             :if={@track_id}
@@ -1140,37 +1150,24 @@ defmodule BeatgridWeb.UI do
           <%= if !@track_id do %>
             {@title}
           <% end %>
-        </h2>
-        <div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <p :if={@artist} class="text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
-            {@artist}
-          </p>
-          <.confidence_chip level={@confidence_level} />
-          <span
-            :if={@audit}
-            class="bg-token-chip inline-flex min-w-0 items-center gap-1 rounded-xs px-1.5 py-0.5 text-caption font-bold uppercase tracking-wide [overflow-wrap:anywhere]"
-            style="--c:var(--color-amber)"
-          >
-            <span class="hero-exclamation-triangle size-3 shrink-0" aria-hidden="true" /> {@audit}
-          </span>
-        </div>
+        </h3>
+        <p :if={@artist} class="text-body-sm leading-4 text-ink-muted [overflow-wrap:anywhere]">
+          {@artist}
+        </p>
       </div>
 
-      <div class="col-span-full min-w-0 @2xl:col-span-1">
-        <%!-- Stacked in one mono column, the two names line up and the change shows itself. --%>
-        <dl :if={!@editing and @type == :rename} class="font-mono text-body leading-[1.5]">
-          <dt class="sr-only">Atual</dt>
-          <dd class="text-ink-muted [overflow-wrap:anywhere]">
-            <.name_parts parts={@from_parts} changed="text-coral-soft" />
-          </dd>
-          <dt class="sr-only">Proposta</dt>
-          <dd class="text-ink [overflow-wrap:anywhere]">
-            <.name_parts parts={@to_parts} changed="rounded-xs bg-green/12 text-green" />
-          </dd>
-        </dl>
+      <div class={["review-change", @type == :classification && !@editing && "review-folders"]}>
+        <p :if={@auditing and @alert} class="mb-1 text-body leading-[18px] font-semibold text-amber">
+          {@alert}
+          <span :if={@status == :rejected} class="ms-1 font-normal text-ink-muted">
+            Nome rejeitado
+          </span>
+        </p>
+
+        <.name_change :if={!@editing and @type == :rename} from={@from} to={@to} />
         <dl
           :if={!@editing and @type == :classification}
-          class="flex flex-wrap items-center gap-x-2 gap-y-1"
+          class="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1"
         >
           <dt class="sr-only">Atual</dt>
           <dd class="min-w-0">
@@ -1189,11 +1186,17 @@ defmodule BeatgridWeb.UI do
           id={"edit-#{@id}"}
           phx-mounted={JS.focus(to: "#value-#{@id}")}
           phx-submit="edit_save"
-          class="booth-context grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]"
+          class="booth-context flex flex-wrap items-end gap-2"
         >
           <input type="hidden" name="sid" value={@id} />
           <input type="hidden" name="type" value={@type} />
-          <div class="min-w-0">
+          <div class="min-w-0 flex-1 basis-80">
+            <p
+              :if={@type == :rename}
+              class="mb-1.5 font-mono text-body leading-[18px] text-ink-muted [overflow-wrap:anywhere]"
+            >
+              {@from}
+            </p>
             <label for={"value-#{@id}"} class="mb-1 block text-body-sm font-medium text-ink-secondary">
               {if @type == :classification, do: "Pasta proposta", else: "Nome proposto"}
             </label>
@@ -1215,110 +1218,181 @@ defmodule BeatgridWeb.UI do
               class="w-full rounded-md border border-white/10 bg-input px-3 py-2 font-mono text-body"
             />
           </div>
-          <div class="flex flex-wrap items-end justify-end gap-2">
-            <button
-              type="button"
-              phx-click="edit_cancel"
-              class="booth-feedback booth-press rounded-md px-3 py-2 text-body text-ink-secondary hover:text-ink"
-            >
-              Cancelar
-            </button>
-            <button class="booth-feedback booth-press rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white">
-              Salvar
-            </button>
+          <div class="flex items-center gap-2 pb-px">
+            <button type="button" phx-click="edit_cancel" class={quiet_button()}>Cancelar</button>
+            <button class={strong_button()}>Salvar</button>
           </div>
         </form>
+
         <p
           :if={@rationale}
-          class="mt-0.5 text-body-sm text-ink-secondary [overflow-wrap:anywhere]"
+          class="review-reason text-body-sm leading-4 text-pretty whitespace-pre-line text-ink-secondary [overflow-wrap:anywhere]"
+          phx-no-format
+        ><span class="font-semibold text-ink-muted">IA:</span> {@rationale}</p>
+        <p
+          :if={!@auditing and @alert}
+          class="mt-1 text-body-sm leading-4 text-amber [overflow-wrap:anywhere]"
         >
-          <span class="font-semibold text-ink-muted">IA:</span> {@rationale}
+          Auditoria: {lower_first(@alert)}
         </p>
+        <p :if={@apply_error} class="mt-1 text-body-sm leading-4 text-amber [overflow-wrap:anywhere]">
+          {@apply_error}
+        </p>
+
+        <div :if={@auditing} class="mt-2 flex flex-wrap items-center gap-1.5">
+          {render_slot(@decision)}
+          <.reject_button id={@id} type={@type} status={@status} title={@title} class={soft_button()} />
+          <.edit_button
+            :if={!@editing}
+            id={@id}
+            type={@type}
+            title={@title}
+            return_focus={@return_focus}
+          />
+          {render_slot(@action)}
+        </div>
       </div>
 
-      <p
-        :if={@apply_error}
-        class="col-span-full text-body text-ink-secondary @2xl:col-start-2 @2xl:col-end-5"
-      >
-        {@apply_error}
-      </p>
-
-      <div class="col-span-full flex flex-wrap items-center gap-1.5 @2xl:col-span-1 @2xl:col-start-4 @2xl:row-start-1 @2xl:justify-end">
-        <button
-          :if={@selectable and @status != :rejected}
-          type="button"
-          phx-click="toggle_select"
-          phx-value-id={@id}
-          aria-pressed={to_string(@selected)}
-          aria-label={"#{if @selected, do: "Marcada", else: "Marcar"}: #{@title}"}
-          class={[
-            "booth-feedback booth-press inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-body font-semibold",
-            select_btn_class(@selected)
-          ]}
-        >
-          <span class={[
-            "flex size-4 items-center justify-center rounded-[4px] border",
-            checkbox_class(@selected)
-          ]}>
-            <span :if={@selected} class="hero-check-mini size-3" aria-hidden="true" />
-          </span>
-          {if @selected, do: "Marcada", else: "Marcar"}
-        </button>
-        {render_slot(@action)}
-        <span
-          :if={@status == :rejected}
-          class="rounded-md border border-coral/30 bg-coral/10 px-3 py-2 text-center text-body font-semibold text-coral"
-        >
-          Rejeitada
+      <div :if={@auditing} class="review-actions">{render_slot(@removal)}</div>
+      <div :if={!@auditing and !@editing} class="review-actions">
+        <span class="review-more flex items-center gap-0.5">
+          {render_slot(@action)}
+          <.edit_button id={@id} type={@type} title={@title} return_focus={@return_focus} />
         </span>
-        <button
-          :if={!@editing}
-          id={"review-edit-#{@id}"}
-          phx-mounted={if @return_focus, do: JS.focus()}
-          phx-click="edit_start"
-          phx-value-id={@id}
-          phx-value-type={@type}
-          aria-label={"Editar sugestão: #{@title}"}
-          class="booth-feedback booth-press rounded-md px-3 py-2 text-body text-ink-secondary hover:bg-input hover:text-ink"
-        >
-          Editar
-        </button>
-        <button
-          phx-click="reject"
-          phx-value-id={@id}
-          phx-value-type={@type}
-          aria-label={"#{if @status == :rejected, do: "Reabrir", else: "Rejeitar"} sugestão: #{@title}"}
-          class={[
-            "booth-feedback booth-press rounded-md px-3 py-2 text-body",
-            reject_btn_class(@status)
-          ]}
-        >
-          {if @status == :rejected, do: "Reabrir", else: "Rejeitar"}
-        </button>
-      </div>
-
-      <div
-        :if={@extra != []}
-        class="col-span-full flex flex-wrap items-center gap-1.5 @2xl:col-start-2 @2xl:col-end-5"
-      >
-        {render_slot(@extra)}
+        <.reject_button id={@id} type={@type} status={@status} title={@title} class={quiet_button()} />
       </div>
     </article>
     """
   end
 
+  defp lower_first(<<first::utf8, rest::binary>>), do: String.downcase(<<first::utf8>>) <> rest
+
+  attr :id, :string, required: true
+  attr :type, :atom, required: true
+  attr :title, :string, required: true
+  attr :return_focus, :boolean, required: true
+
+  defp edit_button(assigns) do
+    ~H"""
+    <button
+      id={"review-edit-#{@id}"}
+      phx-mounted={if @return_focus, do: JS.focus()}
+      phx-click="edit_start"
+      phx-value-id={@id}
+      phx-value-type={@type}
+      aria-label={"Editar sugestão: #{@title}"}
+      class={quiet_button()}
+    >
+      Editar
+    </button>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :type, :atom, required: true
+  attr :status, :atom, required: true
+  attr :title, :string, required: true
+  attr :class, :string, required: true
+
+  defp reject_button(assigns) do
+    ~H"""
+    <button
+      phx-click="reject"
+      phx-value-id={@id}
+      phx-value-type={@type}
+      aria-label={"#{if @status == :rejected, do: "Reabrir", else: "Rejeitar"} sugestão: #{@title}"}
+      class={@class}
+    >
+      {if @status == :rejected, do: "Reabrir", else: "Rejeitar"}
+    </button>
+    """
+  end
+
+  @doc "The checkbox of a list that is marked and then acted on: one row, one group or all of it."
+  attr :checked, :any, required: true, values: [true, false, :mixed]
+  attr :label, :string, required: true
+  attr :rest, :global, include: ~w(disabled)
+
+  def mark_box(assigns) do
+    ~H"""
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={to_string(@checked)}
+      aria-label={@label}
+      class="booth-press grid size-8 shrink-0 place-items-center rounded-md"
+      {@rest}
+    >
+      <span
+        class={[
+          "booth-feedback grid size-[18px] place-items-center rounded-xs border-[1.5px]",
+          if(@checked, do: "border-green bg-green text-[#0b0c10]", else: "border-white/30 bg-input")
+        ]}
+        aria-hidden="true"
+      >
+        <span :if={@checked == true} class="hero-check-mini size-3.5" />
+        <span :if={@checked == :mixed} class="hero-minus-mini size-3.5" />
+      </span>
+    </button>
+    """
+  end
+
+  attr :from, :string, required: true
+  attr :to, :string, required: true
+
+  # The two names are read whole by a screen reader. The eye gets them lined up.
+  defp name_change(assigns) do
+    assigns = assign(assigns, :rows, NameDiff.rows(assigns.from, assigns.to))
+
+    ~H"""
+    <dl class="sr-only">
+      <dt>Atual</dt>
+      <dd>{@from}</dd>
+      <dt>Proposta</dt>
+      <dd>{@to}</dd>
+    </dl>
+    <div aria-hidden="true" class="grid gap-1 font-mono text-body leading-[18px]">
+      <div :for={{from, to} <- @rows}>
+        <.name_parts parts={from} class="text-ink-muted" changed="text-coral-soft" />
+        <.name_parts parts={to} class="text-ink" changed="rounded-xs bg-green/12 text-green" />
+      </div>
+    </div>
+    """
+  end
+
   attr :parts, :list, required: true
+  attr :class, :string, required: true
   attr :changed, :string, required: true
 
   defp name_parts(assigns) do
     ~H"""
-    <span
-      :for={{kind, text} <- @parts}
-      class={["whitespace-pre-wrap", kind == :changed && @changed]}
+    <p
+      class={["whitespace-pre-wrap [overflow-wrap:anywhere]", @class]}
       phx-no-format
-    >{text}</span>
+    ><span
+      :for={{kind, text} <- @parts}
+      class={[kind == :changed && @changed, kind == :extension && "text-ink-faint"]}
+    >{text}</span></p>
     """
   end
+
+  @doc "The three weights of a button in a dense queue: quiet, outlined and the one that commits."
+  def quiet_button(hover \\ "hover:bg-pill hover:text-ink"),
+    do:
+      "booth-feedback booth-press inline-flex h-8 items-center gap-1 rounded-md px-2 text-body " <>
+        "whitespace-nowrap text-ink-muted disabled:cursor-not-allowed disabled:opacity-40 " <>
+        hover
+
+  def soft_button,
+    do:
+      "booth-feedback booth-press inline-flex h-8 items-center gap-1 rounded-md border " <>
+        "border-white/10 bg-input px-3 text-body whitespace-nowrap text-ink-secondary hover:text-ink"
+
+  def strong_button,
+    do:
+      "booth-feedback booth-press inline-flex h-8 items-center rounded-md bg-primary-deep px-3.5 " <>
+        "text-body font-semibold whitespace-nowrap text-white " <>
+        "disabled:cursor-not-allowed disabled:opacity-40"
 
   attr :key, :atom, required: true
 
@@ -1331,18 +1405,6 @@ defmodule BeatgridWeb.UI do
     """
   end
 
-  defp select_btn_class(true), do: "bg-green text-[#0b0c10]"
-
-  defp select_btn_class(false),
-    do: "bg-green/12 text-green border border-green/30 hover:bg-green/20"
-
-  defp checkbox_class(true), do: "border-[#0b0c10] bg-[#0b0c10] text-green"
-  defp checkbox_class(false), do: "border-green/45"
-
-  defp reject_btn_class(:rejected),
-    do: "border border-white/10 bg-input text-ink-secondary hover:text-ink"
-
-  defp reject_btn_class(_), do: "text-ink-muted hover:bg-coral/10 hover:text-coral"
   @doc "Use the same numbered colors in the night plan and performance."
   def block_color(index) do
     token =
