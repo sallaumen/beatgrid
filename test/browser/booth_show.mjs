@@ -49,7 +49,7 @@ try {
     const control = page.getByRole("button", {name: "FX de pulso", exact: true})
     const timeline = page.locator("#dj-show-timeline")
     const event = state => timeline.locator('[data-show-event][data-state="' + state + '"]:visible')
-    assert.match(await timeline.locator("[data-show-empty]").innerText(), /Retorno do grave e recorte rítmico/)
+    assert.equal(await timeline.locator("[data-show-empty]").isVisible(), false, "A disarmed lane says nothing")
     assert.equal(await control.getAttribute("aria-pressed"), "false")
     if (process.env.BEATGRID_SHOT_DIR) await timeline.screenshot({path: process.env.BEATGRID_SHOT_DIR + "/pulse-" + width + ".png"})
     await page.getByRole("button", {name: "Tocar set do início"}).click()

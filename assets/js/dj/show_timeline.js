@@ -60,12 +60,12 @@ export function mountShowTimeline(root, engine, formatTime) {
     const events = hasTrack ? score.events : []
     const duration = hasTrack ? deck.durMs : 0
     slots.forEach((slot, i) => slot(events[i], duration))
-    const message = events.length ? "" : !score.armed ? "Retorno do grave e recorte rítmico nas viradas."
+    const message = events.length || !score.armed ? ""
       : !hasTrack ? "Aguardando uma faixa no ar."
       : score.awaitingAudio ? "Sem análise de áudio disponível."
       : "Nenhum gesto de pulso previsto."
     if (empty.textContent !== message) empty.textContent = message
-    if (empty.hidden !== !!events.length) empty.hidden = !!events.length
+    if (empty.hidden !== !message) empty.hidden = !message
 
     const showAxis = hasTrack && duration > 0 && (score.armed || events.length > 0)
     if (axis.hidden !== !showAxis) axis.hidden = !showAxis

@@ -1914,7 +1914,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 title="Mostrar a noite inteira (M)"
               >
                 <.icon name="hero-clock" class="size-3.5" /> Noite
-                <kbd class="font-mono text-caption">M</kbd>
               </button>
             </div>
             <div
@@ -2304,6 +2303,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             <.deck_panel
               d="a"
               track={@deck_a}
+              ambiguous?={@deck_a != nil and MapSet.member?(@ambiguous_ids, @deck_a.id)}
               lyrics={@lyrics_a}
               set_id={@set && @set.id}
               active={@playing? and @active_deck == "a"}
@@ -2313,6 +2313,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             <.deck_panel
               d="b"
               track={@deck_b}
+              ambiguous?={@deck_b != nil and MapSet.member?(@ambiguous_ids, @deck_b.id)}
               lyrics={@lyrics_b}
               set_id={@set && @set.id}
               active={@playing? and @active_deck == "b"}

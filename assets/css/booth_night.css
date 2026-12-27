@@ -202,7 +202,7 @@
    air. It only reads: the queue is edited in Fila, one tap away. */
 @media not all and (min-width: 64rem) and (min-height: 36rem) {
   #dj-booth .dj-view-switch { display: contents; }
-  #dj-mix-focus, #dj-source-focus, #dj-night-focus kbd { display: none; }
+  #dj-mix-focus, #dj-source-focus { display: none; }
   #dj-night-focus {
     display: inline-flex;
     align-items: center;
