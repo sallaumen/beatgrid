@@ -819,27 +819,72 @@ test("a drop back to a record that runs out first leaves the other one playing",
   assert.ok(!b.paused)
 })
 
+// A blend on its way, the brake fired to finish it, and a pause on the record that leaves.
+async function stopDuringBrake(t, first, meanwhile = () => {}) {
+  const said = [], tell = name => e => said.push([name, e.type ?? e.trackId ?? e.kind])
+  const rig = await onAir(t, 9, {deckStarted: tell("started"), transitionStarted: tell("passed"),
+    transitionCancelled: tell("cancelled"), programScore: tell("score")})
+  const {engine, run} = rig
+  assert.ok(engine.fireManual(first).ok)
+  await Promise.resolve()
+  run(700)
+  assert.deepEqual(engine.fireManual("brake"), {ok: true, from: "a", to: "b", type: "brake"})
+  await Promise.resolve()
+  run(200)
+  meanwhile(rig)
+  said.length = 0
+  engine.playPause("a")
+  await Promise.resolve()
+  run(3000)
+  return {...rig, said}
+}
+
 for (const first of ["crossfade", "echo"]) {
-  test(`stopping the record a drop leaves brings in the one that already plays, after ${first === "echo" ? "an" : "a"} ${first}`, async t => {
-    const said = [], tell = name => e => said.push([name, e.type ?? e.trackId])
-    const {engine, a, run} = await onAir(t, 9, {deckStarted: tell("started"), transitionStarted: tell("passed"), transitionCancelled: tell("cancelled")})
-    assert.ok(engine.fireManual(first).ok)
-    await Promise.resolve()
-    run(700)
-    assert.deepEqual(engine.fireManual("brake"), {ok: true, from: "a", to: "b", type: "brake"})
-    await Promise.resolve()
-    run(200)
-    said.length = 0
-    engine.playPause("a")
-    await Promise.resolve()
-    run(3000)
+  test(`stopping the record a brake leaves lands it on the one that already plays, after ${first}`, async t => {
+    const {engine, a, said} = await stopDuringBrake(t, first), {a: left, b: stays} = engine.decks
     assert.equal(a.paused, true)
     assert.equal(engine.programDeck(), "b")
     assert.equal(engine.snapshot().xfadePos, 1)
-    assert.ok(engine.decks.b.gain.gain.value > 0.99, `B stays at ${engine.decks.b.gain.gain.value.toFixed(2)} of its level`)
-    assert.deepEqual(said, [["passed", "cut"]])
+    assert.ok(stays.gain.gain.value > 0.99, `B stays at ${stays.gain.gain.value.toFixed(2)} of its level`)
+    assert.deepEqual(said, [["passed", "brake"]])
+    assert.deepEqual([left.dry.gain.value, left.echoSend.gain.value, left.playbackRate].map(v => +v.toFixed(2)), [1, 0, 1])
   })
 }
+
+test("stopping the record a brake leaves keeps the level the DJ gave the other one", async t => {
+  const {engine} = await stopDuringBrake(t, "crossfade", ({engine}) => engine.setDeckLevel("b", 0.3))
+  assert.ok(Math.abs(engine.decks.b.gain.gain.value - 0.3) < 0.01, `B is at ${engine.decks.b.gain.gain.value.toFixed(2)}`)
+})
+
+test("X after stopping the record a brake was leaving brings it back whole", async t => {
+  const {engine, run} = await stopDuringBrake(t, "crossfade")
+  assert.equal(engine.cancelTransition().ok, true)
+  await Promise.resolve()
+  run(1000)
+  assert.equal(engine.programDeck(), "a")
+  assert.equal(engine.decks.a.playbackRate, 1)
+  assert.equal(engine.decks.b.audible(), false)
+})
+
+test("stopping the record a brake leaves for one that has not started is still a pause", async t => {
+  const passed = [], {ctx, engine, a, b, run, track} = await engineRig(t, {transitionStarted: e => passed.push(e.type)})
+  decode(t, ctx)
+  await loadPeaks("r2", "r2", ctx)
+  engine.loadDeck("a", track("r1"), {autoplay: true})
+  engine.loadDeck("b", track("r2"))
+  await Promise.resolve()
+  a.currentTime = 9
+  run(1)
+  assert.ok(engine.fireManual("brake").ok)
+  await Promise.resolve()
+  run(200)
+  assert.deepEqual(passed, [], "the brake is still on its way")
+  engine.playPause("a")
+  await Promise.resolve()
+  run(3000)
+  assert.deepEqual([a.paused, b.paused, engine.programDeck()], [true, true, null])
+  assert.deepEqual(passed, [])
+})
 
 test("the fader opens before the next record of the set takes the deck that ran out", async t => {
   let next = null
