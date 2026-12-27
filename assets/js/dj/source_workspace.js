@@ -134,7 +134,7 @@ export function mountSourceWorkspace(booth, context) {
         event.altKey || event.ctrlKey || event.metaKey || doc.querySelector("dialog[open]")) return
     const target = event.target
     if (target.closest?.("#dj-preflight, [role=dialog]")) return
-    const field = target.matches?.("input:not([type=range]), textarea, select, [contenteditable=true]") || target.isContentEditable
+    const field = target.matches?.("input, textarea, select, [contenteditable=true]") && !target.closest(".dj-record-map") || target.isContentEditable
     if (night && !field && event.key.toLowerCase() === "m" && !event.shiftKey) {
       event.preventDefault()
       if (!event.repeat) toggleNight()

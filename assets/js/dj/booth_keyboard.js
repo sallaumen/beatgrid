@@ -3,8 +3,8 @@
 // Whether the focused control uses this key itself. A field that takes typing keeps every
 // key. The FX sheet stays open over a playing record, so its tabs, switches, sliders and
 // scrolling catalog keep only Space and the named keys (arrows, Home, End, Page, Enter, Tab,
-// Escape): every shortcut character still reaches the booth from there. A record overview
-// keeps focus after a click for the same fine seeking, under the same rule.
+// Escape): every shortcut character still reaches the booth from there. A record overview,
+// which keeps focus after a click so the arrows can seek, follows the same rule.
 export function controlKeepsKey(target, key) {
   if (!target?.tagName) return false
   const {tagName, type} = target
@@ -48,6 +48,8 @@ export function mountBoothKeyboard(booth, rehearsal) {
     const throwKind = {e: "eco", s: "salao", r: "radio", p: "plateia", u: "subida", g: "pingpong"}[k]
     if (k === "t") {
       booth.actFire()
+      // This may be the record going on air: the arrows go back to the crossfader.
+      if (t?.closest?.(".dj-record-map")) t.blur()
     } else if (k === "w") {
       // Holding W postpones one second per key repeat.
       booth.actPostpone(1_000)

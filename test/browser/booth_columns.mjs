@@ -69,7 +69,7 @@ try {
   await map.click()
   for (const open of ["true", "false"]) {
     await page.keyboard.press("m")
-    assert.equal(await page.locator("#dj-night-focus").getAttribute("aria-pressed"), open, "M answers from the map")
+    assert.equal(await page.locator("#dj-night-focus").getAttribute("aria-pressed"), open, "M opens the night from the map, and closes it")
   }
 
   // At 1920px both crates dock, leaving less room for each deck than on the notebook.
