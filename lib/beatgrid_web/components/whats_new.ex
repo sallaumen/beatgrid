@@ -55,13 +55,6 @@ defmodule BeatgridWeb.WhatsNew do
         <ul>
           <li>
             <div>
-              <strong>Ir direto à faixa</strong>
-              <p>Para ir à 12ª faixa do set, digite 12 e confirme.</p>
-            </div>
-            <kbd>12 Enter</kbd>
-          </li>
-          <li>
-            <div>
               <strong>Levar</strong>
               <p>M pega a faixa. Suba ou desça até o destino. Enter move e Esc cancela.</p>
             </div>

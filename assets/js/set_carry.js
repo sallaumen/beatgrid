@@ -236,13 +236,6 @@ export function mountSetCarry(hook, signal) {
   signal.addEventListener("abort", () => { clearTimeout(wait); clearTimeout(notice) }, {once: true})
 
   return {
-    jump(position) {
-      if (!hand) return false
-      const go = () => aim(hand.gaps.find(gap => gap.position === position))
-      if (hand.gaps) go()
-      else hand.steps.push(go)
-      return true
-    },
     locate(spot) {
       if (hand?.dragging) {
         hand.near = spot

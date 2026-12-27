@@ -2197,7 +2197,7 @@ defmodule BeatgridWeb.RecSetLive do
                 phx-update="ignore"
                 class="set-tape-ruler"
               >
-                <span class="set-tape-hint">↑ ↓ ou o número da faixa</span>
+                <span class="set-tape-hint">↑ ↓ andam pelas faixas</span>
                 <div class="set-tape-ticks" aria-hidden="true"></div>
                 <span class="set-tape-unit" aria-hidden="true">BPM</span>
               </div>
@@ -2474,7 +2474,7 @@ defmodule BeatgridWeb.RecSetLive do
               <script :type={Phoenix.LiveView.ColocatedHook} name=".SetSequenceFocus">
                 import {belowMiddle, mountOrderDrag} from "@/js/order_drag.js"
                 import {mountSetCarry} from "@/js/set_carry.js"
-                import {mountPlaceJump, mountSetTape} from "@/js/set_tape.js"
+                import {mountSetTape} from "@/js/set_tape.js"
                 export default {
                   mounted() {
                     this.handleEvent("set-sequence-focus", ({id}) => {
@@ -2492,11 +2492,6 @@ defmodule BeatgridWeb.RecSetLive do
                     this.editOrder();
                     this.keepPlace();
                     this.tape = mountSetTape(this.el);
-                    mountPlaceJump(this.el, (row, position) => {
-                      if (this.carry.jump(position) || !row || row.hidden) return;
-                      this.focusControl(row.querySelector("button[id^='set-position-']"));
-                      row.scrollIntoView({block: "center"});
-                    }, this.orderEvents.signal);
                     this.carry = mountSetCarry(this, this.orderEvents.signal);
                   },
                   disconnected() { this.carry.offline(); },
