@@ -9,6 +9,7 @@ defmodule BeatgridWeb.ReviewLiveApplyTest do
 
   alias Beatgrid.Library.{NameSync, Tracks}
   alias Beatgrid.{Operations, Organization}
+  alias Beatgrid.Organization.ClassificationAI
 
   setup :set_mox_global
   setup :isolate_library_root
@@ -116,8 +117,7 @@ defmodule BeatgridWeb.ReviewLiveApplyTest do
        }}
     end)
 
-    assert %{auto_filed: 1} =
-             Beatgrid.Organization.ClassificationAI.reclassify(tracks: [track])
+    assert %{auto_filed: 1} = ClassificationAI.reclassify(tracks: [track])
 
     {:ok, view, _html} = live(conn, ~p"/revisao")
     assert has_element?(view, "#review-batches li", "A IA guardou sozinha")
