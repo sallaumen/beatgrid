@@ -1,11 +1,7 @@
-import {mountAfterParty} from "./night_after.js"
-import {mountPoster, posterPages} from "./night_poster.js"
 import {followOnAir} from "./dj/on_air.js"
-import {mountHandoffs} from "./night_handoffs.js"
-import {mountHall} from "./night_hall.js"
 
 // The whole night of one set as a single landscape: every record's real waveform on one
-// time scale, folded into lines that end on a respiro. The same drawing makes the poster.
+// time scale, folded into lines that end on a respiro.
 const INK = '#eef0f5', INK2 = '#c4c7d0', MUTED = '#9498a6', FAINT = '#7d818c', BASE = '#0b0c10', GREEN = '#5ad1a0', CORAL = '#ff5d6c', GOLD = '#f5c518'
 const SANS = '"Space Grotesk",system-ui,sans-serif', MONO = '"IBM Plex Mono",monospace'
 // Below this line height the key and tempo over each disc would eat the relief.
@@ -35,8 +31,6 @@ function mountPortrait(el) {
 const $ = id => el.querySelector('#night-' + id)
 const life = new AbortController()
 const on = (target, event, fn) => target.addEventListener(event, fn, {signal: life.signal})
-mountAfterParty(el, life.signal)
-if (el.id === "night-empty") return {destroy: () => life.abort(), nowPlaying() {}}
 const calm = matchMedia('(prefers-reduced-motion:reduce)')
 // ---------- the night: real durations and silences, in seconds from the first beat ----------
 const night = JSON.parse(el.dataset.night)
@@ -73,19 +67,7 @@ const clock = (s, sec) => { const v = (start + s) % 86400; return `${pad2(Math.f
 const span = s => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${pad2(m % 60)} min` }
 
 // ---------- the fold: one time scale, lines that end on a respiro whenever the set has one ----------
-// A fixed poster has no scroll. When the sets outnumber its readable lines,
-// keep each set together and share a line between neighbouring sets.
-function wholeSets(count) {
-  const rows = Array.from({length: count}, () => [])
-  let block = -1
-  for (const t of night.tracks) {
-    if (t.block) block++
-    rows[Math.floor(block * count / sets)].push(t)
-  }
-  return rows
-}
 function fold(n) {
-  if (n <= sets) return wholeSets(n)
   const T = night.tracks, N = T.length, ideal = night.total / n
   const cost = Array.from({ length: n + 1 }, () => Array(N + 1).fill(Infinity)), from = cost.map(r => r.slice())
   cost[0][0] = 0
@@ -102,25 +84,24 @@ function fold(n) {
   for (let l = n, e = N; l > 0; l--) { const b = from[l][e]; lines.unshift(T.slice(b, e)); e = b }
   return lines
 }
-function layout(W, H, { left, right, labels, pad = 0, aspect = .85, tall = 560, breath = 12 }) {
+function layout(W, H, { left, right, labels, pad, breath }) {
   const N = night.tracks.length
   const width = r => r.at(-1).at + r.at(-1).dur - r[0].at
   // Fold until a mean recording has the wanted proportion, preferring folds whose lines come out even.
   let n = 1, best = Infinity, rows = []
-  const limit = labels ? N : Math.max(1, Math.floor(H / 40))
-  if (labels && W < 560) {
+  if (W < 560) {
     // Narrow screens keep one full title and clock per line.
     rows = night.tracks.map(t => [t])
     n = N
-  } else for (let k = Math.min(limit, Math.max(1, sets)); k <= Math.min(limit, Math.max(16, sets), N); k++) {
+  } else for (let k = Math.max(1, sets); k <= Math.min(Math.max(16, sets), N); k++) {
     const f = fold(k), even = night.total / k / Math.max(...f.map(width))
-    const off = Math.abs(Math.log((W - left - right) / (N / k) / Math.min(tall, H / k) / aspect)) + 4 * (1 - even)
+    const off = Math.abs(Math.log((W - left - right) / (N / k) / Math.min(560, H / k) / .85)) + 4 * (1 - even)
     if (off < best) { best = off; n = k; rows = f }
   }
   // Only the interactive stage grows. Its backing canvases stay viewport-sized.
-  if (labels) H = Math.max(H, n * (labels + pad + (W > 1800 ? 100 : 54)))
-  const lineH = Math.min(tall, H / n), top = (H - lineH * n) / 2
-  const body = lineH - labels - pad, sea = Math.round(body * .18), sky = Math.max(labels && lineH >= SHORT ? 28 : 13, Math.round(body * .2)), relief = body - sea - sky
+  H = Math.max(H, n * (labels + pad + (W > 1800 ? 100 : 54)))
+  const lineH = Math.min(560, H / n), top = (H - lineH * n) / 2
+  const body = lineH - labels - pad, sea = Math.round(body * .18), sky = Math.max(lineH >= SHORT ? 28 : 13, Math.round(body * .2)), relief = body - sea - sky
   const spaceAfter = (t, r) => t.gap || (t.turn && t !== r.at(-1))
   const gaps = r => r.filter(t => spaceAfter(t, r)).length
   const most = Math.max(1, ...rows.map(gaps))
@@ -146,7 +127,7 @@ const discY = (L, rec) => {
   return rec.line.y + lo - (rec.t.bpm - slow) / (fast - slow) * Math.max(0, lo - hi)
 }
 
-// ---------- the drawing, shared by the screen and the poster ----------
+// ---------- the drawing ----------
 function drawLand(c, L, { px = 1, step = 1, bar = 1, discText = true } = {}) {
   const hair = 1 / px, snap = v => Math.round(v * px) / px
   for (const line of L.lines) {
@@ -354,23 +335,6 @@ const stopFollowing = followOnAir(message => {
   }
   sync()
 })
-// A record asked for on the spot belongs to no night: the Telão still says its name.
-const guests = new Map()
-function guest({track, title, artist, ms}) {
-  if (!title) return guests.get(track) || null
-  if (!guests.has(track)) {
-    const record = {id: track, title, artist, dur: Math.max(ms || 0, 1000) / 1000, color: INK2, rms: null}
-    guests.set(track, record)
-    fetch(`/audio/${track}/waveform`, {signal: life.signal})
-      .then(async answer => { if (answer.ok) record.rms = Array.from(new Uint8Array(await answer.arrayBuffer()), v => v / 255) }, () => {})
-  }
-  return guests.get(track)
-}
-function paintHall() {
-  const air = booth(), record = current != null ? night.tracks[current] : air ? guest(air) : null
-  hall.paint({record, now, into: Math.min(needle().at, record?.dur ?? 0), rest: air?.rest ?? null})
-}
-
 // The server says which record is on; the media element says where and whether it moves.
 function nowPlaying({track_id, set_id}) {
   if (booth()) return
@@ -383,7 +347,6 @@ function sync() {
   if (on !== playing) setPlaying(on)
   now = current == null ? null : night.tracks[current].at + Math.min(at, night.tracks[current].dur)
   if (L) drawLive(true)
-  paintHall()
   cancelAnimationFrame(frame)
   if (playing) frame = requestAnimationFrame(tick)
 }
@@ -393,7 +356,6 @@ function tick() {
   if (far && !booth()) { far = null; $('play').hidden = false; $('reading').textContent = ''; current = null; return sync() }
   now = current == null ? null : night.tracks[current].at + Math.min(needle().at, night.tracks[current].dur)
   if (L) drawLive()
-  paintHall()
   frame = requestAnimationFrame(tick)
 }
 function setPlaying(on) {
@@ -521,150 +483,17 @@ $('start').oninput = e => { const [h, m] = e.target.value.split(':').map(Number)
 let toastTimer
 function toast(text, color = GREEN) { const t = $('toast'); t.style.setProperty('--c', color); t.textContent = text; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 4500) }
 
-// ---------- the poster ----------
-function clip(c, text, max) { if (c.measureText(text).width <= max) return text; let a = 0, b = text.length; while (a < b) { const m = (a + b + 1) >> 1; c.measureText(text.slice(0, m).trimEnd() + '…').width <= max ? a = m : b = m - 1 } return text.slice(0, a).trimEnd() + '…' }
-// 4:5 for the feed, 9:16 for the stories. The tall one keeps what the phone draws over it, the
-// top 14% and the bottom 13%, free of names. Nobody zooms a story, so its type is larger.
-const FORMATS = {
-  feed: {H: 1350, top: 0, foot: 0, list: 740, rows: [46, 25, 19.5], hour: 15},
-  story: {H: 1920, top: 214, foot: 194, list: 900, rows: [58, 34, 26], hour: 19},
-}
-function poster(format = 'feed') {
-  const {H, top: head, foot, list: room, rows, hour} = FORMATS[format]
-  const W = 1080, M = 56, can = document.createElement('canvas'), c = can.getContext('2d')
-  can.width = W; can.height = H; c.fillStyle = BASE; c.fillRect(0, 0, W, H); c.textBaseline = 'alphabetic'
-  // Name: as large as two lines allow.
-  let size = 64, words = night.name.split(' '), lines
-  for (; size >= 30; size -= 2) {
-    c.font = `600 ${size}px ${SANS}`; lines = ['']
-    for (const w of words) { const s = (lines.at(-1) + ' ' + w).trim(); c.measureText(s).width <= W - 2 * M || !lines.at(-1) ? lines[lines.length - 1] = s : lines.push(w) }
-    if (lines.length <= (size > 52 ? 1 : 2)) break
-  }
-  let y = head + M + size * .74; c.fillStyle = INK
-  for (const l of lines.slice(0, 2)) { c.fillText(clip(c, l, W - 2 * M), M, y); y += size * 1.12 }
-  y += 14 - size * .42
-  const T = night.tracks, breaths = T.filter(t => t.gap).length
-  c.font = `500 20px ${MONO}`; c.fillStyle = MUTED
-  c.fillText([`${clock(0)} às ${clock(night.total)}`, `${T.length} ${T.length === 1 ? 'música' : 'músicas'}`, breaths && `${breaths} ${breaths === 1 ? 'respiro' : 'respiros'}`].filter(Boolean).join('  ·  '), M, y)
-  // List: columns break on a respiro, rows keep the pause between blocks.
-  const cols = T.length <= 14 ? 1 : T.length <= 64 ? 2 : 3, columns = [[]], REST = .42, HEAD = 1.35
-  const high = t => 1 + (t.gap || t.turn ? REST : 0) + (t.block ? HEAD : 0)
-  const units = T.reduce((s, t) => s + high(t), 0); let u = 0
-  for (const t of T) { columns.at(-1).push(t); u += high(t); if (columns.length < cols && u >= units / cols * columns.length - 1.6 && (t.gap || u >= units / cols * columns.length + 1)) columns.push([]) }
-  const tallest = Math.max(...columns.map(l => l.reduce((s, t, i) => s + high(t) - ((t.gap || t.turn) && i === l.length - 1 ? REST : 0), 0)))
-  const row = Math.min(rows[cols - 1], room / tallest), listTop = H - foot - M - tallest * row + row * .3
-  const top = y + 26, L = layout(W, listTop - top - 34, { left: M + 34, right: M - 20, labels: 0, pad: 8, breath: 10, tall: format === 'story' ? 620 : 460, aspect: .5 })
-  c.save(); c.translate(0, top); drawLand(c, L, { discText: false })
-  c.font = `500 ${hour}px ${MONO}`; c.textAlign = 'left'
-  for (const line of L.lines) { c.fillStyle = INK2; c.fillText(clock(line.recs[0].t.at), 24, line.hz - 9) }
-  c.restore()
-  const gutter = cols === 3 ? 26 : 44, cw = (W - 2 * M - gutter * (cols - 1)) / cols, fs = row * (cols === 1 ? .56 : .66)
-  columns.forEach((list, k) => {
-    let x = M + k * (cw + gutter), yy = listTop + row * .7
-    for (const t of list) {
-      if (t.block) { c.font = `600 ${fs * .95}px ${SANS}`; c.fillStyle = INK2; c.fillText(clip(c, t.block, cw), x, yy); yy += row * HEAD }
-      c.font = `500 ${fs * .84}px ${MONO}`; c.fillStyle = FAINT; const time = clock(t.at); c.fillText(time, x, yy)
-      const tx = x + c.measureText('00:00 ').width + 4, room = cw - (tx - x)
-      c.font = `600 ${fs}px ${SANS}`; c.fillStyle = INK
-      const title = clip(c, t.title, room * (c.measureText(t.title).width > room * .72 ? .66 : 1)); c.fillText(title, tx, yy)
-      const ax = tx + c.measureText(title).width + fs * .5
-      c.font = `400 ${fs * .9}px ${SANS}`; c.fillStyle = MUTED
-      if (x + cw - ax > fs * 3) c.fillText(clip(c, t.artist ?? '', x + cw - ax), ax, yy)
-      yy += row * (1 + (t.gap || t.turn ? REST : 0))
-    }
-  })
-  return can
-}
-// Typeset the record and performer on separate baselines. The landscape
-// remains the whole night, with the current page picked out at full strength.
-function sheet(format, page, status, chosen) {
-  const {H, top, foot} = FORMATS[format]
-  const W = 1080, M = 56
-  const can = document.createElement('canvas'), c = can.getContext('2d')
-  can.width = W
-  can.height = H
-  c.fillStyle = BASE
-  c.fillRect(0, 0, W, H)
-  function line(text, x, y, font, width = W - M - x) {
-    c.fillStyle = INK
-    c.font = font
-    c.fillText(clip(c, text, width), x, y)
-  }
-  line(night.name, M, top + 94, `600 56px ${SANS}`)
-  const tracks = page.tracks
-  const range = `${tracks[0].i + 1}–${tracks.at(-1).i + 1} de ${night.tracks.length} músicas`
-  line(status || range, M, top + 150, `500 34px ${SANS}`)
-  const bonus = chosen ? 54 : 0
-  const step = Math.min(155, (H - foot - top - 480) / tracks.length)
-  const rowTop = H - foot - M - step * tracks.length - bonus
-  const land = layout(W, rowTop - top - 225, {left: M, right: M, labels: 0, pad: 6, breath: 10, tall: 420})
-  c.save()
-  c.translate(0, top + 180)
-  drawLand(c, land, {discText: false})
-  c.fillStyle = BASE
-  c.globalAlpha = .7
-  for (const r of land.recs) {
-    if (r.t.i < tracks[0].i || r.t.i > tracks.at(-1).i)
-      c.fillRect(r.x, r.line.y, r.w, land.lineH)
-  }
-  c.restore()
-  let y = rowTop
-  tracks.forEach((track, i) => {
-    const marked = track === chosen
-    c.fillStyle = INK
-    c.globalAlpha = marked ? .1 : .2
-    c.fillRect(M, y, W - 2 * M, marked ? step + bonus : 1)
-    c.globalAlpha = 1
-    const baseline = y + (marked ? 65 : 45)
-    if (marked) {
-      c.fillStyle = GOLD
-      c.fillRect(M - 18, baseline - 33, 10, 32)
-    }
-    line(page.timed[i] ? clock(track.at) : '—', M, baseline, `600 ${marked ? 46 : 36}px ${MONO}`)
-    const x = M + (marked ? 168 : 150)
-    line(track.title, x, baseline, `600 ${marked ? 48 : 40}px ${SANS}`)
-    line(track.artist || '', x, baseline + (marked ? 52 : 41), `400 ${marked ? 40 : 34}px ${SANS}`)
-    y += step + (marked ? bonus : 0)
-  })
-  return can
-}
-function save(canvas, format, page, done) {
-  canvas.toBlob(blob => {
-    if (!blob) {
-      done?.(false)
-      return toast('Não foi possível gerar a imagem.', CORAL)
-    }
-    const a = document.createElement('a'), slug = night.name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-    a.href = URL.createObjectURL(blob)
-    a.download = `${slug || 'set'}${format === 'story' ? '-story' : ''}${page ? '-' + pad2(page) : ''}.png`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
-    done?.(true)
-    toast(`Download de ${a.download} iniciado.`)
-  })
-}
-const book = mountPoster($('book'), {
-  pages: posterPages(night.tracks), draw: sheet, save, start: () => start,
-  compact: format => save(poster(format), format),
-})
-$('save').onclick = () => book('feed')
-$('story').onclick = () => book('story')
 // The answer to "que música era aquela?", ready to paste in a message.
 $('copy').onclick = () => navigator.clipboard.writeText(trackList(night, clock)).then(
   () => toast('Lista copiada.'), () => toast('O navegador não deixou copiar a lista.', CORAL))
 $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen()
 if (!el.requestFullscreen) $('full').hidden = true
-if (sets > 1) mountHandoffs(el, night, () => start, focusRec, life.signal)
-const hall = mountHall($('hall'), night, {signal: life.signal,
-  opening: () => `${clock(0)} · ${night.tracks.length} ${night.tracks.length === 1 ? 'música' : 'músicas'}`})
-$('hall-open').onclick = () => { paintHall(); hall.show(true) }
 
 // ---------- the waves, two at a time so a playing set keeps the disk ----------
 let waiting = night.tracks.filter(t => !t.gone), read = 0, redraw
 const total = waiting.length
 function progress() {
   const left = total - read
-  $('save').disabled = $('story').disabled = left > 0
   $('reading').textContent = left > 0 ? `Lendo as ondas: ${read} de ${total}` : ''
 }
 async function pull() {
@@ -684,7 +513,7 @@ async function pull() {
     read++
     progress()
     // The landscape rises as it is read; the last wave draws at once.
-    redraw ||= setTimeout(() => { redraw = null; render(); hall.redraw() }, read === total ? 0 : 250)
+    redraw ||= setTimeout(() => { redraw = null; render() }, read === total ? 0 : 250)
   }
 }
 
@@ -694,7 +523,7 @@ build(); setPlaying(false); progress(); nowPlaying(night.playing)
 let wait
 const watch = new ResizeObserver(() => { clearTimeout(wait); wait = setTimeout(render, 80) })
 document.fonts.ready.then(() => { if (life.signal.aborted) return; render(); watch.observe(stage); pull(); pull() })
-return {nowPlaying, destroy() { hall.close(); stopFollowing(); life.abort(); watch.disconnect(); cancelAnimationFrame(frame); clearTimeout(wait); clearTimeout(redraw); clearTimeout(toastTimer) }}
+return {nowPlaying, destroy() { stopFollowing(); life.abort(); watch.disconnect(); cancelAnimationFrame(frame); clearTimeout(wait); clearTimeout(redraw); clearTimeout(toastTimer) }}
 }
 
 export default {

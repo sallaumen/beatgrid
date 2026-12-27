@@ -1,9 +1,9 @@
 defmodule BeatgridWeb.NightPortraitLive do
   @moduledoc """
   Retrato da noite — a whole set, or a group's sets one after the other, as one
-  landscape made of the recordings' real waveforms. It plays through the app's player and saves the poster the DJ sends to
-  whoever asks "que música era aquela?". The drawing lives in `night_portrait.js`;
-  this page only hands it the records.
+  landscape made of the recordings' real waveforms. It plays through the app's player
+  and follows the booth when that is what sounds. The drawing lives in
+  `night_portrait.js`; this page only hands it the records.
   """
   use BeatgridWeb, :live_view
 
@@ -23,7 +23,6 @@ defmodule BeatgridWeb.NightPortraitLive do
          page_title: "Retrato · #{source.name}",
          source: Map.take(source, [:name, :back, :origin]),
          set_ids: Enum.map(source.blocks, & &1.set_id),
-         changes: max(0, Enum.count(source.blocks, &(&1.entries != [])) - 1),
          empty?: Enum.all?(source.blocks, &(&1.entries == [])),
          night: Jason.encode!(night(source))
        )}
@@ -146,7 +145,6 @@ defmodule BeatgridWeb.NightPortraitLive do
             <.link navigate={@source.back} class="night-back">
               <.icon name="hero-arrow-left-mini" class="size-4" /> {@source.origin}
             </.link>
-            <.after_party />
             <h1 id="night-name"></h1>
             <p id="night-stats" class="mono"></p>
           </div>
@@ -157,14 +155,6 @@ defmodule BeatgridWeb.NightPortraitLive do
             </label>
             <button id="night-play" class="quiet" type="button"></button>
             <button
-              id="night-hall-open"
-              class="quiet"
-              type="button"
-              title="A música no ar, em letras para o salão. Abra o retrato noutra janela, leve ao projetor e toque na cabine: ele acompanha."
-            >
-              Telão
-            </button>
-            <button
               id="night-full"
               class="quiet icon"
               type="button"
@@ -174,16 +164,6 @@ defmodule BeatgridWeb.NightPortraitLive do
               <.icon name="hero-arrows-pointing-out" class="size-4" />
             </button>
             <button
-              :if={@changes > 0}
-              id="night-turns"
-              class="quiet"
-              type="button"
-              aria-haspopup="dialog"
-              aria-controls="night-changes"
-            >
-              Trocas <span class="mono">{@changes}</span>
-            </button>
-            <button
               id="night-copy"
               class="quiet"
               type="button"
@@ -191,57 +171,8 @@ defmodule BeatgridWeb.NightPortraitLive do
             >
               Copiar lista
             </button>
-            <button
-              id="night-story"
-              class="quiet"
-              type="button"
-              title="Salvar o pôster em pé, 9:16, para stories"
-              disabled
-            >
-              Story
-            </button>
-            <button id="night-save" class="loud" type="button" disabled>Salvar pôster</button>
           </div>
         </header>
-        <dialog id="night-book" aria-labelledby="night-book-title">
-          <div data-poster="art"></div>
-          <section>
-            <h2 id="night-book-title">Pôster da noite</h2>
-            <p data-poster="status" aria-live="polite"></p>
-            <div class="night-book-pages">
-              <button type="button" class="quiet" data-poster="back">← Anterior</button>
-              <button type="button" class="quiet" data-poster="next">Próxima →</button>
-            </div>
-            <label>
-              Buscar pela hora prevista <input type="time" data-poster="when" />
-            </label>
-            <button type="button" class="loud" data-poster="save">Salvar esta página</button>
-            <button type="button" class="quiet" data-poster="all">Imagem única compacta</button>
-            <p role="status" data-poster="note"></p>
-            <button type="button" class="quiet" data-poster="close">Fechar</button>
-          </section>
-        </dialog>
-        <dialog
-          :if={@changes > 0}
-          id="night-changes"
-          aria-labelledby="night-changes-label"
-          aria-describedby="night-changes-note"
-        >
-          <div class="turns-heading">
-            <h2 id="night-changes-label" class="text-heading font-semibold">Trocas de set</h2>
-            <form method="dialog"><button class="quiet">Fechar <kbd>Esc</kbd></button></form>
-          </div>
-          <p id="night-changes-note">
-            A conta inclui as faixas inteiras e os respiros. As sobreposições podem adiantar a troca.
-          </p>
-          <ol aria-label="Escolha uma troca para localizar a entrada no retrato"></ol>
-          <div class="turns-actions">
-            <span role="status">↑ ↓ escolhem · Enter localiza a entrada</span>
-            <button type="button" class="quiet" data-copy-turns>
-              {if @changes == 1, do: "Copiar troca", else: "Copiar #{@changes} trocas"}
-            </button>
-          </div>
-        </dialog>
         <div id="night-stage" class="stage write">
           <canvas id="night-land" aria-hidden="true"></canvas>
           <ol id="night-recs" aria-label="Gravações, em ordem"></ol>
@@ -286,15 +217,9 @@ defmodule BeatgridWeb.NightPortraitLive do
           </ul>
         </footer>
         <div id="night-tip" aria-hidden="true"></div>
-        <section id="night-hall" aria-label="Telão" hidden></section>
         <div id="night-toast" role="status"></div>
       </div>
-      <div
-        :if={@empty?}
-        id="night-empty"
-        phx-hook="NightPortrait"
-        class="mx-auto max-w-[36rem] px-6 py-16"
-      >
+      <div :if={@empty?} id="night-empty" class="mx-auto max-w-[36rem] px-6 py-16">
         <h1 class="text-[22px] font-semibold">{@source.name}</h1>
         <p class="mt-2 text-body text-ink-secondary">
           O retrato nasce das ondas das faixas, e aqui ainda não há nenhuma.
@@ -305,70 +230,8 @@ defmodule BeatgridWeb.NightPortraitLive do
         >
           {if @live_action == :group, do: "Voltar ao grupo", else: "Montar o set"}
         </.link>
-        <.after_party />
       </div>
     </.app_shell>
-    """
-  end
-
-  defp after_party(assigns) do
-    ~H"""
-    <button id="night-after-open" type="button" aria-haspopup="dialog" aria-controls="night-after">
-      Depois da festa
-    </button>
-    <dialog id="night-after" aria-labelledby="night-after-title">
-      <div class="after-heading">
-        <h2 id="night-after-title">Depois da festa</h2>
-        <select aria-label="Registro da cabine" id="night-after-select"></select>
-        <form method="dialog"><button>Fechar <kbd>Esc</kbd></button></form>
-      </div>
-      <p id="night-after-empty">
-        Ainda não há registro. Toque uma faixa na saída principal da Discotecagem e volte aqui.
-        O histórico fica só neste navegador.
-      </p>
-      <div id="night-after-report" hidden>
-        <div class="after-columns">
-          <section tabindex="0" aria-label="Ordem observada na cabine">
-            <div class="after-label">
-              <h3 id="night-after-count"></h3>
-              <span id="night-after-order">Fila inicial → pista</span>
-            </div>
-            <button
-              type="button"
-              id="night-after-diff"
-              aria-pressed="false"
-              aria-controls="night-after-plays"
-            >Só mudanças</button>
-            <button type="button" id="night-after-jump" aria-controls="night-after-missing"></button>
-            <ol id="night-after-plays"></ol>
-            <div id="night-after-missing" tabindex="-1">
-              <h3>Na fila inicial, sem registro na pista</h3>
-              <ol></ol>
-            </div>
-          </section>
-          <section tabindex="0" aria-label="Passagens com pontos no Placar">
-            <h3 class="after-review">Para rever</h3>
-            <ol id="night-after-review"></ol>
-            <h3 class="after-repeat">Para repetir</h3>
-            <ol id="night-after-repeat"></ol>
-            <p>Só entram as passagens que ganharam ou perderam pontos no Placar.</p>
-          </section>
-        </div>
-        <div class="after-actions">
-          <div>
-            <strong id="night-after-limit"></strong>
-            <p>
-              A cabine registra o deck à frente na saída principal. Entradas rápidas podem escapar.
-            </p>
-            <p>Fila na primeira entrada · Até seis registros neste navegador.</p>
-            <span id="night-after-hint" hidden>Role para ver o restante ↓</span>
-          </div>
-          <span id="night-after-note" role="status"></span>
-          <button type="button" id="night-after-copy">Copiar resumo</button>
-          <button type="button" id="night-after-forget">Apagar registro</button>
-        </div>
-      </div>
-    </dialog>
     """
   end
 end
