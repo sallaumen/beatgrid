@@ -260,39 +260,3 @@ export function mountSetTape(scroll) {
     },
   }
 }
-
-// Digits typed over the list go to that place: "31" is one gesture, not thirty presses.
-export function mountPlaceJump(scroll, go, signal) {
-  let typed = "", timer = null
-  const hint = () => scroll.querySelector(".set-tape-hint")
-  const rest = hint()?.textContent
-  function clear() {
-    typed = ""
-    clearTimeout(timer)
-    if (hint()) hint().textContent = rest
-  }
-  function jump() {
-    const row = scroll.querySelector(`li[data-position="${Number(typed)}"]`)
-    const position = Number(typed)
-    clear()
-    go(row, position)
-  }
-  window.addEventListener("keydown", event => {
-    const {target, key} = event
-    if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return
-    if (target !== document.body && !scroll.contains(target)) return
-    if (target.matches("input:not([type=checkbox]), select, textarea")) return
-    if (/^\d$/.test(key) && typed.length < 3) {
-      typed += key
-      if (hint()) hint().textContent = `Ir para a faixa ${typed}`
-      clearTimeout(timer)
-      timer = setTimeout(jump, 600)
-    } else if (typed && key === "Enter") jump()
-    else if (typed && key === "Escape") {
-      clear()
-      if (scroll.hasAttribute("data-carry")) return
-    }
-    else return
-    event.preventDefault()
-  }, {signal, capture: true})
-}

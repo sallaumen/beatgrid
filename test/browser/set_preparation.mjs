@@ -118,12 +118,13 @@ async function reorderFromRow(page) {
   assert.deepEqual(await order(), before);
 
   // The notice that offers to undo never covers the record that just landed.
-  for (const place of ['End', '20']) {
+  for (const place of [38, 20]) {
     await position.press('m');
     await aimed.waitFor();
-    if (place === 'End') await page.keyboard.press('End');
-    else { await page.keyboard.type(place); await page.keyboard.press('Enter'); }
+    if (place === 38) await page.keyboard.press('End');
+    else for (let n = 1; n < place; n++) await page.keyboard.press('Alt+ArrowDown');
     const target = await aimed.getAttribute('data-place');
+    assert.equal(target, String(place));
     await page.keyboard.press('Enter');
     await page.locator('#set-undo-remove').waitFor();
     await page.waitForFunction(id => document.activeElement?.id === 'set-position-' + id, track);

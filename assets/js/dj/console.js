@@ -125,9 +125,11 @@ export const DjConsole = {
         roomScore: ({data, reference}) => this.roomScore.show(data ? scorePassage(data) :
           {score: null, metrics: [], summary: "O trecho da pista não foi medido por inteiro."}, {reference}),
         dropUnavailable: () => this.notice("O efeito não ficou pronto. A faixa entrou em corte."),
-        handAway: ({control}) => this.notice(control === "crossfader"
-          ? "Leve o crossfader da controladora até a posição da tela para assumir a mixagem."
-          : `Leve o pitch da controladora até a posição do deck ${control.toUpperCase()} para assumir.`),
+        handAway: ({control}) => {
+          // The crossfader waits for the hand in silence. The DJ asked for no words there.
+          if (control === "crossfader") return
+          this.notice(`Leve o pitch da controladora até a posição do deck ${control.toUpperCase()} para assumir.`)
+        },
         playRefused: ({deck}) => this.notice(`O navegador recusou o PLAY no deck ${deck.toUpperCase()}. Aperte PLAY para tentar de novo.`),
         entryRefused: ({deck}) => this.notice(`O deck ${deck.toUpperCase()} não começou a tocar. Tente a passagem de novo.`),
         transitionCancelled: ({trackId, deck, failedTrackId}) => {
