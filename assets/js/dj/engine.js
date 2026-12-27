@@ -1819,7 +1819,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
 
   function finishOutgoing(deck, token) {
-    if (!ownsOutgoing(deck, token)) return
+    if (!ownsOutgoing(deck, token) || state.rescue.done) return
     if (handKeepsOutgoing() && undoTransition(true).ok) return
     state.rescue.done = true
     if (deck.cueState === "preview") {
@@ -3343,7 +3343,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // drop off would leave it wherever the blend before the drop had got to.
     if (state.landDrop && state.pendingEntry === other.id && other.audible()) {
       state.landDrop(CUT_OVERLAP_S)
-      deck.stopBrake?.()
+      finishOutgoing(deck, state.transitionToken)
     }
     state.cancelEntry?.()
     passage.mixChanged()
