@@ -245,6 +245,8 @@ button.lib-gap:hover b, button.lib-gap[aria-expanded=true] b { color: var(--prim
   .lib-seam [data-lane="in"] { animation: seam-arrive 200ms var(--motion-out); }
   @keyframes seam-arrive { from { transform: translateX(24px); opacity: 0; } }
 }
+/* A choice brings its own button: nothing chosen, nothing to press. */
+#library-batch-bar form:has(:invalid) button { display: none; }
 @media (max-width: 63.999rem) {
   .library-ref-table .lib-fader-scale { display: none; }
   .library-ref-table button.lib-gap {

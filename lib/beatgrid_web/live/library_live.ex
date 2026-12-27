@@ -1857,7 +1857,7 @@ defmodule BeatgridWeb.LibraryLive do
         </div>
 
         <p
-          :if={@tracks != []}
+          :if={@tracks != [] and not @selecting?}
           id="library-keys"
           class="hidden shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/6 bg-rail px-5 py-1.5 text-caption text-ink-muted lg:flex"
         >
@@ -3428,7 +3428,9 @@ defmodule BeatgridWeb.LibraryLive do
 
     fixes =
       for {action, label, _work} <- @fixes,
-          do: {action, label, Map.get(accepts, action, assigns.count)}
+          accepts = Map.get(accepts, action, assigns.count),
+          accepts > 0,
+          do: {action, label, accepts}
 
     assigns = assign(assigns, fixes: fixes)
 
@@ -3476,44 +3478,30 @@ defmodule BeatgridWeb.LibraryLive do
         <span role="status" class="text-body font-semibold tabular-nums text-primary-soft">
           {@count} {if @count == 1, do: "selecionada", else: "selecionadas"}
         </span>
-        <button
-          :if={@total > @count}
-          type="button"
-          phx-click="select_all"
-          class="rounded-md border border-white/8 bg-input px-2.5 py-1 text-body-sm text-ink-secondary hover:text-ink"
+        <form
+          id="batch-set"
+          phx-submit={JS.push("set_selected") |> JS.focus(to: "#library-rows")}
+          class="flex min-w-0 items-center gap-1.5"
         >
-          Selecionar as {@total}
-        </button>
-
-        <div
-          role="group"
-          aria-label="Corrigir a seleção"
-          class="flex flex-wrap items-center gap-1.5"
-        >
-          <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-            Corrigir
-          </span>
-          <button
-            :for={{action, label, accepts} <- @fixes}
-            type="button"
-            phx-click="fix_selected"
-            phx-value-action={action}
-            data-confirm={
-              warning = action == "gain" && Loudness.mp3_loss_warning()
-              warning && "Aplicar o ganho em #{track_count(accepts)}? #{warning}"
-            }
-            phx-disable-with="Enfileirando…"
-            disabled={accepts == 0}
-            class="booth-feedback booth-press inline-flex h-8 items-center gap-1.5 rounded-md border border-white/10 bg-input px-2 text-body-sm text-ink-secondary hover:text-ink disabled:text-ink-disabled"
+          <select
+            name="set"
+            required
+            aria-label="Set que recebe a seleção"
+            class="h-9 w-56 rounded-md border border-primary/40 bg-input px-2 py-1 text-body font-semibold text-ink focus:border-primary/50"
           >
-            {label} <span class="font-mono tabular-nums text-ink-muted">{accepts}</span>
+            <option value="">Pôr no set…</option>
+            <option value="new">Novo set</option>
+            <option :for={set <- @sets} value={set.id}>{set.name}</option>
+          </select>
+          <button
+            type="submit"
+            class="booth-feedback booth-press h-9 rounded-md bg-primary-deep px-3 text-body font-semibold text-white"
+          >
+            Pôr
           </button>
-        </div>
+        </form>
 
         <div role="group" aria-label="Marcar a seleção" class="flex flex-wrap items-center gap-2">
-          <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-            Marcar
-          </span>
           <form
             id="batch-move"
             phx-submit={JS.push("move_selected") |> JS.focus(to: "#library-search-input")}
@@ -3567,29 +3555,6 @@ defmodule BeatgridWeb.LibraryLive do
           </form>
         </div>
 
-        <form
-          id="batch-set"
-          phx-submit={JS.push("set_selected") |> JS.focus(to: "#library-rows")}
-          class="flex min-w-0 items-center gap-1.5"
-        >
-          <select
-            name="set"
-            required
-            aria-label="Set que recebe a seleção"
-            class="h-8 max-w-40 rounded-md border border-white/10 bg-input px-2 py-1 text-body-sm focus:border-primary/50"
-          >
-            <option value="">Pôr no set…</option>
-            <option value="new">Novo set</option>
-            <option :for={set <- @sets} value={set.id}>{set.name}</option>
-          </select>
-          <button
-            type="submit"
-            class="booth-feedback booth-press h-8 rounded-md border border-white/10 bg-input px-2 text-body-sm text-ink-secondary hover:text-ink"
-          >
-            Pôr
-          </button>
-        </form>
-
         <button
           type="button"
           phx-click="quarantine_ask"
@@ -3608,9 +3573,36 @@ defmodule BeatgridWeb.LibraryLive do
 
         <button
           phx-click="clear_selection"
-          class="ml-auto rounded-md border border-white/10 bg-input px-2.5 py-1 text-body-sm text-ink-muted hover:text-ink"
+          class="booth-feedback ml-auto min-h-8 rounded-md px-2 text-body-sm text-ink-muted hover:bg-white/5 hover:text-ink"
         >
           Limpar seleção
+        </button>
+      </div>
+      <div class="mt-1 flex flex-wrap items-center gap-x-1">
+        <div role="group" aria-label="Corrigir a seleção" class="-ml-2 flex flex-wrap items-center">
+          <button
+            :for={{action, label, accepts} <- @fixes}
+            type="button"
+            phx-click="fix_selected"
+            phx-value-action={action}
+            data-confirm={
+              warning = action == "gain" && Loudness.mp3_loss_warning()
+              warning && "Aplicar o ganho em #{track_count(accepts)}? #{warning}"
+            }
+            phx-disable-with="Enfileirando…"
+            class="booth-feedback inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-body-sm text-ink-secondary hover:bg-white/5 hover:text-ink"
+          >
+            {label}
+            <span :if={accepts != @count} class="font-mono tabular-nums text-ink-muted">{accepts}</span>
+          </button>
+        </div>
+        <button
+          :if={@total > @count}
+          type="button"
+          phx-click="select_all"
+          class="booth-feedback ml-auto min-h-8 rounded-md px-2 text-body-sm text-ink-muted hover:bg-white/5 hover:text-ink"
+        >
+          Selecionar as {@total}
         </button>
       </div>
     </div>
