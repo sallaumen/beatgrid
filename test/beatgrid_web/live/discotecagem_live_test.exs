@@ -2662,6 +2662,29 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert html =~ "Auto"
   end
 
+  test "a next record that reaches the booth after the last song ended is only loaded", %{
+    conn: conn
+  } do
+    {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Três", 106.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set")
+    render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
+    render_hook(view, "hint_armed", %{"deck" => "b", "track_id" => b.id})
+    render_hook(view, "set_auto", %{"on" => false})
+
+    # The file on B breaks and A ends before the browser hears what comes instead.
+    render_hook(view, "deck_error", %{"deck" => "b", "track_id" => b.id, "was_playing" => false})
+    cid = c.id
+    assert_push_event(view, "dj_hint", %{track: %{id: ^cid}})
+    render_hook(view, "track_ended", %{"track_id" => a.id, "awaiting_next" => false})
+    assert_push_event(view, "dj_hint_clear", %{})
+
+    # The browser had already put it on B. PLAY there plays what the deck shows.
+    render_hook(view, "hint_armed", %{"deck" => "b", "track_id" => c.id})
+    assert has_element?(view, "section:has(#dj-play-b) a[href^='/track/#{c.id}']")
+    assert render(view) =~ "Sem próxima armada"
+  end
+
   test "a late track_ended for the record that left the air keeps the session playing",
        %{conn: conn} do
     {set, [a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
