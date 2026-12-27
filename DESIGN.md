@@ -300,9 +300,12 @@ collapsed items keep short readable labels). The sticky global player clears the
 workspace through `--workspace-player-reserve`; an idle contained workspace
 reclaims the reserved space.
 
-**Notebook workspace.** The reference viewport is 1280 × 720 CSS px (also
-1280 × 800 and 1440 × 900). Opt in with `<.app_shell viewport>` only when the
-whole page is composed for the bounded workspace. The `desk:` variant starts at
+**Target screens.** Beatgrid runs on the DJ's computer and on a Steam Deck. Design
+and check at 1280 × 720, 1280 × 800 (Steam Deck) and a larger computer window
+(1440 × 900, 1920 × 1080). A phone is not a target: no phone layout, no phone check.
+
+**Notebook workspace.** The reference viewport is 1280 × 720 CSS px. Opt in
+with `<.app_shell viewport>` only when the whole page is composed for the bounded workspace. The `desk:` variant starts at
 64rem width and 36rem height; below those boundaries the page keeps its normal
 flow. A desktop workspace has persistent task controls, `min-height: 0` and
 independently scrollable lists or detail panes. Do not hide overflow to make a
@@ -316,8 +319,8 @@ Pages are single-column operational surfaces: `mx-auto max-w-[1600px] px-6
 py-5/6` for dense screens (library, console), `max-w-[1100px]` for focused ones.
 Spacing rides the stock Tailwind 4px grid at booth density: `gap-1.5`–`gap-3`
 between row elements, 13–15px card padding, `px-2 py-1` – `px-3 py-2` control
-padding. Desktop-first: the app is built for the DJ's laptop; `sm:`/`lg:`
-adjustments are refinements, not a mobile redesign.
+padding. The `sm:`/`lg:` adjustments serve a narrow window on the computer, not a
+phone.
 
 **The Title-Never-Yields Rule.** In a data table, the flexible column is the one
 you actually read, so it gets a floor and the *expendable* columns leave first.
