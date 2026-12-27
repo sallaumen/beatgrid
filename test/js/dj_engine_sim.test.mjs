@@ -716,6 +716,100 @@ for (const [auto, what, on] of [[true, "pause ended", "b"], [true, "ended", "b"]
   })
 }
 
+// The next record already plays behind the fader when the DJ stops and starts the one the room
+// hears, which so goes back on air. It is the last of the set.
+async function behindTheLastOne(t, callbacks) {
+  const rig = await onAir(t, 9, callbacks)
+  const {engine, run} = rig
+  engine.setAuto(true)
+  engine.setCrossfader(0)
+  engine.playPause("b")
+  await Promise.resolve()
+  run(500)
+  engine.playPause("a")
+  run(300)
+  engine.playPause("a")
+  await Promise.resolve()
+  run(300)
+  assert.deepEqual([engine.programDeck(), engine.snapshot().activeDeck], ["a", "a"])
+  return {...rig, finish(el = rig.a) {
+    Object.assign(el, {ended: true, paused: true, currentTime: el.duration})
+    el.dispatchEvent(new Event("pause"))
+    el.dispatchEvent(new Event("ended"))
+    run(500)
+  }}
+}
+
+for (const [what, act, fader, heard] of [
+  ["it is heard", () => {}, 1, "b"],
+  ["a resting MIDI fader does not hold it back", e => { for (const step of [1, 0, 1]) e.setCrossfader(step / 127, 1 / 127) }, 1, "b"],
+  ["it was heard and the DJ closed the fader on it", e => { e.setCrossfader(1); e.setCrossfader(0) }, 0, null],
+  ["the DJ closed the fader on it little by little", e => { for (const at of [.5, .3, .1, .02, 0]) e.setCrossfader(at) }, 0, null],
+  ["the DJ had closed the level of the one that ran out", e => e.setDeckLevel("a", 0), 0, null],
+  ["Auto is off", e => e.setAuto(false), 0, null],
+]) {
+  test(`nothing follows the last record and another runs behind the fader: ${what}`, async t => {
+    const {engine, run, finish} = await behindTheLastOne(t)
+    act(engine)
+    run(300)
+    finish()
+    assert.deepEqual([engine.snapshot().xfadePos, engine.programDeck(), engine.sessionDeck()], [fader, heard, "b"])
+  })
+}
+
+test("nothing follows the last record: one whose level the DJ closed stays down", async t => {
+  const {engine, run, finish} = await behindTheLastOne(t)
+  engine.setDeckLevel("b", 0)
+  run(300)
+  finish()
+  assert.equal(engine.decks.b.controls.level, 0)
+  assert.equal(engine.programDeck(), null)
+})
+
+test("the DJ mixed out of a record and left it running: it does not come back when the last one ends", async t => {
+  const {engine, b, run} = await onAir(t)
+  engine.setAuto(true)
+  engine.setCrossfader(0)
+  engine.playPause("b")
+  await Promise.resolve()
+  run(500)
+  engine.setCrossfader(1)
+  run(500)
+  assert.equal(engine.programDeck(), "b")
+  Object.assign(b, {ended: true, paused: true, currentTime: b.duration})
+  b.dispatchEvent(new Event("ended"))
+  run(500)
+  assert.deepEqual([engine.snapshot().xfadePos, engine.programDeck()], [1, null])
+})
+
+test("a record the DJ closed and started again behind the fader is heard when the last one ends", async t => {
+  const {engine, run, finish} = await behindTheLastOne(t)
+  engine.setCrossfader(1)
+  engine.setCrossfader(0)
+  engine.playPause("b")
+  engine.playPause("b")
+  await Promise.resolve()
+  for (let i = 0; i < 2; i++) engine.playPause("a")
+  await Promise.resolve()
+  run(300)
+  assert.equal(engine.snapshot().activeDeck, "a")
+  finish()
+  assert.equal(engine.programDeck(), "b")
+})
+
+test("the last record ends with the hand on the platter of the one behind the fader: letting go is heard", async t => {
+  const moves = []
+  const {engine, run, finish} = await behindTheLastOne(t, {xfadePos: e => moves.push(e)})
+  engine.jogTouch("b", true)
+  moves.length = 0
+  finish()
+  assert.deepEqual(moves, [], "the fader never moves under a hand on the platter")
+  engine.jogTouch("b", false)
+  await Promise.resolve()
+  run(500)
+  assert.equal(engine.programDeck(), "b")
+})
+
 // The hand is still placing the record behind the fader when the one the room hears is over.
 for (const [auto, what, on] of [[true, "pause ended", "b"], [true, "ended", "b"], [false, "pause ended", null], [false, "error", "b"]]) {
   test(`the record the room heard is over under the hand on the next one (${what.replace(" ", ", ")}, Auto ${auto ? "on" : "off"}): letting go ${on ? "is heard" : "leaves the fader to the hand"}`, async t => {
