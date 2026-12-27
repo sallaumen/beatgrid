@@ -1300,8 +1300,16 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // The record the room heard is over, and the one on air runs behind a fader the DJ left shut.
   function openOnAir(over) {
     const deck = decks[state.activeDeck]
-    if (over.wantsPlayback && !muted(over) && !state.cancelEntry && deck?.audible() && shut(deck)) setCrossfader(sideOf(deck.id))
+    if (!over.wantsPlayback || muted(over) || state.cancelEntry || !deck || deck === over || !shut(deck)) return
+    const pad = autoScratch[deck.id]
+    if (deck.audible() || deck.playPending) setCrossfader(sideOf(deck.id))
+    // In the DJ's hand it opens when the hand lets go, unless that hand moves the fader first.
+    else if (pad?.wasPlaying) pad.opensFader = faderVersion
+    else if (platterWillResume(deck)) jog[deck.id].opensFader = faderVersion
   }
+
+  const faderOpensOnRelease = () => ["a", "b"].some(id =>
+    jog[id].opensFader === faderVersion || autoScratch[id]?.opensFader === faderVersion)
 
   function startOnFloor(deck) {
     takeFloor(deck.id)
@@ -2533,14 +2541,14 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   // Either adjacent MIDI code can be reported by a resting fader. Keep the
   // last applied position so a slow move accumulates past one hardware step.
-  function reservedMidiJitter(previous, next, step) {
-    return step > 0 && passage.current() && Math.abs(next - previous) <= step + Number.EPSILON
+  function reservedMidiJitter(previous, next, step, reserved = false) {
+    return step > 0 && (reserved || passage.current()) && Math.abs(next - previous) <= step + Number.EPSILON
   }
 
   // Manual gesture (UI or MIDI): cancel any automated glide and take over.
   function setCrossfader(pos, midiStep = 0) {
     const next = Math.min(Math.max(pos, 0), 1)
-    if (reservedMidiJitter(xfade.pos, next, midiStep)) return
+    if (reservedMidiJitter(xfade.pos, next, midiStep, faderOpensOnRelease())) return
     if (next !== xfade.pos) passage.mixChanged()
     else if (passage.current()?.phase === "starting") return // keep the pending input muted
     if (state.cancelEntry) {
@@ -2632,8 +2640,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // ── jog wheel: top touch = vinyl hold/scratch; edge turn = pitch bend ───────
 
   const jog = {
-    a: {held: false, resumeToken: null, bend: 0, decay: null},
-    b: {held: false, resumeToken: null, bend: 0, decay: null},
+    a: {held: false, resumeToken: null, opensFader: null, bend: 0, decay: null},
+    b: {held: false, resumeToken: null, opensFader: null, bend: 0, decay: null},
   }
 
   // ── real scratch: an AudioWorklet per deck reads the mono PCM back and forth
@@ -2873,6 +2881,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // and its release would steal the transition's stop.
     if (held && (state.pendingEntry === deckId || deck.cueState || deck.stopBrake || (s.active && !autoScratch[deckId]))) return
     j.held = held
+    const opens = j.opensFader === faderVersion && deckId === state.activeDeck
+    j.opensFader = null
     if (deck.trackId == null) {
       if (!held) emit("deckFreed", {deck: deckId})
       return
@@ -2903,6 +2913,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     } else {
       const resume = platterWillResume(deck)
       j.resumeToken = null
+      if (resume && opens) setCrossfader(sideOf(deckId))
       if (s.active) {
         scratchEnd(deckId, resume)
       } else if (resume) {
@@ -3079,7 +3090,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     autoScratch[deckId] = null
     scratch[deckId].pos = a.center // resume where the scratch began, not mid-swing
     scratchEnd(deckId, a.wasPlaying)
-    if (a.faderVersion === faderVersion) setCrossfader(a.savedXfade)
+    if (a.opensFader === faderVersion && deckId === state.activeDeck) setCrossfader(sideOf(deckId))
+    else if (a.faderVersion === faderVersion) setCrossfader(a.savedXfade)
     emit("scratchEnded", {deck: deckId})
   }
 

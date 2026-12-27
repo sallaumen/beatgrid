@@ -2059,6 +2059,54 @@ test("PLAY cannot open a second voice on a parked record under the scratch pad",
   assert.equal(engine.snapshot().b.playing, true)
 })
 
+for (const auto of [true, false]) {
+  test(`the record the room heard is over while the pad scratches the next one, Auto ${auto ? "on: the pad gives the fader to it" : "off: the fader goes back to the hand"}`, async t => {
+    const {engine, a} = await grooveBooth(t)
+    engine.setAuto(auto)
+    engine.setCrossfader(0)
+    engine.playPause("b")
+    assert.ok(engine.startAutoScratch("b", "baby").ok)
+    a.end()
+    engine.stopAutoScratch("b")
+    assert.equal(engine.snapshot().b.playing, true)
+    assert.equal(engine.snapshot().xfadePos, auto ? 1 : 0)
+  })
+}
+
+for (const [what, before, after, at] of [
+  ["PLAY started the other record again", () => {}, e => e.playPause("a"), 0],
+  ["another player paused the booth", () => {}, e => e.pauseAll(), 0],
+  ["the DJ moved the fader after the end", () => {}, e => { e.setCrossfader(.3); e.setCrossfader(0) }, 0],
+  ["the DJ had moved it before the end", e => { e.setCrossfader(.3); e.setCrossfader(0) }, () => {}, 1],
+]) {
+  test(`the pad ends after the record the room heard: ${what}`, async t => {
+    const {engine, a} = await grooveBooth(t)
+    engine.setAuto(true)
+    engine.setCrossfader(0)
+    engine.playPause("b")
+    assert.ok(engine.startAutoScratch("b", "baby").ok)
+    before(engine)
+    a.end()
+    after(engine)
+    engine.stopAutoScratch("b")
+    assert.equal(engine.snapshot().xfadePos, at)
+  })
+}
+
+test("a preview that runs out while the pad scratches a parked record leaves the fader alone", async t => {
+  const {engine, a} = await grooveBooth(t)
+  engine.setAuto(true)
+  for (const deck of ["a", "b", "b"]) engine.playPause(deck)
+  assert.ok(engine.loadDeck("a", {id: "no-copy", src: "no-copy", bpm: 120}))
+  engine.setCrossfader(0)
+  engine.cueButton("a", true)
+  assert.ok(engine.startAutoScratch("b", "baby").ok)
+  Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("pause"))
+  engine.stopAutoScratch("b")
+  assert.equal(engine.snapshot().xfadePos, 0)
+})
+
 test("without attacks the pad starts on the press at the tagged tempo or a neutral 120 BPM", async t => {
   const {engine, commands} = await scratchBooth(t, "quiet-pad")
   for (const bpm of [90, null]) {
