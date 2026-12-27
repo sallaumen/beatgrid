@@ -210,12 +210,13 @@ async function night(t, seed, decoded = false) {
 // the record the room hears runs out and another one is playing, the room hears that one. Not if
 // the room had already heard it since its last PLAY: somebody took it out, and it stays out. And
 // the fader never goes to a deck that plays nothing: some files are slow, some break, some hang.
-// One that comes late to an empty room is heard, if the hand left the fader alone.
+// One that comes late to an empty room is heard, if the hand left the fader alone. A record the
+// DJ stopped is not an ending: the fader stays.
 async function handMixedNight(t, seed, decoded) {
   if (decoded) scratchWorklet(t)
   const {next, pick} = dice(seed), said = []
   const late = decoded ? pick([0, .05]) : 0 // the media element may report the end after the decoded copy
-  let engine, curve = "smooth", auto = true, mine = false, active = null, taking = {}, due = null, moved = null, awaited = null, failing = false, broken = null, loads = 0
+  let engine, curve = "smooth", auto = true, mine = false, active = null, taking = {}, due = null, moved = null, awaited = null, last = null, emptied = false, failing = false, broken = null, loads = 0
   const arrivals = [], known = {a: false, b: false}, shut = {a: false, b: false}, over = {a: false, b: false}
   const inUse = id => engine.decks[id].audible() || engine.decks[id].playPending
   const down = id => engine.decks[id].controls.level < .1
@@ -232,7 +233,9 @@ async function handMixedNight(t, seed, decoded) {
     }
     for (const id of ["a", "b"]) {
       if (!shut[id] && gain(id, pos) < .1) known[id] = false // no hand took it out
-      if (shut[id] && gain(id, pos) >= .1 && !engine.decks[id].audible()) moved = {id, at: Date.now() + 100}
+      if (!shut[id] || gain(id, pos) < .1) continue
+      if (!engine.decks[id].audible()) moved = {id, at: Date.now() + 100}
+      if (last && !emptied && media[other(id)].currentTime < LENGTH_S - .1) broken ??= `the fader went to ${id}, and ${other(id)} had not ended`
     }
   }})
   engine = rig.engine
@@ -269,7 +272,9 @@ async function handMixedNight(t, seed, decoded) {
       rig.ctx.advance(TICK_MS / 1000)
       t.mock.timers.tick(TICK_MS)
       for (const id of ["a", "b"]) over[id] = media[id].currentTime >= LENGTH_S && !engine.decks[id].entry
-      if (heard && auto && active === left && over[heard] && !engine.decks[heard].audible() && !down(heard) &&
+      if (heard) { last = heard; emptied = false }
+      if (last && over[last]) emptied = true
+      if (heard && auto && (active === left || !known[left]) && over[heard] && !engine.decks[heard].audible() && !down(heard) &&
           engine.decks[left].playPending && shut[left]) awaited = left
       if (waits && over[heard] && !engine.loopState(heard).on) {
         due = {id: left, at: Date.now() + 100}

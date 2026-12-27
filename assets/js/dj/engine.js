@@ -1308,18 +1308,15 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     else if (deck.playPending || autoScratch[deck.id]?.wasPlaying || platterWillResume(deck)) openingFor = faderVersion
   }
 
-  // The room is empty and the crossfader opens to the first record that sounds, unless the hand
+  // The room is empty and the crossfader opens to the first record that plays, unless the hand
   // moves it before. Holds the fader's version, so that any move withdraws it.
   let openingFor = null
   const faderWillOpen = () => openingFor === faderVersion
 
   function openToFirstSound(deck) {
     if (!faderWillOpen() || !deck.audible() || deck.cueState) return
-    const other = decks[otherId(deck.id)]
-    // The DJ went back to the record on the open side. One still loading may yet follow it.
-    if (!shut(deck) && other.playPending) return
     openingFor = null
-    if (shut(deck) && !other.audible()) setCrossfader(sideOf(deck.id))
+    if (shut(deck)) setCrossfader(sideOf(deck.id))
   }
 
   function startOnFloor(deck) {
@@ -1528,7 +1525,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const transition = breather || naturalGap ? hint.transition : {type: "cut", to_ms: hintPosition(hint)}
         fireTransition(deck, decks[hint.deck], transition, "auto", "ended")
       })
-    } else if (((other.audible() && other.wantsPlayback) || platterWillResume(other)) && !other.cueState) {
+    } else if (((other.audible() && other.wantsPlayback) || other.playPending || platterWillResume(other)) && !other.cueState) {
       // The record that was coming in ran out first: the one going out keeps the floor,
       // so its scheduled fade and pause must not run.
       if (leaving) {
@@ -2505,7 +2502,6 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   let faderVersion = 0
   function setXfadeTo(target, seconds, minimum = 0.05) {
     if (state.faderVersion !== faderVersion) return
-    openingFor = null
     const now = ctx.currentTime
     xfade.rampEnd = now + Math.max(seconds, minimum)
     for (const side of ["a", "b"]) {
