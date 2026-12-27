@@ -51,10 +51,6 @@ try {
 
   await midi({ type: 'browse', delta: 0 });
   await collapsed();
-  const visible = selector => page.locator(selector).evaluate(el => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
-  for (const idle of ['#dj-filter-response-a', '#dj-filter-response-b', '#dj-echo-light']) {
-    assert.equal(await visible(idle), false, `${idle} stays quiet until there is something to read`);
-  }
   await midi({ type: 'level', deck: 'a', value: 0.5 }); // the knob takes the filter where the screen has it
   await midi({ type: 'level', deck: 'a', value: 0.8 });
   const filters = () => page.evaluate(() => ['a', 'b'].map(id => window.__djEngine.deckMix(id).filter));
@@ -72,7 +68,6 @@ try {
   await filterB.press('0');
   assert.deepEqual(await filters(), [0.6, 0], 'Zero centers only the focused filter');
   assert.equal(await filterB.getAttribute('aria-valuetext'), 'Filtro aberto');
-  assert.deepEqual([await visible('#dj-filter-response-a'), await visible('#dj-filter-response-b')], [true, false]);
   await toggle.focus();
 
   // Pick the library with a controller focus pad; then resume browse from the

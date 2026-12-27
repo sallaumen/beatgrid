@@ -36,6 +36,19 @@ try {
   }
   await page.evaluate(() => document.fonts.ready)
 
+  // At rest the booth has nothing to read out: no file path under a title only one
+  // recording has, no open filter, no silent echo, no disarmed pulse lane.
+  const shown = selector => page.locator(selector).evaluate(el =>
+    el.checkVisibility({visibilityProperty: true, opacityProperty: true}))
+  assert.equal(await page.locator(".booth-deck-face [data-version-path]").count(), 0, "the title already names the record")
+  for (const idle of ["#dj-filter-response-a", "#dj-filter-response-b", "#dj-echo-light", "[data-show-empty]"]) {
+    assert.equal(await shown(idle), false, `${idle} stays quiet at rest`)
+  }
+  await page.locator("#dj-filter-a").press("ArrowRight")
+  assert.deepEqual([await shown("#dj-filter-response-a"), await shown("#dj-filter-response-b")], [true, false], "a turned filter shows on its deck")
+  await page.locator("#dj-filter-a").press("0")
+  assert.equal(await shown("#dj-filter-response-a"), false)
+
   // "?" puts each key on its control, and the booth still answers them.
   await page.keyboard.press("Shift+?")
   const caps = await page.locator("#dj-keys .dj-keymark").allTextContents()
