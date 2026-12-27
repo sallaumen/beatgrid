@@ -1525,7 +1525,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const transition = breather || naturalGap ? hint.transition : {type: "cut", to_ms: hintPosition(hint)}
         fireTransition(deck, decks[hint.deck], transition, "auto", "ended")
       })
-    } else if ((other.audible() || platterWillResume(other)) && !other.cueState) {
+    } else if (((other.audible() && other.wantsPlayback) || platterWillResume(other)) && !other.cueState) {
       // The record that was coming in ran out first: the one going out keeps the floor,
       // so its scheduled fade and pause must not run.
       if (leaving) {
