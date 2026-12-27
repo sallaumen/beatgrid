@@ -64,26 +64,27 @@ async function review(page, engine, width) {
   await page.waitForFunction(() => document.activeElement.id === 'review-decisions');
   await suggestion.press('Enter');
   const selection = page.locator('#review-selection');
-  await page.waitForFunction(() => /1\s+selecionada nesta fila/.test(document.getElementById('review-selection').innerText));
+  await page.waitForFunction(() => /1\s+marcada/.test(document.getElementById('review-selection').innerText));
   await page.locator('nav a[href*="aba=renames"]').press('Enter');
   await empty.waitFor();
   assert.equal(await empty.locator('h2').innerText(), 'Nenhuma renomeação pendente');
   await next.press('Enter');
   await page.waitForURL(u => u.searchParams.get('aba') === 'classifications');
-  assert.match(await selection.innerText(), /1\s+selecionada nesta fila/);
+  assert.match(await selection.innerText(), /1\s+marcada/);
   if (width >= 3000) {
     const cards = page.locator('#review-decisions article');
     await assertSideBySide(cards, 'Wide queues place two independent decisions in the same row');
     const secondCard = cards.nth(1);
     const reject = secondCard.locator('button[phx-click=reject]');
     await reject.press('Enter');
-    const heading = page.getByRole('heading', {name: 'Sugestões rejeitadas'});
+    const heading = page.getByRole('heading', {name: /^Rejeitadas/});
     await heading.waitFor();
-    const rejected = heading.locator('xpath=following-sibling::article[1]');
+    const group = heading.locator('xpath=ancestor::header/..');
+    const rejected = group.locator('article').first();
     const rejectedBox = await rejected.boundingBox();
     const headingBox = await heading.boundingBox();
     assert.ok(rejectedBox.y >= headingBox.y + headingBox.height - 1);
-    const previousCard = heading.locator('xpath=preceding-sibling::article[1]');
+    const previousCard = cards.first();
     // Option-Tab includes links in WebKit's default macOS navigation mode.
     await previousCard.locator('button[phx-click=reject]').press(engine === 'webkit' ? 'Alt+Tab' : 'Tab');
     assert.ok(await rejected.evaluate(el => el.contains(document.activeElement)), 'Tab enters the rejected group in reading order');

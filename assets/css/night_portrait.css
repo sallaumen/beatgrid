@@ -17,6 +17,7 @@
 header{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) auto;gap:24px;align-items:center;padding:14px 24px 10px}
 h1{font-size:22px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #night-stats{font-size:11px;color:var(--color-ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#night-stats .rest{color:var(--color-green)}
 #night-stats button{background:none;border:0;padding:0;color:var(--color-coral-soft);cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,var(--color-coral) 50%,transparent)}
 #night-now{max-width:min(46vw,760px);text-align:center;min-height:38px}
 #night-now b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -78,7 +79,6 @@ footer ul{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px}
 footer li{display:flex;gap:6px;align-items:center}
 footer .dot{margin:0}
 kbd{font:500 10px var(--font-mono);color:var(--color-ink-secondary);border:1px solid rgba(255,255,255,.10);border-radius:5px;padding:1px 5px}
-@media (max-width:1700px){footer .keys{display:none}}
 /* A phone or a narrow window: the name, what is playing and the controls stack. */
 @media (max-width:559px){
   .stage{height:clamp(21rem,60svh,42rem)}

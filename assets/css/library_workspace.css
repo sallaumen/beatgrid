@@ -26,7 +26,7 @@
 /* Mixagem around a reference: each record sits where the pitch fader would have to go, so in
    tempo order the list draws the fader's own slope through the one that asks. */
 .lib-refer { display: none; }
-@media (hover: hover) {
+@media (hover: hover) and (not (any-pointer: coarse)) {
   .library-ref-table .lib-row:not(:hover, :focus-within, [data-cursor]) .lib-refer[aria-pressed=false] { opacity: 0; }
 }
 .lib-fader { display: none; }

@@ -1558,13 +1558,16 @@ defmodule BeatgridWeb.LibraryLive do
               beforeUpdate() {
                 this.previousVersion = Number(this.el.dataset.previousVersion);
                 this.previousFocused = document.activeElement?.id === "library-previous";
-                const row = this.el.dataset.returnFocus && document.getElementById(`library-track-${this.el.dataset.returnFocus}`);
+                // The record under the cursor holds its place, then the one returned to: what
+                // opens on one row must not push that row out of the pane.
+                const pane = this.el.getBoundingClientRect();
                 this.anchorOffset = null;
-                if (row) {
-                  const pane = this.el.getBoundingClientRect();
-                  const rect = row.getBoundingClientRect();
-                  if (rect.bottom > pane.top && rect.top < pane.bottom) this.anchorOffset = rect.top - pane.top;
-                }
+                this.anchor = [this.el.libraryCursor, this.el.dataset.returnFocus].find(id => {
+                  const rect = id && document.getElementById(`library-track-${id}`)?.getBoundingClientRect();
+                  if (!rect || rect.bottom <= pane.top || rect.top >= pane.bottom) return false;
+                  this.anchorOffset = rect.top - pane.top;
+                  return true;
+                });
               },
               updated() {
                 // Prepending pages is deliberate. Start at the newly loaded
@@ -1576,7 +1579,7 @@ defmodule BeatgridWeb.LibraryLive do
                     this.el.querySelector("[data-library-return]")?.focus({preventScroll: true});
                   }
                 } else if (this.anchorOffset !== null && this.el.dataset.returnFocus === this.restored) {
-                  const row = document.getElementById(`library-track-${this.restored}`);
+                  const row = document.getElementById(`library-track-${this.anchor}`);
                   if (row) {
                     const offset = row.getBoundingClientRect().top - this.el.getBoundingClientRect().top;
                     if (Math.abs(offset - this.anchorOffset) > 1) this.el.scrollTop += offset - this.anchorOffset;

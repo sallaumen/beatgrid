@@ -325,7 +325,7 @@ defmodule BeatgridWeb.SetPassages do
         phx-click="select_trio"
         phx-value-number={@trio.number}
         class={[
-          "booth-feedback rounded-sm px-1 text-body-sm text-ink-muted hover:text-primary-soft desk:opacity-0 desk:focus-visible:opacity-100 desk:group-hover/trio:opacity-100",
+          "booth-feedback rounded-sm px-1 text-body-sm text-ink-muted hover:text-primary-soft desk:not-any-pointer-coarse:opacity-0 desk:focus-visible:opacity-100 desk:group-hover/trio:opacity-100",
           is_nil(@duration_ms) && "ml-auto"
         ]}
       >

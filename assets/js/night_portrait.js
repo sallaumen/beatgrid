@@ -2,10 +2,12 @@ import {followOnAir} from "./dj/on_air.js"
 
 // The whole night of one set as a single landscape: every record's real waveform on one
 // time scale, folded into lines that end on a respiro.
-const INK = '#eef0f5', INK2 = '#c4c7d0', MUTED = '#9498a6', FAINT = '#7d818c', BASE = '#0b0c10', GREEN = '#5ad1a0', CORAL = '#ff5d6c', GOLD = '#f5c518'
+const INK = '#eef0f5', INK2 = '#c4c7d0', MUTED = '#9498a6', FAINT = '#7d818c', GREEN = '#5ad1a0', CORAL = '#ff5d6c', GOLD = '#f5c518'
 const SANS = '"Space Grotesk",system-ui,sans-serif', MONO = '"IBM Plex Mono",monospace'
-// Below this line height the key and tempo over each disc would eat the relief.
-const SHORT = 105
+// The line heights that leave the wave its room under the key and tempo, and over a second line of name.
+const SHORT = 90, TALL = 120
+// A short set keeps waves the eye takes in at once, instead of four walls of colour.
+const HIGH = 300
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
 const pad2 = n => String(n).padStart(2, '0')
@@ -31,7 +33,6 @@ function mountPortrait(el) {
 const $ = id => el.querySelector('#night-' + id)
 const life = new AbortController()
 const on = (target, event, fn) => target.addEventListener(event, fn, {signal: life.signal})
-const calm = matchMedia('(prefers-reduced-motion:reduce)')
 // ---------- the night: real durations and silences, in seconds from the first beat ----------
 const night = JSON.parse(el.dataset.night)
 night.total = 0
@@ -45,23 +46,7 @@ night.tracks.forEach((t, i) => {
 const sets = night.tracks.filter(t => t.block).length
 night.tracks.forEach((t, i) => { t.turn = Boolean(night.tracks[i + 1]?.block) })
 let loudest = .001
-const tempos = night.tracks.map(t => t.bpm).filter(Boolean)
-const slow = Math.min(...tempos), fast = Math.max(...tempos, slow + 20)
-const summit = Math.max(...night.tracks.map(t => t.energy ?? 0), .001)
 const level = (t, s) => t.rms ? t.rms[clamp(Math.floor(s / t.dur * t.rms.length), 0, t.rms.length - 1)] : 0
-// The far range is the recording's own loudness, smoothed over ~8 s and scaled so its summit is the energy.
-function smooth(t) {
-  if (t.energy == null) return
-  let a = t.rms
-  const r = Math.max(3, Math.round(6 / t.dur * a.length))
-  for (let pass = 0; pass < 3; pass++) {
-    const sum = [0]; a.forEach(v => sum.push(sum.at(-1) + v))
-    a = a.map((_, i) => (sum[Math.min(a.length, i + r + 1)] - sum[Math.max(0, i - r)]) / (2 * r + 1))
-  }
-  const top = Math.max(...a, .001)
-  t.range = a.map(v => v / top)
-}
-
 let start = 22 * 3600
 const clock = (s, sec) => { const v = (start + s) % 86400; return `${pad2(Math.floor(v / 3600))}:${pad2(Math.floor(v / 60) % 60)}${sec ? ':' + pad2(Math.floor(v % 60)) : ''}` }
 const span = s => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${pad2(m % 60)} min` }
@@ -100,14 +85,14 @@ function layout(W, H, { left, right, labels, pad, breath }) {
   }
   // Only the interactive stage grows. Its backing canvases stay viewport-sized.
   H = Math.max(H, n * (labels + pad + (W > 1800 ? 100 : 54)))
-  const lineH = Math.min(560, H / n), top = (H - lineH * n) / 2
-  const body = lineH - labels - pad, sea = Math.round(body * .18), sky = Math.max(lineH >= SHORT ? 28 : 13, Math.round(body * .2)), relief = body - sea - sky
+  const lineH = Math.min(HIGH, H / n), top = (H - lineH * n) / 2
+  const body = lineH - labels - pad, sky = lineH >= SHORT ? 20 : 12, relief = body - sky - 4
   const spaceAfter = (t, r) => t.gap || (t.turn && t !== r.at(-1))
   const gaps = r => r.filter(t => spaceAfter(t, r)).length
   const most = Math.max(1, ...rows.map(gaps))
   breath = Math.min(breath, (W - left - right) / (2 * most))
   const k = Math.min(...rows.map(r => (W - left - right - gaps(r) * breath) / r.reduce((s, t) => s + t.dur, 0)))
-  const out = { W, H, k, sea, relief, sky, labels, pad, lineH, left, breath, lines: [], recs: [] }
+  const out = { W, H, k, relief, sky, labels, pad, lineH, left, breath, lines: [], recs: [] }
   rows.forEach((r, l) => {
     const y = Math.round(top + l * lineH), hz = y + sky + relief
     let x = left
@@ -122,104 +107,46 @@ function layout(W, H, { left, right, labels, pad, breath }) {
   })
   return out
 }
-const discY = (L, rec) => {
-  const lo = L.sky - 4, hi = Math.min(lo, L.lineH > 280 ? 38 : 25)
-  return rec.line.y + lo - (rec.t.bpm - slow) / (fast - slow) * Math.max(0, lo - hi)
-}
-
 // ---------- the drawing ----------
-function drawLand(c, L, { px = 1, step = 1, bar = 1, discText = true } = {}) {
-  const hair = 1 / px, snap = v => Math.round(v * px) / px
+function drawLand(c, L, { px, facts }) {
+  const snap = v => Math.round(v * px) / px
   for (const line of L.lines) {
     // Horizon: edge to edge, open at every respiro.
-    c.fillStyle = 'rgba(238,240,245,.38)'
+    c.fillStyle = 'rgba(238,240,245,.22)'
     let x = 0
     for (const r of line.recs) if (r.gapW) { c.fillRect(x, line.hz, r.x + r.w - x, 1); x = r.x + r.w + r.gapW }
     c.fillRect(x, line.hz, L.W - x, 1)
   }
-  for (const r of L.recs) {
-    const { t, x, w, line } = r, hz = line.hz
-    const at = (a, v) => a[clamp(Math.floor(v / w * a.length), 0, a.length - 1)]
-    const h = v => at(t.range, v) * t.energy / summit * L.relief
-    if (t.range && !t.gone) {
-      // Far range: strata every 0.05 of energy, or 0.10 when the line is short.
-      const unit = L.relief / summit, alt = unit * (unit * .05 >= 5 ? .05 : unit * .1 >= 4 ? .1 : .2)
-      c.fillStyle = t.color; c.globalAlpha = .38
-      for (let a = alt; alt > 0 && a < t.energy * unit; a += alt) for (let v = 0, open = -1; v <= w; v++) {
-        const up = v < w - 1 && h(v) > a
-        if (up && open < 0) open = v
-        if (!up && open >= 0) { c.fillRect(x + open, snap(hz - a), v - open, hair); open = -1 }
-      }
-      c.globalAlpha = 1
-    }
-    const near = L.relief * .42, n = t.rms?.length
-    if (n && !t.gone) for (let v = 0; v < w - 1; v += step) {
-      const a = Math.floor(v / w * n), b = Math.max(a + 1, Math.floor((v + step) / w * n))
-      let hi = 0, sum = 0
-      for (let i = a; i < b && i < n; i++) { hi = Math.max(hi, t.rms[i]); sum += t.rms[i] }
-      const peak = hi / loudest * near, mean = sum / (b - a) / loudest * near, X = snap(x + v)
-      c.fillStyle = BASE; c.fillRect(X, hz - peak - 1, step, peak + 1)
-      c.fillStyle = t.color
-      c.globalAlpha = .5; c.fillRect(X, hz - peak, bar, peak - mean)
-      c.globalAlpha = .92; c.fillRect(X, hz - mean, bar, mean)
-      c.globalAlpha = .4; c.fillRect(X, hz + 1, bar, Math.min(L.sea, mean * .8))
-    }
-    c.globalAlpha = 1
-    const ridge = (top, s) => { c.beginPath(); for (let v = 0; v <= w; v += s) c.lineTo(x + v, hz - top(v)); c.stroke() }
-    c.lineJoin = 'round'
-    if (t.gone) {
-      c.strokeStyle = CORAL; c.lineWidth = 1.2; c.setLineDash([2, 3])
-      if (n) ridge(v => at(t.rms, v) / loudest * near, 2)
-      if (t.range) { c.setLineDash([5, 4]); ridge(h, 1) }
-      c.setLineDash([])
-    } else if (t.range) {
-      c.strokeStyle = BASE; c.lineWidth = 3.5; ridge(h, 1)
-      c.strokeStyle = t.color; c.lineWidth = 1.3; ridge(h, 1)
+  // Each record's own loudness, 2px bars on a 3px pitch like every wave of the app.
+  for (const { t, x, w, line } of L.recs) {
+    const n = t.rms?.length
+    if (!n) continue
+    c.fillStyle = t.color
+    for (let v = 0; v < w - 5; v += 3) {
+      const a = Math.floor(v / w * n), b = Math.max(a + 1, Math.floor((v + 3) / w * n))
+      const high = Math.max(1, Math.max(...t.rms.slice(a, b)) / loudest * L.relief)
+      c.fillRect(snap(x + v), line.hz - high, 2, high)
     }
   }
-  // Water: the reflection is cut by bands that widen with depth.
-  c.fillStyle = BASE
-  for (const line of L.lines) for (let d = 3, g = 1; d < L.sea + 2; d += g + 2.4, g += .28) c.fillRect(L.left, line.hz + d, line.end - L.left, g)
   // The respiro: the horizon opens and one green stroke marks the silence.
   c.fillStyle = GREEN
-  for (const r of L.recs) if (r.t.gap) c.fillRect(snap(r.x + r.w + r.gapW / 2 - .75), r.line.hz - L.relief * .3, L.lineH > 280 ? 2 : 1.5, L.relief * .3 + L.sea)
-  drawSky(c, L, discText, snap)
+  for (const r of L.recs) if (r.t.gap) c.fillRect(snap(r.x + r.w + r.gapW / 2 - .75), r.line.hz - L.relief * .5, L.lineH > 280 ? 2 : 1.5, L.relief * .5 + 4)
+  drawFacts(c, L, facts, snap)
 }
-function drawSky(c, L, discText, snap) {
-  const R = clamp(L.lineH * .027, 3.6, 9.5), tag = L.lineH > 280 ? 11 : 9.5
-  c.lineWidth = 1
-  // Joins: a line from disc to disc; the respiro lets go of it.
-  c.strokeStyle = 'rgba(238,240,245,.32)'
-  for (const line of L.lines) line.recs.forEach((r, i) => {
-    const nx = line.recs[i + 1]
-    if (!nx || r.gapW || !r.t.bpm || !nx.t.bpm) return
-    const ax = r.x + r.w / 2, ay = discY(L, r), bx = nx.x + nx.w / 2, by = discY(L, nx), d = Math.hypot(bx - ax, by - ay), g = (R + 4) / d
-    c.beginPath(); c.moveTo(ax + (bx - ax) * g, ay + (by - ay) * g); c.lineTo(bx - (bx - ax) * g, by - (by - ay) * g); c.stroke()
-  })
-  for (const r of L.recs) {
-    const { t } = r
-    if (!t.bpm) continue
-    const x = r.x + r.w / 2, y = discY(L, r), m = /^(\d+)([AB])$/.exec(t.camelot ?? '')
-    c.beginPath(); c.arc(x, y, R, 0, 7)
-    c.fillStyle = m?.[2] === 'B' ? INK2 : BASE; c.fill()
-    c.strokeStyle = INK2; c.lineWidth = 1.2; c.stroke()
-    if (m) {
-      const a = m[1] / 12 * Math.PI * 2 - Math.PI / 2
-      c.strokeStyle = m[2] === 'B' ? BASE : INK2; c.lineWidth = R > 6 ? 2 : 1.5
-      c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * R, y + Math.sin(a) * R); c.stroke()
+// Key and tempo over the record, and its star.
+function drawFacts(c, L, facts, snap) {
+  const size = L.lineH > 280 ? 12 : 10
+  c.font = `500 ${size}px ${MONO}`; c.textAlign = 'left'
+  for (const { t, x, w, line } of L.recs) {
+    const y = line.y + L.sky - 7
+    let at = x
+    if (facts && t.bpm && w > 50) {
+      const key = t.camelot ? t.camelot + ' ' : '', bpm = String(Math.round(t.bpm)), kw = c.measureText(key).width
+      c.fillStyle = INK2; c.fillText(key, snap(x), snap(y))
+      c.fillStyle = FAINT; c.fillText(bpm, snap(x + kw), snap(y))
+      at += kw + c.measureText(bpm).width + size * .4
     }
-    let label = 0
-    if (discText && r.w > 62) {
-      c.font = `500 ${tag}px ${MONO}`; c.textAlign = 'left'
-      const key = t.camelot ?? '', bpm = String(Math.round(t.bpm)), kw = c.measureText(key + ' ').width
-      label = kw + c.measureText(bpm).width
-      const lx = snap(x - label / 2), ly = snap(y - R - 5)
-      c.strokeStyle = BASE; c.lineWidth = 4; c.lineJoin = 'round'
-      c.strokeText(key, lx, ly); c.strokeText(bpm, lx + kw, ly)
-      c.fillStyle = INK2; c.fillText(key, lx, ly)
-      c.fillStyle = FAINT; c.fillText(bpm, lx + kw, ly)
-    }
-    if (t.gold) star(c, x + (label ? label / 2 + tag * .9 : R + 7), label ? y - R - 5 - tag * .34 : y, tag * .52)
+    if (t.gold) star(c, at + size * .55, y - size * .34, size * .52)
   }
 }
 function star(c, x, y, r) {
@@ -241,7 +168,7 @@ function paintStage() {
   const lines = L.lines.filter(line => line.y < bottom && line.y + L.lineH > y)
   for (const c of [c2, cL]) c.setTransform(px, 0, 0, px, 0, -y * px)
   c2.clearRect(0, y, L.W, stage.clientHeight)
-  drawLand(c2, {...L, lines, recs: lines.flatMap(line => line.recs)}, {px, discText: L.lineH >= SHORT})
+  drawLand(c2, {...L, lines, recs: lines.flatMap(line => line.recs)}, {px, facts: L.lineH >= SHORT})
   drawLive(true)
 }
 function render() {
@@ -254,7 +181,7 @@ function render() {
   // A name that does not fit under its record takes a second line where the lines are tall enough.
   const pen = land.getContext('2d')
   pen.font = `500 ${big ? 13 : 11}px ${SANS}`
-  const wrap = W >= 560 && L.lineH >= SHORT + second && L.recs.some(r => pen.measureText(r.t.title).width > r.w - 7)
+  const wrap = W >= 560 && L.lineH >= TALL && L.recs.some(r => pen.measureText(r.t.title).width > r.w - 7)
   if (wrap) L = place(labels + second)
   recs.dataset.wrap = wrap
   // shortcut: 9 MP ceiling keeps the backing store sane on a 2x ultrawide; raise it if the drawing looks soft there.
@@ -278,10 +205,9 @@ function edge(x, y, text, cls = '') { const e = document.createElement('span'); 
 function build() {
   const n = night.tracks.length, gone = night.tracks.filter(t => t.gone), breaths = night.tracks.filter(t => t.gap).length
   $('name').textContent = night.name; $('name').title = night.name
-  $('stats').innerHTML = [`${n} ${n === 1 ? 'gravação' : 'gravações'}`, span(night.total), breaths && `${breaths} ${breaths === 1 ? 'respiro' : 'respiros'}`].filter(Boolean).join(' · ') +
+  $('stats').innerHTML = [`${n} ${n === 1 ? 'gravação' : 'gravações'}`, span(night.total), breaths && `<span class="rest">${breaths} ${breaths === 1 ? 'respiro' : 'respiros'}</span>`].filter(Boolean).join(' · ') +
     (gone.length ? ` · <button type="button" id="night-gone">${gone.length} ${gone.length === 1 ? 'não toca' : 'não tocam'}</button>` : '')
   if (gone.length) $('gone').onclick = () => focusRec(gone[0].i)
-  $('gapkey').textContent = `corte: respiro de ${String(night.gap).replace('.', ',')} s, fora de escala`
   $('folders').innerHTML = [...new Set(night.tracks.map(t => t.folder))].map(f => `<li><span class="dot" style="--c:${night.folders[f]?.[1] ?? MUTED}"></span>${esc(night.folders[f]?.[0] ?? 'Sem pasta')}</li>`).join('')
   recs.innerHTML = night.tracks.map(t => `<li><button type="button" class="rec${t.gone ? ' gone' : ''}" data-i="${t.i}" tabindex="${t.i ? -1 : 0}"><i></i><span><b>${esc(t.title)}</b><small></small></span></button></li>`).join('')
   buttons = [...recs.querySelectorAll('button')]
@@ -289,7 +215,7 @@ function build() {
 }
 function relabel() {
   night.tracks.forEach((t, i) => {
-    buttons[i].querySelector('small').innerHTML = `<em class="mono">${clock(t.at)}</em> ${t.gone ? '<em>não toca</em>' : esc(t.artist)}`
+    buttons[i].querySelector('small').innerHTML = `<em class="mono">${clock(t.at)}</em>${t.gone ? ' <em>não toca</em>' : ''}`
     buttons[i].setAttribute('aria-label', [`${i + 1}. ${t.title}, ${t.artist}`, clock(t.at), t.bpm && `${Math.round(t.bpm)} BPM`, t.camelot && `tom ${t.camelot}`, t.gold && 'Selo Ouro', t.gone && 'não toca'].filter(Boolean).join(', '))
   })
 }
@@ -370,37 +296,20 @@ function drawLive(all) {
   }
   readout(i)
   if (!line) return
-  const t = night.tracks[i], x = xAt(now), into = now - t.at, height = L.sky + L.relief + L.sea
+  const t = night.tracks[i], x = xAt(now), into = now - t.at, height = L.sky + L.relief + 4
   c.clearRect(0, line.y - 1, L.W, L.lineH + 1)
   dim(c, line, x)
   const lv = into < t.dur ? level(t, into) / loudest : 0
-  if (!calm.matches) ripples(c, line, x, t, into)
   c.fillStyle = INK
   c.fillRect(x - .75, line.y + 9, 1.5, height - 9)
-  c.fillRect(x - 2.5, line.hz - lv * L.relief * .42, 5, lv * L.relief * .42)
+  c.fillRect(x - 2.5, line.hz - lv * L.relief, 5, lv * L.relief)
   // The clock rides on the now line.
   c.font = `600 10px ${MONO}`
   const text = clock(now, true), tw = c.measureText(text).width + 12, tx = clamp(x - tw / 2, 2, L.W - tw - 2)
   c.fillStyle = '#6c5ce7'; c.beginPath(); c.roundRect(tx, line.y, tw, 17, 5); c.fill()
   c.fillStyle = '#fff'; c.textAlign = 'left'; c.fillText(text, tx + 6, line.y + 12)
 }
-const dim = (c, line, x) => { c.fillStyle = 'rgba(11,12,16,.6)'; c.fillRect(x, line.y, L.W - x, L.sky + L.relief + L.sea + 2) }
-// Rings on the water: loudness just heard, travelling out from now at 60 px/s.
-function ripples(c, line, x, t, into) {
-  const reach = clamp(L.lineH * .6, 60, 260), g = c.createLinearGradient(x - reach, 0, x + reach, 0)
-  g.addColorStop(0, 'rgba(238,240,245,0)'); g.addColorStop(.5, 'rgba(238,240,245,.6)'); g.addColorStop(1, 'rgba(238,240,245,0)')
-  c.strokeStyle = g; c.lineWidth = 1
-  const rows = clamp(Math.round(L.sea / 7), 2, 7)
-  for (let r = 0; r < rows; r++) {
-    const y = line.hz + 4 + r * (L.sea - 5) / rows, wide = reach * (1 - r / rows * .55)
-    c.beginPath()
-    for (let d = -wide; d <= wide; d += 3) {
-      const past = into - Math.abs(d) / 60, a = past < 0 || past > t.dur ? 0 : level(t, past) / loudest
-      c.lineTo(x + d, y + Math.sin(Math.abs(d) * .16 - now * 9.6 + r * .9) * a * L.sea * .09 * (1 - Math.abs(d) / wide))
-    }
-    c.stroke()
-  }
-}
+const dim = (c, line, x) => { c.fillStyle = 'rgba(11,12,16,.6)'; c.fillRect(x, line.y, L.W - x, L.sky + L.relief + 2) }
 let lit = -1
 function readout(i = now == null ? -1 : indexAt(now)) {
   if (i !== lit) { buttons[lit]?.classList.remove('on'); buttons[i]?.classList.add('on'); lit = i }
@@ -422,9 +331,10 @@ function showTip(i, s, x, y, keyboard) {
     <div class="facts"><span class="mono" style="color:var(--color-ink)">${clock(t.at + s, true)}</span><span class="mono">${mss(s)} / ${mss(t.dur)}</span><span><span class="dot" style="--c:${t.color}"></span>${esc(f?.[0] ?? 'Sem pasta')}</span></div>
     <div class="facts">${[t.camelot && fact('tom', t.camelot), t.bpm && fact('BPM', Math.round(t.bpm)), fact('energia', t.energy == null ? 'sem leitura' : t.energy.toFixed(2).replace('.', ',')), t.lufs != null && fact('LUFS', String(t.lufs).replace('-', '−')), t.gold && '<span style="color:var(--color-gold)">★ Selo Ouro</span>'].filter(Boolean).join('')}</div>
     <div class="act">${t.gone ? '<span class="bad">Este arquivo não toca. Conserte em Recuperação de arquivos.</span>' : keyboard ? '<kbd>enter</kbd> toca daqui · <kbd>shift</kbd> + <kbd>←</kbd> <kbd>→</kbd> anda 10 s' : 'Clique para tocar deste ponto'}</div>`
-  const w = tip.offsetWidth, h = tip.offsetHeight
+  // The player covers the window's foot: the tip ends where the portrait does.
+  const w = tip.offsetWidth, h = tip.offsetHeight, floor = el.getBoundingClientRect().bottom
   tip.style.left = clamp(x + 16 + w > innerWidth - 8 ? x - w - 16 : x + 16, 8, innerWidth - w - 8) + 'px'
-  const top = keyboard ? tipTop(buttons[i].getBoundingClientRect(), h, innerHeight) : clamp(y - h - 14, 8, innerHeight - h - 8)
+  const top = keyboard ? tipTop(buttons[i].getBoundingClientRect(), h, floor) : clamp(y - h - 14, 8, floor - h - 8)
   tip.style.top = top + 'px'
   tip.classList.add('show')
 }
@@ -503,7 +413,6 @@ async function pull() {
       if (answer.ok) {
         t.rms = Array.from(new Uint8Array(await answer.arrayBuffer()), v => v / 255)
         loudest = Math.max(loudest, ...t.rms)
-        smooth(t)
       }
     } catch (error) {
       if (life.signal.aborted) return
@@ -512,7 +421,7 @@ async function pull() {
     }
     read++
     progress()
-    // The landscape rises as it is read; the last wave draws at once.
+    // The night fills in as it is read; the last wave draws at once.
     redraw ||= setTimeout(() => { redraw = null; render() }, read === total ? 0 : 250)
   }
 }

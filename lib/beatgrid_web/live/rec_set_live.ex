@@ -2258,9 +2258,9 @@ defmodule BeatgridWeb.RecSetLive do
                       class={
                         [
                           "size-3.5 shrink-0 accent-primary",
-                          # Touch has no hover: below the desk width the box is always there.
+                          # Touch has no hover: there, and below the desk width, the box is always there.
                           !@selecting? &&
-                            "desk:opacity-0 desk:focus-visible:opacity-100 desk:group-hover/entry:opacity-100"
+                            "desk:not-any-pointer-coarse:opacity-0 desk:focus-visible:opacity-100 desk:group-hover/entry:opacity-100"
                         ]
                       }
                     />
@@ -2550,6 +2550,20 @@ defmodule BeatgridWeb.RecSetLive do
                         this.keptRow = (row.nextElementSibling || row.previousElementSibling)?.id;
                         this.pushEvent("remove", params);
                       }
+                    }, options);
+                    // From the page, the same arrows enter the list at the first record in view.
+                    window.addEventListener("keydown", event => {
+                      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+                      if (!["ArrowUp", "ArrowDown"].includes(event.key) || this.el.hasAttribute("data-carry")) return;
+                      if (event.target !== document.body && event.target !== this.el) return;
+                      const top = this.el.getBoundingClientRect().top;
+                      const rows = [...this.el.querySelectorAll("li[data-track]:not([hidden]) [data-set-row]")];
+                      const row = rows.find(row => row.getBoundingClientRect().top >= top) || rows.at(-1);
+                      if (!row) return;
+                      event.preventDefault();
+                      const place = row.querySelector("button[id^='set-position-']");
+                      this.focusControl(place);
+                      place.scrollIntoView({block: "nearest"});
                     }, options);
                     mountOrderDrag(this.el, {
                       signal: options.signal,

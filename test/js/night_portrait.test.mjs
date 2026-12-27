@@ -14,8 +14,7 @@ test("the copied list carries each record's hour, and the sets of a group", () =
 })
 
 test("17 sets keep room for every wave and its title in a low notebook window", async t => {
-  // Check geometry before loading samples. A negative relief can send the
-  // contour loop backwards forever once a track has a measured energy.
+  // Check geometry before loading samples: a crowded night must still leave each wave its height.
   const tracks = Array.from({length: 34}, (_, i) => ({
     id: String(i), block: i % 2 ? null : "Set " + i / 2, title: "Xote " + i, ms: 180_000,
     breather: i % 2 === 0, gone: true,

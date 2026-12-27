@@ -6,10 +6,28 @@ defmodule BeatgridWeb.ReviewLive do
 
   alias Beatgrid.Library.GenreFolders
   alias Beatgrid.{Operations, Playback, Review}
+  alias Beatgrid.Organization.MoveSuggestion
   alias Beatgrid.Workers.{ReevaluateWorker, ReResolveWorker, ReviewApplyWorker, UndoBatchWorker}
   alias BeatgridWeb.TrackNavigation
 
   @queue_order [:renames, :classifications, :auditoria]
+
+  # The match audit of 2026-06 wrote its flags as `verdict/cause`.
+  @audit_verdicts %{
+    "wrong_match" => "Provável música errada",
+    "wrong_song" => "Provável música errada",
+    "wrong" => "Provável música errada",
+    "do_not_rename" => "Melhor não renomear",
+    "verify" => "Vale conferir"
+  }
+  @audit_causes %{
+    "wrong_artist" => "o intérprete é outro",
+    "title_mismatch" => "o título não bate",
+    "title" => "o título não bate",
+    "truncated_file" => "o arquivo parece cortado",
+    "medley" => "o nome junta duas músicas",
+    "generic_or_short_title" => "o título é comum demais"
+  }
 
   @impl true
   def mount(_params, _session, socket) do
@@ -29,6 +47,7 @@ defmodule BeatgridWeb.ReviewLive do
        applying?: false,
        pending_undos: MapSet.new(),
        selected: MapSet.new(),
+       explain_high?: false,
        folders: GenreFolders.list(),
        reeval: nil,
        origin: nil,
@@ -77,22 +96,18 @@ defmodule BeatgridWeb.ReviewLive do
       else: {:noreply, socket}
   end
 
-  def handle_event("select_all", _params, socket) do
-    ids = socket.assigns |> tab_items() |> Enum.map(& &1.id)
-    {:noreply, update(socket, :selected, &MapSet.union(&1, MapSet.new(ids)))}
-  end
+  def handle_event("select_all", _params, socket),
+    do: {:noreply, toggle_group(socket, tab_items(socket.assigns))}
 
-  def handle_event("select_high", _params, socket) do
-    ids = socket.assigns |> tab_items() |> Enum.filter(&high_confidence?/1) |> Enum.map(& &1.id)
-    {:noreply, update(socket, :selected, &MapSet.union(&1, MapSet.new(ids)))}
-  end
+  # The groups add up, so high and medium together leave only the lows for eyeball review.
+  def handle_event("select_high", _params, socket),
+    do: {:noreply, toggle_group(socket, tab_items(socket.assigns, :high))}
 
-  # Adds (unions) the medium-confidence cards — composable with "alta", so both
-  # clicks together select medium-and-up while lows stay for eyeball review.
-  def handle_event("select_medium", _params, socket) do
-    ids = socket.assigns |> tab_items() |> Enum.filter(&medium_confidence?/1) |> Enum.map(& &1.id)
-    {:noreply, update(socket, :selected, &MapSet.union(&1, MapSet.new(ids)))}
-  end
+  def handle_event("select_medium", _params, socket),
+    do: {:noreply, toggle_group(socket, tab_items(socket.assigns, :medium))}
+
+  def handle_event("toggle_explanations", _params, socket),
+    do: {:noreply, update(socket, :explain_high?, &(not &1))}
 
   def handle_event("remove_from_batch", %{"id" => id}, socket) do
     {:noreply,
@@ -318,7 +333,7 @@ defmodule BeatgridWeb.ReviewLive do
   defp current_items(:classifications, _renames, classifications), do: classifications
   defp current_items(tab, renames, _classifications), do: rename_items(tab, renames)
 
-  # What the "Marcar…" buttons may select. A rejected card renders no checkbox,
+  # What the group checkboxes may select. A rejected card renders no checkbox,
   # so including it here would put an invisible, undeselectable item in the
   # count — and the domain refuses to apply it anyway.
   defp tab_items(assigns) do
@@ -327,6 +342,8 @@ defmodule BeatgridWeb.ReviewLive do
     |> from_origin(assigns)
     |> Enum.filter(&actionable?/1)
   end
+
+  defp tab_items(assigns, level), do: assigns |> tab_items() |> Enum.filter(&(level(&1) == level))
 
   defp selectable_ids(renames, classifications) do
     for queue <- [renames, classifications],
@@ -340,16 +357,42 @@ defmodule BeatgridWeb.ReviewLive do
     if MapSet.member?(set, id), do: MapSet.delete(set, id), else: MapSet.put(set, id)
   end
 
-  # high-confidence = rename match :high, or classification score >= 0.8
-  defp high_confidence?(%{confidence: :high}), do: true
-  defp high_confidence?(%{confidence: c}) when is_float(c), do: c >= 0.8
-  defp high_confidence?(_), do: false
+  # A full group is let go by the same click that would have filled it.
+  defp toggle_group(socket, items) do
+    ids = MapSet.new(items, & &1.id)
 
-  # medium-confidence = rename match :medium, or classification score in [0.5, 0.8)
-  # (the same band `move_level/1` labels medium).
-  defp medium_confidence?(%{confidence: :medium}), do: true
-  defp medium_confidence?(%{confidence: c}) when is_float(c), do: c >= 0.5 and c < 0.8
-  defp medium_confidence?(_), do: false
+    update(socket, :selected, fn selected ->
+      if MapSet.subset?(ids, selected),
+        do: MapSet.difference(selected, ids),
+        else: MapSet.union(selected, ids)
+    end)
+  end
+
+  defp marked(items, selected) do
+    case Enum.count(items, &MapSet.member?(selected, &1.id)) do
+      0 -> false
+      count when count == length(items) -> true
+      _some -> :mixed
+    end
+  end
+
+  # A rename carries its match confidence, nil without a match; a classification, a score.
+  defp level(%MoveSuggestion{confidence: c}) when is_float(c) and c >= 0.8, do: :high
+  defp level(%MoveSuggestion{confidence: c}) when is_float(c) and c >= 0.5, do: :medium
+  defp level(%MoveSuggestion{}), do: :low
+  defp level(%{confidence: level}), do: level
+
+  # The list reads from the surest group down. Within a group the queue keeps its order.
+  defp groups([], _tab), do: []
+  defp groups(items, :auditoria), do: [{:audit, items}]
+
+  defp groups(items, _tab) do
+    {rejected, open} = Enum.split_with(items, &(&1.status == :rejected))
+    by_level = Enum.group_by(open, &level/1)
+
+    for(level <- [:high, :medium, :low, nil], items = by_level[level], do: {level, items}) ++
+      if(rejected == [], do: [], else: [{:rejected, rejected}])
+  end
 
   defp audit_flag(reason) when is_binary(reason) do
     case Regex.run(~r/^\[audit:([^\]]+)\]/, reason) do
@@ -360,9 +403,19 @@ defmodule BeatgridWeb.ReviewLive do
 
   defp audit_flag(_reason), do: nil
 
-  defp move_level(c) when is_float(c) and c >= 0.8, do: :high
-  defp move_level(c) when is_float(c) and c >= 0.5, do: :medium
-  defp move_level(_c), do: :low
+  defp audit_alert(reason) do
+    with flag when is_binary(flag) <- audit_flag(reason) do
+      [verdict | cause] = String.split(flag, "/", parts: 2)
+
+      # A flag nobody translated yet still shows, as it was written.
+      [Map.get(@audit_verdicts, verdict, verdict) | Enum.map(cause, &audit_cause/1)]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(", ")
+    end
+  end
+
+  defp audit_cause("other"), do: nil
+  defp audit_cause(cause), do: Map.get(@audit_causes, cause, cause)
 
   defp card_title(%{tag_title: t}) when is_binary(t) and t != "", do: t
   defp card_title(%{filename: f}), do: f
@@ -379,30 +432,28 @@ defmodule BeatgridWeb.ReviewLive do
       |> from_origin(assigns)
 
     eligible = if assigns.tab == :auditoria, do: [], else: tab_items(assigns)
+    total = MapSet.size(assigns.selected)
     selected_here = Enum.count(eligible, &MapSet.member?(assigns.selected, &1.id))
 
     assigns =
       assign(assigns,
         items: items,
-        first_rejected: Enum.find(items, &(&1.status == :rejected)),
+        groups: groups(items, assigns.tab),
         eligible: eligible,
+        total: total,
         selected_here: selected_here,
-        selected_elsewhere: MapSet.size(assigns.selected) - selected_here,
-        high_count: Enum.count(eligible, &high_confidence?/1),
-        medium_count: Enum.count(eligible, &medium_confidence?/1)
+        selected_elsewhere: total - selected_here,
+        undoing?: MapSet.size(assigns.pending_undos) > 0
       )
 
     ~H"""
     <.app_shell flash={@flash} active={:revisao} socket={@socket} viewport>
       <div class="flex min-w-0 flex-col desk:min-h-0 desk:flex-1">
-        <header class="border-b border-white/6 bg-rail desk:shrink-0">
-          <div class="mx-auto curation-workspace max-w-[1600px] px-3 pt-4 sm:px-6 desk:flex desk:flex-wrap desk:items-end desk:justify-between desk:gap-3 review-nav desk:px-4 desk:pt-2">
-            <h1 class="text-[22px] font-semibold desk:pb-2">Revisão de sugestões</h1>
+        <header class="relative z-30 border-b border-white/6 bg-rail desk:shrink-0">
+          <div class="relative mx-auto curation-workspace flex max-w-[1600px] flex-wrap items-center gap-x-5 px-4 desk:min-h-13">
+            <h1 class="py-2 text-title font-semibold whitespace-nowrap">Revisão de sugestões</h1>
 
-            <nav
-              aria-label="Tipos de revisão"
-              class="mt-3 grid grid-cols-3 gap-1 sm:flex sm:flex-wrap desk:mt-0"
-            >
+            <nav aria-label="Tipos de revisão" class="flex flex-wrap self-stretch">
               <.tab
                 path={~p"/revisao?aba=renames"}
                 label="Renomeações"
@@ -422,331 +473,371 @@ defmodule BeatgridWeb.ReviewLive do
                 active={@tab == :auditoria}
               />
             </nav>
+
+            <div :if={@recent_batches != []} class="ml-auto">
+              <.applied_batches batches={@recent_batches} />
+            </div>
           </div>
         </header>
 
-        <div class="mx-auto w-full curation-workspace max-w-[1600px] px-3 py-4 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:gap-2 desk:px-4 desk:py-3">
-          <.toast :if={@toast} toast={@toast} />
-
-          <div class="mb-4 flex flex-wrap items-start gap-2 desk:mb-0 desk:shrink-0">
-            <.applied_batches :if={@recent_batches != []} batches={@recent_batches} />
-
-            <.link
-              :if={@tab == :classifications}
-              id="review-genre-criteria-link"
-              navigate={~p"/generos"}
-              class="booth-context booth-press inline-flex items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body text-primary hover:underline"
-            >
-              Editar critérios de gênero <.icon name="hero-arrow-right-mini" class="size-4" />
-            </.link>
-
-            <.link
-              :if={@tab == :classifications and @origin}
-              id="review-origin-filter"
-              patch={~p"/revisao?aba=classifications"}
-              class="booth-context booth-press inline-flex items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink"
-            >
-              Só as que saem de {folder_label(@origin)}
-              <span class="text-primary">Ver todas</span>
-            </.link>
-
-            <.link
-              :if={@tab == :auditoria}
-              id="review-recovery-link"
-              navigate={~p"/resgate" <> "#quarentena"}
-              class="booth-context booth-press inline-flex items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body text-primary hover:underline"
-            >
-              Recuperar arquivos da quarentena <.icon name="hero-arrow-right-mini" class="size-4" />
-            </.link>
-
-            <details
-              :if={@tab == :renames}
-              id="review-reevaluation-tools"
-              class="max-w-full rounded-md border border-white/10 bg-input px-3 py-2"
-            >
-              <summary class="booth-context cursor-pointer text-body font-medium text-ink-secondary">
-                Reavaliar renomeações com IA
-              </summary>
-              <div class="booth-panel mt-2 flex flex-wrap items-center gap-1.5">
-                <button phx-click="reevaluate" phx-value-scope="unevaluated" class={reeval_btn()}>
-                  Não-avaliados
-                </button>
-                <button phx-click="reevaluate" phx-value-scope="pending" class={reeval_btn()}>
-                  Pendentes
-                </button>
-                <button phx-click="reevaluate" phx-value-scope="rejected" class={reeval_btn()}>
-                  Rejeitados
-                </button>
-                <form
-                  id="reeval-folder-form"
-                  phx-change="reevaluate_folder"
-                  class="min-w-0 max-w-full"
-                >
-                  <select
-                    name="folder"
-                    aria-label="Reavaliar com IA por pasta"
-                    class="h-8 max-w-full rounded-md border border-white/8 bg-input px-2 py-1.5 text-body"
-                  >
-                    <option value="">Por pasta…</option>
-                    <option :for={f <- @folders} value={f.key}>{f.display_name}</option>
-                  </select>
-                </form>
-              </div>
-            </details>
-          </div>
-
-          <div
-            :if={@eligible != [] or MapSet.size(@selected) > 0}
-            class="mb-4 rounded-xl border border-white/8 bg-surface px-3 py-3 desk:mb-0 desk:shrink-0 desk:py-2"
-          >
-            <div class="flex flex-wrap items-center justify-between gap-3 review-batch">
-              <div
-                :if={@eligible != []}
-                role="group"
-                aria-label="Marcar sugestões por confiança"
-                class="flex flex-wrap items-center gap-1.5"
+        <div id="review-bar" class="relative z-20 border-b border-white/8 bg-base desk:shrink-0">
+          <div class="relative mx-auto curation-workspace flex min-h-12 max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
+            <div :if={@eligible != []} class="-mr-1 flex min-w-9 shrink-0 pl-0.5">
+              <.mark_box
+                checked={marked(@eligible, @selected)}
+                label={"Marcar todas (#{length(@eligible)})"}
+                phx-click="select_all"
               >
-                <span class="mr-1 text-body-sm text-ink-muted">Marcar:</span>
-                <button
-                  phx-click="select_high"
-                  disabled={@high_count == 0}
-                  aria-label={"Marcar alta confiança (#{@high_count})"}
-                  class="booth-feedback booth-press rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Alta <span class="font-mono text-ink-muted">({@high_count})</span>
-                </button>
-                <button
-                  phx-click="select_medium"
-                  disabled={@medium_count == 0}
-                  aria-label={"Marcar média confiança (#{@medium_count})"}
-                  title="Soma à seleção atual — clique também em alta pra pegar as duas faixas de confiança"
-                  class="booth-feedback booth-press rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Média <span class="font-mono text-ink-muted">({@medium_count})</span>
-                </button>
-                <button
-                  phx-click="select_all"
-                  aria-label={"Marcar todas (#{length(@eligible)})"}
-                  class="booth-feedback booth-press rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink"
-                >
-                  Todas <span class="font-mono text-ink-muted">({length(@eligible)})</span>
-                </button>
-              </div>
-
-              <p id="review-selection" role="status" class="text-body text-ink-secondary">
-                <%= if @tab == :auditoria do %>
-                  Seleção nas filas de sugestões: <b class="font-mono">{MapSet.size(@selected)}</b>
-                <% else %>
-                  <b class="font-mono">{@selected_here}</b>
-                  {if @selected_here == 1, do: "selecionada", else: "selecionadas"} nesta fila
-                  <span :if={@selected_elsewhere > 0} class="text-amber">
-                    · <b class="font-mono">{@selected_elsewhere}</b>
-                    em {if @selected_elsewhere == 1, do: "outra fila", else: "outras filas"}
-                  </span>
-                <% end %>
-              </p>
-
-              <div class="ml-auto flex flex-wrap items-center justify-end gap-2 review-apply">
-                <button
-                  :if={MapSet.size(@selected) > 0}
-                  phx-click="clear_selection"
-                  class="rounded-md px-3 py-2 text-body text-ink-secondary hover:text-ink"
-                >
-                  Limpar seleção
-                </button>
-                <button
-                  phx-click="apply"
-                  disabled={
-                    @applying? or MapSet.size(@pending_undos) > 0 or MapSet.size(@selected) == 0
-                  }
-                  class="booth-feedback booth-press rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {cond do
-                    @applying? -> "Aplicando…"
-                    MapSet.size(@pending_undos) > 0 -> "Desfazendo…"
-                    true -> "Aplicar #{MapSet.size(@selected)} no disco"
-                  end}
-                </button>
-              </div>
+                {if @total == 0, do: "Marcar todas"}
+              </.mark_box>
             </div>
-
-            <.batch_preview
-              :if={MapSet.size(@selected) > 0}
-              selected={@selected}
-              renames={@renames}
-              classifications={@classifications}
-              folders={@folders}
-            />
-          </div>
-
-          <div
-            :if={@reeval}
-            role="status"
-            class="mb-3 rounded-lg border border-white/8 bg-surface px-3 py-2 desk:mb-0 desk:shrink-0"
-          >
-            <p class="text-body-sm text-ink-secondary">{reeval_label(@reeval)}</p>
-            <div class="mt-1.5 h-1.5 w-full rounded-full bg-white/5">
-              <div
-                class="h-full rounded-full bg-primary motion-safe:transition-[width] motion-safe:duration-150 motion-safe:ease-out"
-                style={"width:#{reeval_pct(@reeval)}%"}
-              />
-            </div>
-          </div>
-
-          <section
-            id="review-decisions"
-            phx-hook=".ReviewQueueFocus"
-            data-tab={@tab}
-            role="region"
-            aria-label="Sugestões para revisar"
-            tabindex="0"
-            class="desk:min-h-0 desk:flex-1 desk:overflow-y-auto"
-          >
-            <div
-              :if={@items != []}
-              class="@container review-rows divide-y divide-white/8"
+            <p
+              id="review-selection"
+              role="status"
+              class={["text-body text-ink-secondary", @total == 0 && "sr-only"]}
             >
-              <%= for s <- @items do %>
-                <h2
-                  :if={@tab != :auditoria and s == @first_rejected}
-                  class="col-span-full px-2 py-3 text-body-lg font-semibold text-ink-secondary @2xl:px-3"
-                >
-                  Sugestões rejeitadas
-                </h2>
-                <.suggestion_card
-                  :if={@tab == :classifications}
-                  id={s.id}
-                  type={:classification}
-                  status={s.status}
-                  selected={MapSet.member?(@selected, s.id)}
-                  editing={@editing == s.id}
-                  return_focus={@return_focus == s.id}
-                  artist={artist_of(s.track)}
-                  title={card_title(s.track)}
-                  from_folder={s.track && s.track.genre_folder}
-                  to={s.to_genre_folder}
-                  confidence_level={move_level(s.confidence)}
-                  rationale={s.reason}
-                  apply_error={if s.status == :pending, do: s.error}
+              <span :if={@selected_here > 0}>
+                <b class="font-mono font-medium">{@selected_here}</b>
+                {if @selected_here == 1, do: "marcada", else: "marcadas"}
+              </span>
+              <span :if={@selected_elsewhere > 0} class={@selected_here > 0 && "text-amber"}>
+                {if @selected_here > 0, do: "mais"}
+                <b class="font-mono font-medium">{@selected_elsewhere}</b>
+                {if @selected_here == 0,
+                  do: if(@selected_elsewhere == 1, do: "marcada", else: "marcadas")} em outra fila
+              </span>
+            </p>
+            <button :if={@total > 0} phx-click="clear_selection" class={queue_button(:quiet)}>
+              Limpar seleção
+            </button>
+            <p :if={@tab == :auditoria and @items != []} class="text-body text-ink-secondary">
+              O nome proposto pode estar errado. Decida uma a uma.
+            </p>
+
+            <div class="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+              <p :if={@reeval} role="status" class="px-1 text-body text-ink-secondary">
+                {reeval_label(@reeval)}
+              </p>
+              <.reevaluation_menu :if={@tab == :renames} folders={@folders} />
+              <.link
+                :if={@tab == :classifications and @origin}
+                id="review-origin-filter"
+                patch={~p"/revisao?aba=classifications"}
+                class={queue_button(:soft)}
+              >
+                Só as que saem de {folder_label(@origin)}
+                <span class="text-primary-soft">Ver todas</span>
+              </.link>
+              <.link
+                :if={@tab == :classifications}
+                id="review-genre-criteria-link"
+                navigate={~p"/generos"}
+                class={queue_button(:quiet)}
+              >
+                Editar critérios de gênero <.icon name="hero-arrow-right-mini" class="size-4" />
+              </.link>
+              <.link
+                :if={@tab == :auditoria}
+                id="review-recovery-link"
+                navigate={~p"/resgate" <> "#quarentena"}
+                class={queue_button(:quiet)}
+              >
+                Recuperar arquivos da quarentena <.icon name="hero-arrow-right-mini" class="size-4" />
+              </.link>
+              <span :if={@undoing? and @total == 0} class="px-1 text-body text-ink-secondary">
+                Desfazendo…
+              </span>
+              <.toast :if={@toast} toast={@toast} />
+              <.batch_preview
+                :if={@total > 0}
+                selected={@selected}
+                renames={@renames}
+                classifications={@classifications}
+                folders={@folders}
+              />
+              <%!-- One strong action at a time: while a name is being edited, that is Salvar. --%>
+              <button
+                :if={@total > 0}
+                phx-click="apply"
+                disabled={@applying? or @undoing?}
+                class={queue_button(if @editing, do: :soft, else: :strong)}
+              >
+                {cond do
+                  @applying? -> "Aplicando…"
+                  @undoing? -> "Desfazendo…"
+                  true -> "Aplicar #{@total} no disco"
+                end}
+              </button>
+            </div>
+          </div>
+          <div
+            :if={@reeval && @reeval.status == :running}
+            aria-hidden="true"
+            class="absolute -bottom-px left-0 h-0.5 bg-primary motion-safe:transition-[width] motion-safe:duration-150 motion-safe:ease-out"
+            style={"width:#{reeval_pct(@reeval)}%"}
+          />
+        </div>
+
+        <section
+          id="review-decisions"
+          phx-hook=".ReviewQueueFocus"
+          data-tab={@tab}
+          role="region"
+          aria-label="Sugestões para revisar"
+          tabindex="0"
+          class="focus-visible:-outline-offset-2 desk:min-h-0 desk:flex-1 desk:overflow-y-auto"
+        >
+          <div class="mx-auto curation-workspace max-w-[1600px]">
+            <div :for={{level, items} <- @groups} class="@container">
+              <.group_header
+                :if={level != :audit}
+                level={level}
+                items={items}
+                selected={@selected}
+                explain_high?={@explain_high?}
+              />
+              <div class="review-rows">
+                <.suggestion
+                  :for={s <- items}
+                  s={s}
+                  tab={@tab}
+                  selected?={MapSet.member?(@selected, s.id)}
+                  editing={@editing}
+                  return_focus={@return_focus}
+                  explain?={level != :audit and (level != :high or @explain_high?)}
                   folders={@folders}
-                  audio_src={~p"/audio/#{s.track_id}"}
-                  track_id={s.track_id}
-                  track_path={TrackNavigation.from_review(s.track_id, @tab)}
-                  playing?={s.track_id == @playing_track_id}
-                  cover_src={cover_src(s.track)}
+                  playing_track_id={@playing_track_id}
                 />
-                <.suggestion_card
-                  :if={@tab == :renames}
-                  id={s.id}
-                  type={:rename}
-                  status={s.status}
-                  selected={MapSet.member?(@selected, s.id)}
-                  editing={@editing == s.id}
-                  return_focus={@return_focus == s.id}
-                  artist={artist_of(s.track)}
-                  title={card_title(s.track)}
-                  from={s.from_filename}
-                  to={s.to_filename}
-                  confidence_level={s.confidence}
-                  audit={audit_flag(s.reason)}
-                  audio_src={~p"/audio/#{s.track_id}"}
-                  track_id={s.track_id}
-                  track_path={TrackNavigation.from_review(s.track_id, @tab)}
-                  playing?={s.track_id == @playing_track_id}
-                  cover_src={cover_src(s.track)}
-                  rationale={s.rationale}
-                  apply_error={if s.status == :pending, do: s.error}
-                >
-                  <:action :if={s.status == :pending}>
-                    <button
-                      phx-click="reevaluate_one"
-                      phx-value-id={s.id}
-                      aria-label={"Reavaliar com IA: #{card_title(s.track)}"}
-                      title="Reavaliar com IA"
-                      class="booth-feedback booth-press rounded-md px-3 py-2 text-body text-ink-secondary hover:bg-input hover:text-ink"
-                    >
-                      Reavaliar
-                    </button>
-                  </:action>
-                </.suggestion_card>
-                <.suggestion_card
-                  :if={@tab == :auditoria}
-                  id={s.id}
-                  type={:rename}
-                  status={s.status}
-                  selectable={false}
-                  editing={@editing == s.id}
-                  return_focus={@return_focus == s.id}
-                  artist={artist_of(s.track)}
-                  title={card_title(s.track)}
-                  from={s.from_filename}
-                  to={s.to_filename}
-                  confidence_level={s.confidence}
-                  audit={audit_flag(s.reason)}
-                  audio_src={~p"/audio/#{s.track_id}"}
-                  track_id={s.track_id}
-                  track_path={TrackNavigation.from_review(s.track_id, @tab)}
-                  playing?={s.track_id == @playing_track_id}
-                  cover_src={cover_src(s.track)}
-                >
-                  <:extra>
-                    <button
-                      phx-click="re_resolve"
-                      phx-value-id={s.id}
-                      aria-label={"Consultar Soundcharts: #{card_title(s.track)}"}
-                      data-confirm="Re-resolver gasta chamadas da cota Soundcharts. Continuar?"
-                      disabled={not Beatgrid.Integrations.configured?(:soundcharts)}
-                      class="rounded-md bg-input px-2.5 py-1 text-[11px] text-ink-muted hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      Consultar Soundcharts
-                    </button>
-                    <.integration_gate key={:soundcharts} />
-                    <button
-                      phx-click="dismiss_audit"
-                      phx-value-id={s.id}
-                      aria-label={"Ignorar alerta: #{card_title(s.track)}"}
-                      class="rounded-md bg-input px-2.5 py-1 text-[11px] text-ink-muted hover:text-ink"
-                    >
-                      Ignorar alerta
-                    </button>
-                    <button
-                      phx-click="quarantine"
-                      phx-value-id={s.id}
-                      aria-label={"Mover para a quarentena: #{card_title(s.track)}"}
-                      data-confirm="Mover esta faixa para _Quarantine no disco?"
-                      class="rounded-md bg-coral/10 px-2.5 py-1 text-[11px] text-coral hover:bg-coral/20"
-                    >
-                      Mover para a quarentena
-                    </button>
-                  </:extra>
-                </.suggestion_card>
-              <% end %>
+              </div>
             </div>
 
             <.empty_queue :if={@items == []} tab={@tab} counts={@counts} />
-          </section>
-          <script :type={Phoenix.LiveView.ColocatedHook} name=".ReviewQueueFocus">
-            export default {
-              mounted() {
-                this.handleEvent("review-batch-item-removed", () => {
-                  if (document.activeElement !== document.body) return
-                  const target = document.getElementById("review-batch-summary") || this.el
-                  target.focus({preventScroll: true})
-                })
-              },
-              updated() {
-                if (this.el.dataset.enterQueue !== this.el.dataset.tab) return
-                this.js().removeAttribute(this.el, "data-enter-queue")
-                const active = document.activeElement
-                if (active === document.body || this.el.contains(active)) this.el.focus()
+          </div>
+        </section>
+        <script :type={Phoenix.LiveView.ColocatedHook} name=".ReviewQueueFocus">
+          export default {
+            mounted() {
+              this.handleEvent("review-batch-item-removed", () => {
+                if (document.activeElement !== document.body) return
+                const target = document.getElementById("review-batch-summary") || this.el
+                target.focus({preventScroll: true})
+              })
+              // The panels over the list close on Escape, and hand the focus back to their button.
+              this.closePanel = event => {
+                const panel = event.key === "Escape" && document.querySelector("details[name=review-panel][open]")
+                if (!panel) return
+                panel.open = false
+                if (panel.contains(document.activeElement)) panel.querySelector("summary").focus()
               }
+              window.addEventListener("keydown", this.closePanel)
+            },
+            destroyed() { window.removeEventListener("keydown", this.closePanel) },
+            updated() {
+              if (this.el.dataset.enterQueue !== this.el.dataset.tab) return
+              this.js().removeAttribute(this.el, "data-enter-queue")
+              const active = document.activeElement
+              if (active === document.body || this.el.contains(active)) this.el.focus()
             }
-          </script>
-        </div>
+          }
+        </script>
       </div>
     </.app_shell>
     """
   end
+
+  attr :title, :string, required: true
+  attr :id, :string, required: true
+  attr :summary_id, :string, default: nil
+  attr :class, :string, required: true
+  attr :width, :string, required: true
+  slot :inner_block, required: true
+
+  # Opens over the list, never pushing it. The browser keeps one of them open at a time.
+  defp panel(assigns) do
+    ~H"""
+    <details
+      id={@id}
+      name="review-panel"
+      phx-mounted={JS.ignore_attributes("open")}
+      phx-click-away={JS.remove_attribute("open")}
+    >
+      <summary id={@summary_id} class={["cursor-pointer list-none", @class]}>
+        {@title} <.icon name="hero-chevron-down-mini" class="size-4" />
+      </summary>
+      <div class={["review-panel booth-panel", @width]}>{render_slot(@inner_block)}</div>
+    </details>
+    """
+  end
+
+  attr :folders, :list, required: true
+
+  defp reevaluation_menu(assigns) do
+    ~H"""
+    <.panel
+      id="review-reevaluation-tools"
+      title="Reavaliar com IA"
+      class={queue_button(:quiet)}
+      width="w-60"
+    >
+      <button
+        :for={
+          {scope, label} <- [
+            {"unevaluated", "Só as que ela ainda não viu"},
+            {"pending", "Todas as pendentes"},
+            {"rejected", "As rejeitadas"}
+          ]
+        }
+        phx-click={
+          JS.push("reevaluate") |> JS.remove_attribute("open", to: "#review-reevaluation-tools")
+        }
+        phx-value-scope={scope}
+        class={["w-full", queue_button(:quiet)]}
+      >
+        {label}
+      </button>
+      <form
+        id="reeval-folder-form"
+        phx-change="reevaluate_folder"
+        class="mt-1 border-t border-white/8 px-2 py-2"
+      >
+        <label for="reeval-folder" class="mb-1 block text-body-sm text-ink-muted">Uma pasta</label>
+        <select
+          id="reeval-folder"
+          name="folder"
+          aria-label="Reavaliar com IA por pasta"
+          class="h-8 w-full rounded-md border border-white/8 bg-input px-2 text-body"
+        >
+          <option value="">Escolher</option>
+          <option :for={f <- @folders} value={f.key}>{f.display_name}</option>
+        </select>
+      </form>
+    </.panel>
+    """
+  end
+
+  attr :level, :atom, required: true
+  attr :items, :list, required: true
+  attr :selected, :any, required: true
+  attr :explain_high?, :boolean, required: true
+
+  defp group_header(assigns) do
+    ~H"""
+    <header class="sticky top-0 z-10 flex h-9 items-center gap-3 border-b border-white/8 bg-surface px-4">
+      <div class="grid w-9 shrink-0 place-items-center">
+        <.mark_box
+          :if={@level in [:high, :medium]}
+          checked={marked(@items, @selected)}
+          label={"Marcar #{if @level == :high, do: "alta", else: "média"} confiança (#{length(@items)})"}
+          phx-click={"select_#{@level}"}
+        />
+      </div>
+      <h2 class="flex min-w-0 items-center gap-2 text-body font-medium text-ink-secondary">
+        <%= if @level == :rejected do %>
+          Rejeitadas
+        <% else %>
+          Confiança <.confidence_chip level={@level} />
+        <% end %>
+        <span class="font-mono font-normal text-ink-muted">{length(@items)}</span>
+        <span :if={@level in [:low, nil]} class="font-normal text-ink-muted">confira uma a uma</span>
+      </h2>
+      <button
+        :if={@level == :high and Enum.any?(@items, &explanation/1)}
+        type="button"
+        phx-click="toggle_explanations"
+        class={["ml-auto", queue_button(:quiet)]}
+      >
+        {if @explain_high?, do: "Esconder o que a IA disse", else: "Ver o que a IA disse"}
+      </button>
+    </header>
+    """
+  end
+
+  attr :s, :map, required: true
+  attr :tab, :atom, required: true
+  attr :selected?, :boolean, required: true
+  attr :editing, :string, default: nil
+  attr :return_focus, :string, default: nil
+  attr :explain?, :boolean, required: true
+  attr :folders, :list, required: true
+  attr :playing_track_id, :string, default: nil
+
+  defp suggestion(assigns) do
+    ~H"""
+    <.suggestion_card
+      id={@s.id}
+      type={if @tab == :classifications, do: :classification, else: :rename}
+      status={@s.status}
+      selected={@selected?}
+      auditing={@tab == :auditoria}
+      editing={@editing == @s.id}
+      return_focus={@return_focus == @s.id}
+      artist={artist_of(@s.track)}
+      title={card_title(@s.track)}
+      from={if @tab != :classifications, do: @s.from_filename}
+      to={if @tab == :classifications, do: @s.to_genre_folder, else: @s.to_filename}
+      from_folder={@s.track && @s.track.genre_folder}
+      rationale={if @explain?, do: explanation(@s)}
+      alert={if @tab != :classifications, do: audit_alert(@s.reason)}
+      apply_error={if @tab != :auditoria and @s.status == :pending, do: @s.error}
+      folders={@folders}
+      audio_src={~p"/audio/#{@s.track_id}"}
+      track_id={@s.track_id}
+      track_path={TrackNavigation.from_review(@s.track_id, @tab)}
+      playing?={@s.track_id == @playing_track_id}
+      cover_src={cover_src(@s.track)}
+    >
+      <:action :if={@tab == :renames and @s.status == :pending}>
+        <button
+          phx-click="reevaluate_one"
+          phx-value-id={@s.id}
+          aria-label={"Reavaliar com IA: #{card_title(@s.track)}"}
+          title="Reavaliar com IA"
+          class={queue_button(:quiet)}
+        >
+          Reavaliar
+        </button>
+      </:action>
+      <:action :if={@tab == :auditoria}>
+        <button
+          phx-click="re_resolve"
+          phx-value-id={@s.id}
+          aria-label={"Consultar Soundcharts: #{card_title(@s.track)}"}
+          data-confirm="Re-resolver gasta chamadas da cota Soundcharts. Continuar?"
+          disabled={not Beatgrid.Integrations.configured?(:soundcharts)}
+          class={queue_button(:quiet)}
+        >
+          Consultar Soundcharts
+        </button>
+        <.integration_gate key={:soundcharts} />
+      </:action>
+      <:decision :if={@tab == :auditoria}>
+        <button
+          phx-click="dismiss_audit"
+          phx-value-id={@s.id}
+          aria-label={"Ignorar alerta: #{card_title(@s.track)}"}
+          class={queue_button(:soft)}
+        >
+          Ignorar alerta
+        </button>
+      </:decision>
+      <:removal :if={@tab == :auditoria}>
+        <button
+          phx-click="quarantine"
+          phx-value-id={@s.id}
+          aria-label={"Mover para a quarentena: #{card_title(@s.track)}"}
+          data-confirm="Mover esta faixa para _Quarantine no disco?"
+          class={queue_button(:danger)}
+        >
+          Mover para a quarentena
+        </button>
+      </:removal>
+    </.suggestion_card>
+    """
+  end
+
+  # A classification keeps the AI's phrase in `reason`; a rename, in `rationale`.
+  defp explanation(%MoveSuggestion{reason: reason}), do: reason
+  defp explanation(%{rationale: rationale}), do: rationale
 
   attr :selected, :any, required: true
   attr :renames, :list, required: true
@@ -771,48 +862,40 @@ defmodule BeatgridWeb.ReviewLive do
     assigns = assign(assigns, changes: renames ++ moves)
 
     ~H"""
-    <details
+    <.panel
       id="review-batch-preview"
-      phx-mounted={JS.ignore_attributes("open")}
-      class="mt-2 border-t border-white/8 pt-2"
+      summary_id="review-batch-summary"
+      title="Conferir lote"
+      class={queue_button(:soft)}
+      width="w-[42.5rem]"
     >
-      <summary
-        id="review-batch-summary"
-        class="w-fit cursor-pointer rounded-sm text-body font-semibold text-primary-soft"
-      >
-        Conferir lote
-      </summary>
       <ul
         aria-label="Alterações selecionadas para aplicar no disco"
-        class="mt-2 max-h-40 divide-y divide-white/8 overflow-y-auto overscroll-contain"
+        class="divide-y divide-white/8"
       >
         <li
           :for={{s, path, action, destination} <- @changes}
           id={"batch-item-#{s.id}"}
-          class="grid items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+          class="flex items-center gap-3 py-2"
         >
-          <div class="min-w-0">
-            <p class="text-body font-semibold text-ink [overflow-wrap:anywhere]">
-              {card_title(s.track)}
+          <div class="min-w-0 flex-1 font-mono text-body leading-[18px] [overflow-wrap:anywhere]">
+            <p class="text-ink-muted">{path}</p>
+            <p class="text-ink">
+              <span class="font-sans text-body-sm text-ink-muted">{action}</span> {destination}
             </p>
-            <p class="font-mono text-body-sm text-ink-muted [overflow-wrap:anywhere]">{path}</p>
           </div>
-          <p class="min-w-0 text-body text-ink-secondary">
-            <span class="block text-caption text-ink-muted">{action}</span>
-            <span class="font-mono [overflow-wrap:anywhere]">{destination}</span>
-          </p>
           <button
             type="button"
             phx-click="remove_from_batch"
             phx-value-id={s.id}
             aria-label={"Retirar do lote: #{path} · #{action} #{destination}"}
-            class="booth-feedback w-fit rounded-md px-2 py-1.5 text-body font-medium text-ink-secondary hover:bg-input hover:text-ink"
+            class={queue_button(:quiet)}
           >
-            Retirar do lote
+            Retirar
           </button>
         </li>
       </ul>
-    </details>
+    </.panel>
     """
   end
 
@@ -824,7 +907,7 @@ defmodule BeatgridWeb.ReviewLive do
     assigns = assign(assigns, :next, next)
 
     ~H"""
-    <div id="review-empty" class="rounded-xl border border-white/8 bg-surface px-4 py-4">
+    <div id="review-empty" class="px-4 py-5">
       <h2 class="text-body-lg font-semibold text-ink">
         {case @tab do
           :renames -> "Nenhuma renomeação pendente"
@@ -870,19 +953,12 @@ defmodule BeatgridWeb.ReviewLive do
       patch={@path}
       aria-current={@active && "page"}
       class={[
-        "booth-feedback booth-press flex min-w-0 flex-col items-center justify-center gap-1 border-b-2 px-2 py-2 text-body-sm font-medium sm:flex-row sm:gap-2 sm:px-3",
-        @active && "border-primary bg-surface text-primary",
+        "booth-feedback booth-press flex items-center gap-1.5 border-b-2 px-3 py-2 text-body font-medium whitespace-nowrap",
+        @active && "border-primary text-primary-soft",
         !@active && "border-transparent text-ink-muted hover:text-ink"
       ]}
     >
-      {@label}
-      <span class={[
-        "rounded-full px-1.5 py-px font-mono text-[10px]",
-        @active && "bg-primary/20 text-primary-soft",
-        !@active && "bg-white/8 text-ink-muted"
-      ]}>
-        {@count}
-      </span>
+      {@label} <span class="font-mono">{@count}</span>
     </.link>
     """
   end
@@ -894,31 +970,48 @@ defmodule BeatgridWeb.ReviewLive do
   # batches stay listed here so the reversal outlives the message.
   defp applied_batches(assigns) do
     ~H"""
-    <details class="max-w-full rounded-md border border-white/10 bg-input px-3 py-2">
-      <summary class="cursor-pointer text-body font-medium text-ink-secondary">
-        Últimos lotes aplicados
-      </summary>
-      <ul
-        aria-label="Lotes aplicados recentemente"
-        class="booth-panel mt-2 divide-y divide-white/5 desk:max-h-28 desk:overflow-y-auto"
-      >
-        <li :for={b <- @batches} class="flex items-center justify-between gap-3 py-1.5">
-          <p class="text-body-sm text-ink-secondary">
-            {b.count} {if b.count == 1, do: "alteração", else: "alterações"} · {format_batch_at(b.at)}
-          </p>
+    <.panel id="review-batches" title="Lotes aplicados" class={queue_button(:quiet)} width="w-[28rem]">
+      <ul aria-label="Lotes aplicados recentemente" class="divide-y divide-white/8">
+        <li :for={b <- @batches} class="flex items-center justify-between gap-3 py-2">
+          <div class="min-w-0">
+            <p class="text-body-lg leading-[18px] font-semibold text-ink">{batch_changes(b.kinds)}</p>
+            <p class="text-body-sm leading-4 text-ink-muted">
+              {if b.by_ai?, do: "A IA guardou sozinha", else: "Você aplicou"} {format_batch_at(b.at)}
+            </p>
+          </div>
           <button
             :if={b.undoable?}
             phx-click="undo"
             phx-value-batch={b.batch_id}
-            class="text-body-sm font-semibold text-primary hover:underline"
+            class={queue_button(:soft)}
           >
-            Desfazer
+            Desfazer {b.left} {if b.left == 1, do: "alteração", else: "alterações"}
           </button>
-          <span :if={not b.undoable?} class="text-caption text-ink-faint">desfeito</span>
+          <span :if={not b.undoable?} class="text-body-sm text-ink-faint">desfeito</span>
         </li>
       </ul>
-    </details>
+    </.panel>
     """
+  end
+
+  defp batch_changes(kinds) do
+    changes =
+      for {kind, what} <- [
+            rename: "de nome",
+            move: "de pasta",
+            tag: "de tag",
+            quarantine: "para a quarentena"
+          ],
+          count = kinds[kind],
+          do: {count, what}
+
+    [{count, what} | rest] = changes
+    first = "#{count} #{if count == 1, do: "mudança", else: "mudanças"} #{what}"
+
+    case Enum.map(rest, fn {count, what} -> "#{count} #{what}" end) do
+      [] -> first
+      others -> Enum.join([first | Enum.drop(others, -1)], ", ") <> " e " <> List.last(others)
+    end
   end
 
   attr :toast, :any, required: true
@@ -929,26 +1022,29 @@ defmodule BeatgridWeb.ReviewLive do
       id="review-toast"
       role="status"
       class={[
-        "mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 desk:mb-0 desk:shrink-0",
+        "flex min-h-8 items-center gap-3 rounded-md border pr-0.5 pl-3",
         toast_frame(@toast)
       ]}
     >
-      <p class="text-body-sm text-ink">{toast_message(@toast)}</p>
+      <p class="text-body text-ink">{toast_message(@toast)}</p>
       <%!-- Desfazer sits well clear of ✕: they used to be 12px apart, and missing
             the target dismissed the only reversal the screen offered. --%>
-      <div class="flex items-center gap-6">
+      <div class="flex items-center gap-4">
         <button
           :if={match?({:applied, _}, @toast)}
           phx-click="undo"
           phx-value-batch={elem(@toast, 1).batch_id}
-          class={["text-body-sm font-semibold hover:underline", toast_accent(@toast)]}
+          class={[
+            "rounded-sm px-2 py-1 text-body font-semibold hover:underline",
+            toast_accent(@toast)
+          ]}
         >
           Desfazer
         </button>
         <button
           phx-click="dismiss_toast"
           aria-label="Fechar aviso"
-          class="text-ink-muted hover:text-ink text-body-sm"
+          class="grid size-7 place-items-center rounded-sm text-ink-muted hover:text-ink"
         ><.icon name="hero-x-mark" class="size-4" /></button>
       </div>
     </div>
@@ -1028,20 +1124,16 @@ defmodule BeatgridWeb.ReviewLive do
   defp re_resolve_toast(:budget_exhausted), do: {:budget_exhausted, %{}}
   defp re_resolve_toast(_other), do: {:error, :re_resolve}
 
-  defp reeval_btn,
-    do:
-      "booth-feedback booth-press rounded-md border border-white/10 bg-input px-2.5 py-1.5 text-[12px] text-ink-secondary hover:text-ink"
-
-  defp reeval_label(%{status: :error}), do: "Falha ao enfileirar a re-avaliação."
-  defp reeval_label(%{status: :queued}), do: "Re-avaliando com IA — na fila…"
+  defp reeval_label(%{status: :error}), do: "A reavaliação não entrou na fila. Tente de novo."
+  defp reeval_label(%{status: :queued}), do: "IA reavaliando, na fila…"
 
   defp reeval_label(%{status: :running, done: d, total: t}),
-    do: "Re-avaliando com IA — #{d}/#{t}…"
+    do: "IA reavaliando, #{d} de #{t}"
 
   defp reeval_label(%{status: :done, updated: u}),
-    do: "Re-avaliação concluída — #{u} atualizada(s)."
+    do: "Reavaliação concluída: #{u} #{if u == 1, do: "atualizada", else: "atualizadas"}."
 
-  defp reeval_label(_), do: "Re-avaliando com IA…"
+  defp reeval_label(_), do: "IA reavaliando…"
 
   defp reeval_pct(%{done: d, total: t}) when is_integer(t) and t > 0, do: round(d / t * 100)
   defp reeval_pct(_), do: 0

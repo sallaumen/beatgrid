@@ -4,6 +4,7 @@ defmodule Beatgrid.Operations.OperationQuery do
   import Ecto.Query
 
   alias Beatgrid.Operations.Operation
+  alias Beatgrid.Organization.MoveSuggestion
   alias Beatgrid.Repo
 
   @type list_opt ::
@@ -37,16 +38,19 @@ defmodule Beatgrid.Operations.OperationQuery do
 
   @doc """
   The most recent disk-writing batches, newest first, with what a review screen
-  needs to offer an undo: how many rows the batch moved and whether any of them
-  are still applied. Gain batches are excluded — the Painel owns those and
-  restores them from its own backups.
+  needs to offer an undo: what the batch changed, how many of those changes would
+  still come back (`left`) and whether the AI filed it with nobody asking. Gain
+  batches are excluded — the Painel owns those and restores them from its own backups.
   """
   @spec recent_batches(keyword()) :: [
           %{
             batch_id: Ecto.UUID.t(),
             count: non_neg_integer(),
+            kinds: %{atom() => pos_integer()},
+            left: non_neg_integer(),
             at: DateTime.t(),
-            undoable?: boolean()
+            undoable?: boolean(),
+            by_ai?: boolean()
           }
         ]
   def recent_batches(opts \\ []) do
@@ -54,12 +58,21 @@ defmodule Beatgrid.Operations.OperationQuery do
 
     Operation
     |> where([o], o.kind in ^@review_kinds)
+    # An automatic filing keeps the batch of the run that suggested it. "Aplicar" opens its own.
+    |> join(:left, [o], s in MoveSuggestion,
+      on: s.id == o.suggestion_id and s.batch_id == o.batch_id
+    )
     |> group_by([o], o.batch_id)
-    |> select([o], %{
+    |> select([o, s], %{
       batch_id: o.batch_id,
       count: count(o.id),
       at: max(o.inserted_at),
-      applied: filter(count(o.id), o.status == :applied)
+      left: filter(count(o.id), o.status == :applied),
+      by_ai?: count(s.id) > 0,
+      rename: filter(count(o.id), o.kind == :rename),
+      move: filter(count(o.id), o.kind == :move),
+      tag: filter(count(o.id), o.kind == :tag),
+      quarantine: filter(count(o.id), o.kind == :quarantine)
     })
     |> order_by([o],
       desc_nulls_last: max(o.recorded_order),
@@ -69,7 +82,12 @@ defmodule Beatgrid.Operations.OperationQuery do
     |> limit(^limit)
     |> Repo.all()
     |> Enum.map(fn row ->
-      row |> Map.delete(:applied) |> Map.put(:undoable?, row.applied > 0)
+      {kinds, batch} = Map.split(row, @review_kinds)
+
+      Map.merge(batch, %{
+        kinds: Map.reject(kinds, fn {_kind, count} -> count == 0 end),
+        undoable?: batch.left > 0
+      })
     end)
   end
 

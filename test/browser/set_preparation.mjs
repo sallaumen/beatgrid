@@ -86,8 +86,10 @@ async function reorderFromRow(page) {
   await connected(page);
   const row = page.locator('#set-track-' + track);
   const position = row.locator('#set-position-' + track);
-  await position.focus();
-  // The bare arrows walk the records and leave the order alone.
+  // The bare arrows enter the list from the page, walk the records and leave the order alone.
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'set-position-' + track);
   await page.keyboard.press('ArrowDown');
   assert.equal(await page.evaluate(() => document.activeElement.closest('li').dataset.position), '2');
   await page.keyboard.press('ArrowUp');
@@ -526,6 +528,15 @@ for (const [name, engine] of engines) {
       await context.close();
       console.log(name, width + '×' + height, 'set picker, passage map and focus, transition selection, position, return, recording search, title editing and one-line naming passed');
     }
+    // A finger has no hover: what waits for the mouse on the desk is there from the start.
+    const deck = await browser.newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
+    const page = await deck.newPage();
+    await page.goto(base + '/set/' + set);
+    await connected(page);
+    for (const control of ['#set-trio-1 button', 'input[data-select]']) {
+      assert.equal(await page.locator(control).first().evaluate(el => getComputedStyle(el).opacity), '1', control + ' by touch');
+    }
+    await deck.close();
   } finally {
     await browser.close();
   }
