@@ -142,19 +142,15 @@ defmodule Beatgrid.RescueTest do
       %{track: track, path: path}
     end
 
-    test "a file another program tagged can be deleted again, and stays the same import", ctx do
+    test "a file another program tagged is known again, and stays the same import", ctx do
       File.write!(ctx.path, "original take, tagged by another program")
-      version = Library.deletion_version(ctx.track)
-      assert {:error, :source_changed} = Library.prepare_deletion(ctx.track, version)
+      refute Library.known_bytes?(ctx.track, Library.FileInfo.sha256(ctx.path))
 
       assert {:ok, read} = Rescue.reread(ctx.track)
       assert read.content_sha256 == ctx.track.content_sha256
       assert read.file_size_bytes == File.stat!(ctx.path).size
       assert read.tag_title == "Título revisto"
-
-      assert {:ok, prompt} = Library.prepare_deletion(read, Library.deletion_version(read))
-      assert {:ok, _} = Library.hard_delete(read, prompt)
-      refute File.exists?(ctx.path)
+      assert Library.known_bytes?(read, Library.FileInfo.sha256(ctx.path))
     end
 
     test "beats of bytes that are gone are measured again, known bytes keep theirs", ctx do
@@ -179,13 +175,26 @@ defmodule Beatgrid.RescueTest do
       assert %{beat_times_ms: nil, bpm_detected: nil} = Library.Tracks.get(ctx.track.id)
     end
 
-    test "a later change is refused until it is read too", ctx do
+    test "a later change is not known until it is read too", ctx do
       File.write!(ctx.path, "original take, tagged by another program")
       assert {:ok, read} = Rescue.reread(ctx.track)
       File.write!(ctx.path, "something else")
+      refute Library.known_bytes?(read, Library.FileInfo.sha256(ctx.path))
+    end
 
-      assert {:error, :source_changed} =
-               Library.prepare_deletion(read, Library.deletion_version(read))
+    test "checking a broken file the DJ repaired elsewhere clears what the scan said of it",
+         ctx do
+      scanned = %{quality_issues: [:corrupt], integrity_status: :corrupt}
+      {:ok, broken} = Library.Tracks.update(ctx.track, scanned)
+      File.write!(ctx.path, "damaged, and still so")
+      assert {:ok, %{integrity_status: :corrupt} = broken} = Rescue.check(broken)
+      assert Library.Health.blocking_problem(broken) == :corrupt
+
+      File.write!(ctx.path, "repaired in another program")
+      assert {:ok, repaired} = Rescue.check(broken)
+      assert Library.Health.blocking_problem(repaired) == nil
+      assert repaired.duration_ms == 180_020
+      refute Library.known_bytes?(repaired, Library.FileInfo.sha256(ctx.path))
     end
 
     test "another recording, a damaged or absent file and a link are not taken in", ctx do
@@ -1208,11 +1217,9 @@ defmodule Beatgrid.RescueTest do
       File.write!(file, "the-fake-audio")
       assert {:error, :copy_changed} = Rescue.adopt(ctx.ghost, :quarantine, ctx.twin.id)
       assert File.read!(file) == "the-fake-audio"
-      assert Library.Tracks.get(ctx.twin.id).content_sha256 == inspected
       refute File.exists?(Path.join(root(), ctx.ghost.rel_path))
 
-      # Only the DJ's own request to read that file again takes the new bytes in.
-      assert {:ok, _} = Rescue.reread(Library.Tracks.get(ctx.twin.id))
+      # Choosing it again, after being told it changed, is for the bytes there now.
       assert {:ok, _} = Rescue.adopt(ctx.ghost, :quarantine, ctx.twin.id)
       assert File.read!(Path.join(root(), ctx.ghost.rel_path)) == "the-fake-audio"
     end
@@ -1445,10 +1452,10 @@ defmodule Beatgrid.RescueTest do
       assert {:ok, checked} = Rescue.check(ghost)
       assert %{integrity_status: :ok, content_sha256: nil} = checked
 
-      assert {:error, :source_changed} =
+      assert {:error, :different_take} =
                Library.prepare_deletion(checked, Library.deletion_version(checked))
 
-      assert {:error, :source_changed} = Library.hard_delete(checked)
+      assert {:error, :different_take} = Library.hard_delete(checked)
       assert File.read!(path) == "different recording"
       assert File.read!(ctx.conflict) == "conflict-audio"
     end

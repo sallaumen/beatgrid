@@ -26,6 +26,7 @@ defmodule BeatgridWeb.TrackDeletionTest do
           rel_path: "take.mp3",
           filename: "take.mp3",
           file_size_bytes: 4,
+          duration_ms: 180_000,
           content_sha256: FileInfo.sha256(path),
           analyzed_at: ~U[2026-01-01 00:00:00Z]
         )
@@ -49,11 +50,12 @@ defmodule BeatgridWeb.TrackDeletionTest do
       assert {File.read(path), Tracks.get(track.id) != nil} == {{:ok, "BBBB"}, true}
       assert render(view) =~ "Nada foi apagado"
 
-      # A retry must not turn the stale title into consent for the replacement.
+      # A retry must not turn the stale title into consent for a file of another length.
+      stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 240_000}} end)
+
       view |> element(prepare) |> render_click()
       refute has_element?(view, "[role=alertdialog]")
       assert render(view) =~ "Nada foi apagado"
-      assert render(view) =~ "Ler este arquivo de novo"
       assert render(view) =~ "mova a faixa para a quarentena"
       assert File.read!(path) == "BBBB"
       assert Tracks.get(track.id)
@@ -97,7 +99,7 @@ defmodule BeatgridWeb.TrackDeletionTest do
     end
   end
 
-  test "the DJ reads a file another program changed, and can delete it", %{
+  test "the warning says another program changed the file, and the DJ can still delete it", %{
     conn: conn,
     tmp_dir: root
   } do
@@ -112,24 +114,17 @@ defmodule BeatgridWeb.TrackDeletionTest do
         content_sha256: FileInfo.sha256(path)
       )
 
-    File.write!(path, "tagged")
+    stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 180_000}} end)
     {:ok, view, _} = live(conn, ~p"/track/#{track.id}")
     prepare = "#prepare-delete-#{track.id}"
     view |> element(prepare) |> render_click()
-    refute has_element?(view, "[role=alertdialog]")
-
-    stub(Beatgrid.Audio.IntegrityCheckerMock, :check, fn _ -> :ok end)
-    stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 240_000}} end)
-    view |> element("#reread-file") |> render_click()
-    assert render(view) =~ "Pode ser outra gravação"
-    view |> element(prepare) |> render_click()
-    refute has_element?(view, "[role=alertdialog]")
-
-    stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 180_000}} end)
-    view |> element("#reread-file") |> render_click()
-    assert render(view) =~ "Arquivo lido"
-    view |> element(prepare) |> render_click()
     assert has_element?(view, "[role=alertdialog]", "take.mp3")
+    refute has_element?(view, "[role=alertdialog]", "Este arquivo mudou fora do app")
+    view |> element("#cancel-delete") |> render_click()
+
+    File.write!(path, "tagged")
+    view |> element(prepare) |> render_click()
+    assert has_element?(view, "[role=alertdialog]", "Este arquivo mudou fora do app")
     view |> element("button[phx-click=delete_track]") |> render_click()
     refute File.exists?(path)
   end

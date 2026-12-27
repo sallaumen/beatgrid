@@ -7,10 +7,21 @@ defmodule BeatgridWeb.DeletionPrompt do
     do: "O caminho contém um link ou sai da biblioteca. Confira a pasta da faixa."
 
   def error_message(reason) when reason in [:source_missing, :source_changed],
+    do: "Nada foi apagado: a faixa ou o arquivo mudou agora há pouco. Confira e tente de novo."
+
+  def error_message(:different_take),
     do:
-      "Nada foi apagado: o arquivo ou a faixa mudou desde a última conferência. Se outro programa gravou nele, abra a faixa e use “Ler este arquivo de novo”. Para tirar da biblioteca sem apagar, mova a faixa para a quarentena."
+      "Nada foi apagado: este arquivo não é o que o app conhece e pode ser outra gravação. Para tirar da biblioteca, mova a faixa para a quarentena."
 
   def error_message(_reason), do: "Não foi possível apagar a faixa."
+
+  defp consequence(%{file: :absent}),
+    do: "O arquivo não foi encontrado. Só o registro será apagado. Isso não tem volta."
+
+  defp consequence(%{changed?: true}),
+    do: "Este arquivo mudou fora do app. Ele sai do disco e não tem volta."
+
+  defp consequence(_prompt), do: "O arquivo sai do disco e não tem volta."
 
   attr :prompt, :map, required: true
   attr :event, :string, required: true
@@ -48,11 +59,7 @@ defmodule BeatgridWeb.DeletionPrompt do
           {@prompt.rel_path}
         </p>
         <p id="delete-consequence" class="mt-2 text-body text-ink-secondary">
-          <%= if @prompt.file == :absent do %>
-            O arquivo não foi encontrado. Só o registro será apagado. Isso não tem volta.
-          <% else %>
-            O arquivo sai do disco e não tem volta.
-          <% end %>
+          {consequence(@prompt)}
         </p>
         <div class="mt-5 flex flex-wrap justify-end gap-3">
           <button

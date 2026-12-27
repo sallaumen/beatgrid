@@ -6,7 +6,7 @@ defmodule Beatgrid.Library do
   reflects and edits it. It owns library initialization and the file-moving
   primitives (relocate, quarantine) that back the organization workflow.
   """
-  alias Beatgrid.{BoothQueue, Gold, Operations, Repo, Tagging}
+  alias Beatgrid.{Audio, BoothQueue, Gold, Operations, Repo, Tagging}
   alias Beatgrid.Imports.PlaylistMatches
 
   alias Beatgrid.Library.{
@@ -21,6 +21,7 @@ defmodule Beatgrid.Library do
     Tracks
   }
 
+  alias Beatgrid.Rescue.SameTake
   alias Beatgrid.YouTube.TitleParser
 
   @structural_dirs ["_Inbox", "_Quarantine"]
@@ -357,15 +358,20 @@ defmodule Beatgrid.Library do
           token: String.t(),
           title: String.t() | nil,
           artist: String.t() | nil,
-          file: :absent | {tuple(), String.t()}
+          file: :absent | {tuple(), String.t()},
+          changed?: boolean()
         }
 
-  @doc "Pin the selected catalogue entry and disk bytes before displaying the warning."
+  @doc """
+  Pin the selected catalogue entry and disk bytes before displaying the warning. `changed?`
+  says the bytes are not the ones the app last saw, and the warning has to say so.
+  """
   @spec prepare_deletion(Track.t(), term()) :: {:ok, deletion()} | {:error, term()}
   def prepare_deletion(%Track{} = track, version) do
     with :ok <- check_deletion(track, version),
          :ok <- check_deletion(Tracks.get(track.id), version),
-         {:ok, file} <- deletion_file(track) do
+         {:ok, file} <- deletion_file(track),
+         {:ok, changed?} <- changed_elsewhere(track, file) do
       {:ok,
        %{
          id: track.id,
@@ -374,7 +380,8 @@ defmodule Beatgrid.Library do
          artist: track.tag_artist,
          version: version,
          token: Uniq.UUID.uuid7(),
-         file: file
+         file: file,
+         changed?: changed?
        }}
     end
   end
@@ -393,7 +400,25 @@ defmodule Beatgrid.Library do
          (is_binary(indexed) and is_nil(written) and Operations.wrote_unrecorded?(track.id)))
   end
 
-  # A new warning must never silently adopt an external replacement as its own baseline.
+  # Another program may have tagged this recording, or put another one in its place. Only the
+  # length tells them apart here, so a file of another length is never offered.
+  defp changed_elsewhere(_track, :absent), do: {:ok, false}
+
+  defp changed_elsewhere(track, {_stamp, digest}) do
+    cond do
+      known_bytes?(track, digest) -> {:ok, false}
+      keeps_length?(track) -> {:ok, is_binary(track.content_sha256)}
+      true -> {:error, :different_take}
+    end
+  end
+
+  defp keeps_length?(track) do
+    case Audio.read_metadata(abs_path(track.rel_path)) do
+      {:ok, %{duration_ms: ms}} -> SameTake.same_length?(track.duration_ms, ms)
+      {:error, _unreadable} -> false
+    end
+  end
+
   defp deletion_file(track) do
     with {:ok, stamp} <- deletion_stamp(track), do: deletion_identity(track, stamp)
   end
@@ -402,12 +427,8 @@ defmodule Beatgrid.Library do
     with :ok <- FileInfo.check_library_root(library_root()), do: {:ok, :absent}
   end
 
-  # Successful decoding only establishes playability. A new arrival in a
-  # vacated path needs a recorded identity before we can even offer deletion.
   defp deletion_identity(track, stamp) do
-    digest = FileInfo.sha256(abs_path(track.rel_path))
-
-    with true <- known_bytes?(track, digest),
+    with digest when is_binary(digest) <- FileInfo.sha256(abs_path(track.rel_path)),
          {:ok, ^stamp} <- deletion_stamp(track) do
       {:ok, {stamp, digest}}
     else
@@ -456,11 +477,14 @@ defmodule Beatgrid.Library do
 
   def hard_delete(%Track{}, _invalid), do: {:error, :source_changed}
 
-  @doc "Immediate removal for callers without a separate prompt."
+  @doc "Immediate removal for callers without a separate prompt, of bytes the app knows."
   @spec hard_delete(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def hard_delete(%Track{} = track) do
-    with {:ok, prompt} <- prepare_deletion(track, deletion_version(track)),
-         do: hard_delete(track, prompt)
+    case prepare_deletion(track, deletion_version(track)) do
+      {:ok, %{changed?: true}} -> {:error, :source_changed}
+      {:ok, prompt} -> hard_delete(track, prompt)
+      {:error, _reason} = error -> error
+    end
   end
 
   defp delete_confirmed(track, version, file) do

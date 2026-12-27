@@ -581,6 +581,24 @@ defmodule BeatgridWeb.RescueLiveTest do
       assert has_element?(view, "#arquivo-#{ctx.ghost.id}", "Esta cópia mudou")
     end
 
+    test "a copy another program tagged is refused once, read again, and then swapped", ctx do
+      {:ok, view, _} = live(ctx.conn, ~p"/resgate")
+      view |> element(ctx.open) |> render_click()
+      File.write!(root_path(ctx.copy.rel_path), "tagged elsewhere")
+      view |> element("[data-swap-confirm]") |> render_click()
+      assert has_element?(view, "#arquivo-#{ctx.ghost.id}", "Esta cópia mudou no disco")
+      assert Tracks.get(ctx.copy.id).status == :present
+
+      # Its beats are measured again before the two takes can be compared.
+      view |> element(ctx.open) |> render_click()
+      refute has_element?(view, "[data-swap-confirm]")
+      {:ok, _} = Tracks.update(Tracks.get(ctx.copy.id), %{beat_times_ms: ctx.copy.beat_times_ms})
+      send(view.pid, :reload_census)
+      view |> element("[data-swap-confirm]") |> render_click()
+      assert has_element?(view, "#resolvida-#{ctx.ghost.id}", "A cópia assumiu o lugar")
+      assert File.read!(root_path(ctx.ghost.rel_path)) == "tagged elsewhere"
+    end
+
     test "a matching grid with a manual mark at the new end cannot be confirmed", ctx do
       cues = [%{"ms" => 169_000, "type" => "cue"}]
       {:ok, _} = Tracks.update(ctx.ghost, %{cue_points: cues})

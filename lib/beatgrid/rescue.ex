@@ -66,13 +66,30 @@ defmodule Beatgrid.Rescue do
         unchecked
 
       verdict ->
-        with {:ok, updated} <- Tracks.update_reading(track, integrity_attrs(verdict)) do
+        reading = verdict |> integrity_attrs() |> with_header(track)
+
+        with {:ok, updated} <- Tracks.update_reading(track, reading) do
           broadcast({:integrity_checked, updated.id})
           # The receipt of a swap lives only in the caller's copy.
           {:ok, %{updated | adoption_id: track.adoption_id}}
         end
     end
   end
+
+  # The last scan could not read this file, and it plays now: somebody repaired it outside the
+  # app. Its bytes stay unknown, so a warning to delete it still says that it changed.
+  defp with_header(%{integrity_status: :ok} = reading, track) do
+    if :corrupt in track.quality_issues do
+      abs_path(track.rel_path)
+      |> FileInfo.audio_facts()
+      |> Map.drop([:content_sha256, :file_size_bytes])
+      |> Map.merge(reading)
+    else
+      reading
+    end
+  end
+
+  defp with_header(reading, _track), do: reading
 
   defp judge(track) do
     with {:error, :enoent} = missing <- @adapter.check(abs_path(track.rel_path)) do
@@ -84,9 +101,9 @@ defmodule Beatgrid.Rescue do
   end
 
   @doc """
-  Takes in a file another program changed, such as new tags from Serato, so the app can delete
-  it or repair with it again. It must decode to the end and keep the length the catalogue
-  knows: a file of another length may be another recording, and stays refused.
+  Takes in a file another program changed, such as new tags from Serato, so the app can repair
+  with it again. It must decode to the end and keep the length the catalogue knows: a file of
+  another length may be another recording, and stays refused.
 
   The tags here stay as they are, and `content_sha256` still names the bytes first catalogued,
   which is how importing the original again finds this track.
@@ -324,8 +341,18 @@ defmodule Beatgrid.Rescue do
 
     with :ok <- quiet_for_swap(),
          %{} = candidate <- Enum.find(candidates(ghost), chosen) || {:error, :no_candidate},
-         do: adopt_copy(ghost, candidate)
+         do: ghost |> adopt_copy(candidate) |> read_changed(candidate.track)
   end
+
+  # The DJ chose the copy as it was listed, so this swap is refused. The copy is read as it is
+  # now, and choosing it again is for these bytes.
+  defp read_changed({:error, :copy_changed}, %Track{id: id}) do
+    with %Track{} = copy <- Tracks.get(id) || {:error, :source_missing},
+         {:ok, _read} <- reread(copy),
+         do: {:error, :copy_changed}
+  end
+
+  defp read_changed(result, _copy), do: result
 
   @doc "Binds the locked copy to the row, path and digest the DJ compared."
   @spec adopt_compared(Track.t(), Ecto.UUID.t(), String.t(), String.t() | nil) ::
@@ -335,7 +362,7 @@ defmodule Beatgrid.Rescue do
     # retire_copy rechecks this exact snapshot and the measured bytes under lock.
     with :ok <- quiet_for_swap(),
          %Track{status: :present, rel_path: ^rel, content_sha256: ^sha} = copy <- Tracks.get(id) do
-      adopt_copy(ghost, %{source: :library, rel: rel, track: copy})
+      ghost |> adopt_copy(%{source: :library, rel: rel, track: copy}) |> read_changed(copy)
     else
       {:error, _} = error -> error
       _ -> {:error, :copy_changed}
