@@ -32,9 +32,9 @@ defmodule BeatgridWeb.WhatsNew do
           </li>
           <li>
             <div>
-              <.link navigate={~p"/"}>Onda da faixa</.link>
+              <.link navigate={~p"/"}>Prévia da faixa</.link>
               <p>
-                J ou K abre a onda. Espaço toca a prévia. Na mesma faixa, as setas recuam ou avançam 10 s.
+                J ou K muda de linha. Espaço toca a prévia. Na mesma faixa, as setas recuam ou avançam 10 s.
               </p>
             </div>
             <kbd>← →</kbd>

@@ -22,15 +22,28 @@ try {
   // J starts at the top of an untouched list and follows a scroll.
   await page.keyboard.press('j');
   assert.equal((await cursor()).index, 0);
-  // The keys open the wave of their row; a mouse never moves the rows under it.
-  const waveHeight = n => page.locator('[data-row]').nth(n).locator('.lib-wave').evaluate(el => el.clientHeight);
-  await page.waitForFunction(() => document.querySelector('[data-row] .lib-wave').clientHeight > 70);
-  await page.locator('[data-row]').nth(2).locator('.lib-wave').click();
+  // A click moves the cursor to its row and the keys go on from there.
+  await page.locator('[data-row]').nth(2).locator('.lib-length').click();
   assert.equal((await cursor()).index, 2);
-  await page.waitForFunction(() => document.querySelector('[data-row] .lib-wave').clientHeight === 30);
-  assert.equal(await waveHeight(2), 30);
   await page.keyboard.press('k');
   await page.keyboard.press('k');
+  // The arrows walk ten seconds inside the record that plays, from its own row only.
+  const skipped = await page.evaluate(() => {
+    const audio = document.getElementById('player-audio');
+    const [first, second] = [...document.querySelectorAll('[data-row]')].map(row => row.dataset.row);
+    let at = 30;
+    Object.defineProperties(audio, {currentTime: {configurable: true, get: () => at, set: to => { at = to; }}, duration: {configurable: true, value: 180}});
+    const press = key => document.body.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
+    const src = Object.getOwnPropertyDescriptor(Element.prototype, 'getAttribute').value;
+    const places = [];
+    for (const playing of [first, second]) {
+      audio.getAttribute = name => name === 'src' ? `/audio/${playing}` : src.call(audio, name);
+      for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowLeft']) { press(key); places.push(at); }
+    }
+    for (const own of ['currentTime', 'duration', 'getAttribute']) delete audio[own];
+    return places;
+  });
+  assert.deepEqual(skipped, [40, 30, 20, 20, 20, 20]);
   const scrollTo = top => page.locator('#library-rows').evaluate((pane, y) => { pane.scrollTop = y; }, top);
   await scrollTo(1200);
   await page.keyboard.press('j');

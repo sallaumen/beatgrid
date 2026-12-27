@@ -1645,11 +1645,9 @@ defmodule BeatgridWeb.LibraryLive do
           </script>
           <script :type={Phoenix.LiveView.ColocatedHook} name=".LibraryKeys">
             import {glideRows, rowPlaces} from "@/js/glide.js"
-            import {mountLibraryWaves} from "@/js/library_waves.js"
             export default {
               mounted() {
                 this.pane = this.el.closest("#library-rows");
-                this.waves = mountLibraryWaves(this.el, this.pane);
                 this.rows = () => Array.from(this.el.querySelectorAll("[data-row]"));
                 // The table leaves the page while a search matches nothing; the pane keeps the cursor.
                 if (this.pane.libraryCursor) this.setCursor(this.pane.libraryCursor, false);
@@ -1701,7 +1699,11 @@ defmodule BeatgridWeb.LibraryLive do
                   } else if (key === "x") {
                     this.pushEvent("toggle_select", {id: this.cursor});
                   } else if (key === "arrowleft" || key === "arrowright") {
-                    if (!this.waves.skip(this.cursor, key === "arrowleft" ? -10 : 10)) return;
+                    // Only inside the record that plays, from its own row.
+                    const audio = document.getElementById("player-audio");
+                    if (!audio?.getAttribute("src")?.startsWith(`/audio/${this.cursor}`)) return;
+                    const to = audio.currentTime + (key === "arrowleft" ? -10 : 10);
+                    audio.currentTime = Math.max(0, Math.min((audio.duration || 0) - 1, to));
                   } else if (event.key === " " && !target.closest("button, a")) {
                     rows[index].querySelector(".cover-preview button")?.click();
                   } else {
@@ -1765,13 +1767,7 @@ defmodule BeatgridWeb.LibraryLive do
               },
               setCursor(id, reveal) {
                 this.cursor = this.pane.libraryCursor = id;
-                // The keys open the wave of their row. Under a mouse the rows stay where they are.
-                if (reveal) this.opened = id;
-                else if (this.opened !== id) this.opened = null;
-                for (const row of this.rows()) {
-                  if (row.dataset.row === id) row.dataset.cursor = this.opened ? "open" : "";
-                  else delete row.dataset.cursor;
-                }
+                for (const row of this.rows()) row.toggleAttribute("data-cursor", row.dataset.row === id);
                 if (reveal) document.getElementById(`library-track-${id}`)?.scrollIntoView({block: "nearest"});
               },
               // A patch rewrites the rows: put the cursor back on its track.
@@ -1781,7 +1777,6 @@ defmodule BeatgridWeb.LibraryLive do
               },
               updated() {
                 if (this.cursor) this.setCursor(this.cursor, false);
-                this.waves.refresh();
                 const {reference, referenceId} = this.el.dataset;
                 if (reference === this.asked) return;
                 // The record asked about takes the middle and the others gather around it.
@@ -1795,7 +1790,6 @@ defmodule BeatgridWeb.LibraryLive do
               },
               destroyed() {
                 this.cancelSeam();
-                this.waves.destroy();
                 window.removeEventListener("keydown", this.onKey);
                 this.el.removeEventListener("click", this.onClick, true);
               }
@@ -2301,13 +2295,8 @@ defmodule BeatgridWeb.LibraryLive do
           <span>Vão</span><span>Ela sai</span><span>A outra entra</span>
         </div>
         <span :if={@mixing?} class="lib-length text-right">Dur.</span>
-        <div :if={!@mixing?} class="lib-sound lib-ruler">
-          <span :for={minute <- 0..3} style={"left:#{minute * 20}%"} aria-hidden="true">
-            {minute}:00
-          </span>
-          <div class="lib-length">
-            <.sort_header field={:duration} label="Duração" sort={@sort} align="right" />
-          </div>
+        <div :if={!@mixing?} class="lib-length">
+          <.sort_header field={:duration} label="Duração" sort={@sort} align="right" />
         </div>
         <.sort_header field={:bpm} label="BPM" sort={@sort} align="right" />
         <.sort_header field={:key} label="Tom" sort={@sort} />
@@ -2499,13 +2488,9 @@ defmodule BeatgridWeb.LibraryLive do
           reading={@seams[track.id]}
           open={open?}
         />
-        <span
-          :if={@mixing?}
-          class="lib-length text-right font-mono text-body-sm tabular-nums text-ink-secondary"
-        >
+        <span class="lib-length text-right font-mono text-body-sm tabular-nums text-ink-secondary">
           {length_label(track)}
         </span>
-        <.row_wave :if={!@mixing?} track={track} />
         <span class="lib-tempo text-right font-mono text-body text-primary">
           <span :if={pitch && elem(pitch, 0) != :original} class="text-ink-secondary">
             {if elem(pitch, 0) == :half, do: "½", else: "2×"}
@@ -2698,47 +2683,6 @@ defmodule BeatgridWeb.LibraryLive do
       <span class="lib-fader-lane" aria-hidden="true"></span>
     </div>
     """
-  end
-
-  # The ruler of every wave in the table (RULER_MS in library_waves.js).
-  @ruler_ms 300_000
-
-  attr :track, :map, required: true
-
-  # The recording itself in the row, in its folder's color. The hook draws it; the length is
-  # text, at the point where the sound ends.
-  defp row_wave(assigns) do
-    ~H"""
-    <div
-      class="lib-sound"
-      style={[
-        "--at:#{min(1.0, (@track.duration_ms || 0) / ruler_ms())};",
-        if(@track.genre_folder, do: "color:#{folder_color(@track.genre_folder)}", else: "")
-      ]}
-    >
-      <div
-        id={"library-wave-#{@track.id}"}
-        phx-update="ignore"
-        class="lib-wave"
-        aria-hidden="true"
-        data-src={"/audio/#{@track.id}"}
-        data-levels={wave_path(@track)}
-        data-ms={@track.duration_ms || 0}
-        data-marks={wave_marks(@track)}
-      >
-      </div>
-      <span class="lib-length">{length_label(@track)}</span>
-    </div>
-    """
-  end
-
-  defp ruler_ms, do: @ruler_ms
-
-  defp wave_marks(track) do
-    Jason.encode!(
-      for %{"ms" => ms, "type" => type} = mark <- track.cue_points || [],
-          do: %{ms: ms, type: type, label: mark["label"]}
-    )
   end
 
   defp length_label(%{duration_ms: ms}) when is_integer(ms) and ms > 0, do: format_ms(ms)
