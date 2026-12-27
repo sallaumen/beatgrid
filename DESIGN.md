@@ -413,8 +413,10 @@ be rounder, it becomes a full pill or a circle — there is nothing in between.
   One per view ("Importar", "Salvar", "Aplicar").
 - **Quiet:** `input` bg + hairline border (white/8–10), `ink-muted`/`ink-secondary`
   text; hover brightens the text to `ink`, background stays.
-- **Confirm tint ("Marcar"):** green at 12% bg + 30% border + green text; when
-  selected, flips to solid green with near-black (#0b0c10) text.
+- **Mark box:** the checkbox of a list that is marked and then applied, 18px at `xs`
+  radius. Empty it is a hairline on `input`; marked it flips to solid green with a
+  near-black (#0b0c10) check, and a group marked in part shows a dash. Rows, groups
+  and the whole queue use the same box in the same column.
 - **Danger tint:** coral at 10% bg + coral text, hover 20%; a rejected state is
   solid coral with white text.
 - **Disabled:** `opacity-40`, no color change.
@@ -546,6 +548,18 @@ fader's slope through the one that asked, which stays in the middle of the scree
 `?` in the booth draws each key on the control it moves, a small `deep` cap with
 `ink-secondary` lettering, and one line at the foot says what no control can.
 A new booth shortcut enters both through `assets/js/dj/booth_keys.js`.
+
+### The review queue
+Revisão reads from the surest group down, so the confidence chip leads the group and
+no row repeats it. A row holds two ways out, the mark and Rejeitar. Editar and Reavaliar
+come with the mouse or the keyboard, and stay in sight on a touch screen. Only one
+filled button exists at a time: nothing marked, none; a name being edited, its Salvar.
+- **Names side by side.** The current name sits over the proposed one, and what stays
+  keeps its column (`BeatgridWeb.NameDiff`). A long name breaks both lines at the same word.
+- **Panels hang from the bar.** Applied batches and the batch about to go open over the
+  list, which never moves. Escape or a click elsewhere closes them.
+- **The AI's reason** shows where it helps to decide, and waits behind one click in the
+  surest group.
 
 ### Covers
 Album art at `sm` (7px) radius (≤60px) or `2xl` (14px) above; fallback is a

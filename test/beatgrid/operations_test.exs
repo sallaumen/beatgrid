@@ -175,7 +175,10 @@ defmodule Beatgrid.OperationsTest do
       # Newest first: the DJ undoes what he just did, not what he did an hour ago.
       assert first.batch_id == newer
       assert first.count == 2
+      assert first.kinds == %{move: 1, tag: 1}
+      assert first.left == 2
       assert first.undoable?
+      refute first.by_ai?
       assert second.batch_id == older
       assert second.count == 1
     end
@@ -188,7 +191,24 @@ defmodule Beatgrid.OperationsTest do
 
       assert [only] = Operations.recent_batches(limit: 5)
       assert only.batch_id == batch
+      assert only.left == 0
       refute only.undoable?
+    end
+
+    test "says how many changes would still come back from a batch undone in part" do
+      batch = Uniq.UUID.uuid7()
+
+      [first | _] =
+        for _ <- 1..3 do
+          {:ok, op} =
+            Operations.record(%{track_id: insert(:track).id, kind: :rename, batch_id: batch})
+
+          op
+        end
+
+      {:ok, _} = first |> Ecto.Changeset.change(status: :undone) |> Beatgrid.Repo.update()
+
+      assert [%{count: 3, left: 2, undoable?: true}] = Operations.recent_batches(limit: 5)
     end
 
     test "legacy same-second batches fall back to the original batch_id order" do

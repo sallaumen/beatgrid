@@ -9,6 +9,7 @@ defmodule BeatgridWeb.ReviewLiveApplyTest do
 
   alias Beatgrid.Library.{NameSync, Tracks}
   alias Beatgrid.{Operations, Organization}
+  alias Beatgrid.Organization.ClassificationAI
 
   setup :set_mox_global
   setup :isolate_library_root
@@ -78,6 +79,11 @@ defmodule BeatgridWeb.ReviewLiveApplyTest do
     assert Tracks.get(mtrack.id).rel_path == "MPB/song.mp3"
     assert Operations.count(status: :applied) == 3
 
+    # The batch says it was the DJ, even though the AI had suggested the folder.
+    assert has_element?(view, "#review-batches li", "1 mudança de nome, 1 de pasta e 1 de tag")
+    assert has_element?(view, "#review-batches li", "Você aplicou")
+    assert has_element?(view, "#review-batches button[phx-click=undo]", "Desfazer 3 alterações")
+
     # undo from the toast: same enqueue → run → broadcast cycle
     view |> element("#review-toast button[phx-click=undo]") |> render_click()
 
@@ -90,6 +96,43 @@ defmodule BeatgridWeb.ReviewLiveApplyTest do
     assert Tracks.get(mtrack.id).rel_path == "_Inbox/song.mp3"
     assert NameSync.get(rename.id).status == :undone
     assert Operations.count(status: :undone) == 3
+  end
+
+  @tag :tmp_dir
+  test "a batch the AI filed alone says so, and its undo says how much comes back", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB")
+    stub(Beatgrid.Tagging.Mock, :write_genre, fn _path, _genre -> :ok end)
+    File.write!(Path.join(root, "_Inbox/sozinha.mp3"), "x")
+    track = insert(:track, rel_path: "_Inbox/sozinha.mp3", filename: "sozinha.mp3")
+
+    expect(Beatgrid.AI.Mock, :complete, fn _prompt, _schema, _opts ->
+      {:ok,
+       %{
+         "classifications" => [
+           %{"index" => 1, "folder" => "mpb", "confidence" => 0.97, "rationale" => "claro"}
+         ]
+       }}
+    end)
+
+    assert %{auto_filed: 1} = ClassificationAI.reclassify(tracks: [track])
+
+    {:ok, view, _html} = live(conn, ~p"/revisao")
+    assert has_element?(view, "#review-batches li", "A IA guardou sozinha")
+
+    view
+    |> element("#review-batches button[phx-click=undo]", "Desfazer 2 alterações")
+    |> render_click()
+
+    assert render(view) =~ "Desfazendo"
+    assert [job] = all_enqueued(worker: Beatgrid.Workers.UndoBatchWorker)
+    assert :ok = perform_job(Beatgrid.Workers.UndoBatchWorker, job.args)
+
+    assert has_element?(view, "#review-toast", "2 alterações desfeitas")
+    assert Tracks.get(track.id).rel_path == "_Inbox/sozinha.mp3"
+    assert File.exists?(Path.join(root, "_Inbox/sozinha.mp3"))
   end
 
   @tag :tmp_dir

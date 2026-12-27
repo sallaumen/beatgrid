@@ -246,7 +246,11 @@ defmodule Beatgrid.Organization.ClassificationAITest do
 
       assert %{auto_filed: 2} = ClassificationAI.reclassify(tracks: tracks)
       assert Enum.map(tracks, &Tracks.get(&1.id).tag_genre) == ["MPB", "MPB"]
-      assert [%{batch_id: batch, undoable?: true}] = Operations.recent_batches()
+
+      assert [%{batch_id: batch, undoable?: true, by_ai?: true, kinds: kinds}] =
+               Operations.recent_batches()
+
+      assert kinds == %{move: 2, tag: 2}
 
       assert {:ok, %{failed: 0}} = Operations.undo_batch(batch)
 
