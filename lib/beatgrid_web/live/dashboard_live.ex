@@ -382,18 +382,16 @@ defmodule BeatgridWeb.DashboardLive do
                 title="Mapa do acervo"
                 class={"lg:col-span-full" <> if(@chart != "genres", do: " desk:max-xl:hidden", else: "")}
               >
-                <p :if={@tempo_map != %{}} class="mb-2 text-body-sm text-ink-muted">
-                  Um ponto por faixa, pela pasta e pelo BPM. Espaço vazio é o que falta.
-                  <span :if={@without_bpm > 0}>
-                    <span class="font-mono tabular-nums">{@without_bpm}</span> sem BPM fora do mapa.
-                  </span>
-                </p>
                 <table :if={@genres != []} class="w-full table-fixed">
                   <caption class="sr-only">Faixas por gênero e andamento</caption>
                   <thead class="text-body-sm text-ink-muted">
                     <tr>
-                      <th scope="col" class="w-40 pb-1 text-left font-medium">
-                        Faixas no acervo
+                      <th
+                        scope="col"
+                        class="w-40 pb-1 pr-2 text-right font-mono text-caption font-medium"
+                      >
+                        <span class="sr-only">Faixas no acervo</span>
+                        <span aria-hidden="true">BPM</span>
                       </th>
                       <th scope="col" class="pb-1 font-medium">
                         <span class="sr-only">Andamento em BPM</span>
@@ -403,10 +401,9 @@ defmodule BeatgridWeb.DashboardLive do
                           </span>
                         </span>
                       </th>
-                      <th scope="col" class="w-14 pb-1 text-right font-medium">Lacunas</th>
                     </tr>
                   </thead>
-                  <tbody class="divide-y divide-white/6">
+                  <tbody>
                     <tr :for={{key, n} <- @genres}>
                       <% folder = @folders_by_key[key] %>
                       <% label = if folder, do: folder.display_name, else: key %>
@@ -419,7 +416,7 @@ defmodule BeatgridWeb.DashboardLive do
                           <span class="flex min-w-0 items-baseline gap-2">
                             <span
                               title={label}
-                              class="min-w-0 flex-1 break-words text-body text-ink-secondary underline decoration-white/30 underline-offset-2 group-hover:text-ink"
+                              class="min-w-0 flex-1 break-words text-body text-ink-secondary underline-offset-2 group-hover:text-ink group-hover:underline"
                             >
                               {label}
                             </span>
@@ -450,20 +447,15 @@ defmodule BeatgridWeb.DashboardLive do
                           <% end %>
                         </div>
                       </td>
-                      <td class="py-0.5 text-right desk:py-0">
-                        <.link
-                          :if={folder}
-                          patch={folder_path(key, @tempo_floor, @chart_param)}
-                          aria-label={"Lacunas de #{folder.display_name}: #{saved_label(Map.get(@gap_counts, key, 0))}"}
-                          class="booth-feedback inline-flex min-h-8 min-w-10 items-center justify-end gap-1 rounded-md px-1 text-body-sm font-medium text-primary-soft hover:bg-input hover:underline"
-                        >
-                          <span class="font-mono tabular-nums">{Map.get(@gap_counts, key, 0)}</span>
-                          <.icon name="hero-arrow-right-mini" class="size-4 shrink-0" />
-                        </.link>
-                      </td>
                     </tr>
                   </tbody>
                 </table>
+                <p
+                  :if={@tempo_map != %{} and @without_bpm > 0}
+                  class="mt-2 text-body-sm text-ink-muted"
+                >
+                  <span class="font-mono tabular-nums">{@without_bpm}</span> sem BPM fora do mapa
+                </p>
                 <.empty :if={@genres == []} />
               </.panel>
 
