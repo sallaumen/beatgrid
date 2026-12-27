@@ -1444,7 +1444,6 @@ defmodule BeatgridWeb.LibraryLive do
           :if={@reference}
           reference={@reference}
           filters={@filters}
-          count={@total}
           reading={@seams[@reference.id]}
         />
         <datalist id="library-tag-options">
@@ -2288,12 +2287,8 @@ defmodule BeatgridWeb.LibraryLive do
           </div>
         </div>
         <span class="lib-release">Álbum</span>
-        <div :if={@reference} class="lib-fader lib-fader-scale" aria-hidden="true">
-          <span>−{@reach}%</span><span>0</span><span>+{@reach}%</span>
-        </div>
-        <div :if={@reference} class="lib-gap lib-gap-head" title="Batidas sem voz">
-          <span>Vão</span><span>Ela sai</span><span>A outra entra</span>
-        </div>
+        <span :if={@reference} class="lib-fader" aria-hidden="true"><span class="text-right">±</span></span>
+        <span :if={@reference} class="lib-gap" title="Batidas sem voz entre uma e outra">Vão</span>
         <span :if={@mixing?} class="lib-length text-right">Dur.</span>
         <div :if={!@mixing?} class="lib-length">
           <.sort_header field={:duration} label="Duração" sort={@sort} align="right" />
@@ -2598,8 +2593,6 @@ defmodule BeatgridWeb.LibraryLive do
 
   attr :reference, :map, required: true
   attr :filters, :map, required: true
-  attr :count, :integer, required: true
-
   attr :reading, :any, required: true
 
   defp reference_bar(assigns) do
@@ -2618,9 +2611,6 @@ defmodule BeatgridWeb.LibraryLive do
         </span>
         <span :if={@reading && is_nil(@reading.out_beats)} class="block text-body-sm text-ink-muted">Sem medida da última voz da referência.</span>
       </p>
-      <span role="status" class="font-mono text-body-sm tabular-nums text-ink-secondary">
-        {max(@count - 1, 0)} {if @count == 2, do: "faixa", else: "faixas"}
-      </span>
       <div role="group" aria-label="Alcance do pitch" class="lib-segments">
         <button
           :for={span <- ~w(6 10 16)}
@@ -2674,7 +2664,7 @@ defmodule BeatgridWeb.LibraryLive do
     ~H"""
     <div class="lib-fader" style={"--at:#{@at}"}>
       <span class="lib-fader-label">
-        {@label}<span class="block text-caption text-ink-muted">BPM</span><span class="sr-only">{case @pulse do
+        {@label}<span class="sr-only"> BPM{case @pulse do
           :half -> " em relação à metade do andamento da referência"
           :double -> " em relação ao dobro do andamento da referência"
           :original -> " em relação à referência"
@@ -2696,7 +2686,7 @@ defmodule BeatgridWeb.LibraryLive do
     |> String.replace_suffix(" dB", "")
   end
 
-  defp key_legend(reference) do
+  defp key_legend(nil) do
     [
       {"J K", "linha"},
       {"0–9", "nota"},
@@ -2707,8 +2697,12 @@ defmodule BeatgridWeb.LibraryLive do
       {"R", "o que casa"},
       {"S", "pôr no set"},
       {"Espaço", "prévia"}
-    ] ++ if(reference, do: [{"P", "ouvir a emenda"}], else: [])
+    ]
   end
+
+  # Around a reference, only the keys that choose the next record.
+  defp key_legend(_reference),
+    do: [{"J K", "linha"}, {"P", "ouvir a emenda"}, {"R", "o que casa"}, {"S", "pôr no set"}]
 
   defp filter_action_class,
     do:

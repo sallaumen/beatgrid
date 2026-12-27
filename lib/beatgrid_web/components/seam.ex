@@ -131,23 +131,6 @@ defmodule BeatgridWeb.Seam do
     ~H"""
     <span :if={@reading && is_nil(@reading.to_ms)} class="sr-only">Referência</span>
     <b :if={!@reading || @reading.to_ms} class="lib-gap-value">{number(@reading)}</b>
-    <span :if={@reading && is_nil(@reading.to_ms)}></span>
-    <span
-      class="lib-gap-side"
-      data-side="out"
-      data-unknown={is_nil(@reading[:out_beats])}
-      aria-hidden="true"
-    >
-      <i style={extent(@reading[:out_beats])}></i>
-    </span>
-    <span
-      class="lib-gap-side"
-      data-side="in"
-      data-unknown={@reading && @reading.to_ms && is_nil(@reading.in_beats)}
-      aria-hidden="true"
-    >
-      <i style={extent(@reading[:in_beats])}></i>
-    </span>
     """
   end
 
@@ -313,7 +296,4 @@ defmodule BeatgridWeb.Seam do
     estimate = if reading.estimated?, do: "cerca de ", else: ""
     "#{estimate}#{reading.gap_beats} #{unit} sem voz"
   end
-
-  defp extent(nil), do: "width:0"
-  defp extent(beats), do: "width:#{Float.round(max(0.0, 32 - beats) * 100 / 32, 2)}%"
 end
