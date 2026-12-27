@@ -1063,6 +1063,54 @@ test("stopping the record a brake leaves for one that has not started is still a
   assert.deepEqual(passed, [])
 })
 
+// Deck A holds a decoded record that ran out, and B plays.
+async function besideEndedRecord(t, name) {
+  const rig = await engineRig(t), {ctx, engine, a, b, run, track} = rig
+  decode(t, ctx)
+  for (const el of [a, b]) {
+    el.duration = 30
+    // As in the HTML spec: PLAY on an element that reached its end starts it over.
+    const play = el.play
+    el.play = () => { if (el.ended) el.currentTime = 0; return play.call(el) }
+  }
+  const [over, live] = ["r1", "r2"].map(src => ({...track(`${src}-${name}`), src, duration_ms: 30_000}))
+  for (const record of [over, live]) await loadPeaks(record.id, record.src, ctx)
+  engine.loadDeck("a", over, {autoplay: true})
+  await Promise.resolve()
+  Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("ended"))
+  engine.loadDeck("b", live, {autoplay: true})
+  await Promise.resolve()
+  run(2000)
+  assert.equal(engine.programDeck(), "b")
+  return {...rig, over, play: async ms => { for (let at = 0; at < ms; at += 100) { await Promise.resolve(); run(100) } }}
+}
+
+for (const type of ["cut", "fade", "brake"]) {
+  test(`a ${type} into a record left at its end starts it over`, async t => {
+    const {engine, play} = await besideEndedRecord(t, type)
+    assert.ok(engine.fireManual(type).ok)
+    await play(9000)
+    assert.equal(engine.programDeck(), "a")
+    assert.ok(engine.decks.a.positionMs() > 5000 && engine.decks.a.positionMs() < 10_000, `A is at ${engine.decks.a.positionMs()} ms`)
+  })
+}
+
+test("a passage into an ended record, called off before it starts, leaves the queue's entry point alone", async t => {
+  const {engine, a, over, play} = await besideEndedRecord(t, "called-off")
+  const starts = a.play
+  a.play = () => new Promise(() => Object.assign(a, {paused: false, ended: false, currentTime: 0}))
+  assert.ok(engine.fireManual("fade").ok)
+  assert.equal(engine.cancelTransition().ok, true)
+  a.play = starts
+  await play(500)
+  engine.armHint({track: over, source_track_id: engine.decks.b.trackId, transition: {type: "cut", to_ms: 12_000}})
+  assert.ok(engine.fireHint().ok)
+  await play(1000)
+  assert.equal(engine.programDeck(), "a")
+  assert.ok(Math.abs(engine.decks.a.positionMs() - 13_000) < 200, `A is at ${engine.decks.a.positionMs()} ms`)
+})
+
 test("the fader opens before the next record of the set takes the deck that ran out", async t => {
   let next = null
   const {engine, a, run, track} = await onAir(t, 9, {deckFreed: ({deck}) => deck === "a" && next && engine.armHint(next)})
