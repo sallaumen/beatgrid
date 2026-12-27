@@ -88,6 +88,30 @@ try {
   await page.keyboard.press('Escape');
   await mix.locator('.lib-seam').waitFor({state: 'detached'});
 
+  // A comparison over the reference opens in sight, where the DJ asked for it.
+  await page.goto(base + '/?view=mix&span=16&any_key=true');
+  await connected();
+  const asks = page.locator('#library-track-' + reference);
+  await asks.hover();
+  await asks.locator('.lib-refer').click();
+  await page.locator('#library-reference').waitFor();
+  await page.waitForTimeout(500);
+  const highest = await mix.evaluate(pane => {
+    const head = pane.querySelector('#library-table').firstElementChild.getBoundingClientRect().bottom;
+    return [...pane.querySelectorAll('[data-row]')].find(row => row.getBoundingClientRect().top >= head).dataset.row;
+  });
+  assert.notEqual(highest, reference);
+  await page.locator(`#library-track-${highest} button.lib-gap`).click();
+  await page.locator('#library-seam-' + highest).waitFor();
+  await page.waitForTimeout(300);
+  assert(await mix.evaluate(pane => {
+    const seam = pane.querySelector('.lib-seam').getBoundingClientRect(), box = pane.getBoundingClientRect();
+    const head = pane.querySelector('#library-table').firstElementChild.getBoundingClientRect();
+    return seam.top >= head.bottom - 1 && seam.bottom <= box.bottom + 1;
+  }), 'the whole comparison stays in the list');
+  await page.keyboard.press('Escape');
+  await mix.locator('.lib-seam').waitFor({state: 'detached'});
+
   // Typing 140 digit by digit in Mixagem keeps the selection.
   await page.goto(base + '/?view=mix');
   await connected();

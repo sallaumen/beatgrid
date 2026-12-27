@@ -6,6 +6,8 @@ const INK = '#eef0f5', INK2 = '#c4c7d0', MUTED = '#9498a6', FAINT = '#7d818c', G
 const SANS = '"Space Grotesk",system-ui,sans-serif', MONO = '"IBM Plex Mono",monospace'
 // The line heights that leave the wave its room under the key and tempo, and over a second line of name.
 const SHORT = 90, TALL = 120
+// A short set keeps waves the eye takes in at once, instead of four walls of colour.
+const HIGH = 300
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
 const pad2 = n => String(n).padStart(2, '0')
@@ -83,7 +85,7 @@ function layout(W, H, { left, right, labels, pad, breath }) {
   }
   // Only the interactive stage grows. Its backing canvases stay viewport-sized.
   H = Math.max(H, n * (labels + pad + (W > 1800 ? 100 : 54)))
-  const lineH = Math.min(560, H / n), top = (H - lineH * n) / 2
+  const lineH = Math.min(HIGH, H / n), top = (H - lineH * n) / 2
   const body = lineH - labels - pad, sky = lineH >= SHORT ? 20 : 12, relief = body - sky - 4
   const spaceAfter = (t, r) => t.gap || (t.turn && t !== r.at(-1))
   const gaps = r => r.filter(t => spaceAfter(t, r)).length
@@ -329,9 +331,10 @@ function showTip(i, s, x, y, keyboard) {
     <div class="facts"><span class="mono" style="color:var(--color-ink)">${clock(t.at + s, true)}</span><span class="mono">${mss(s)} / ${mss(t.dur)}</span><span><span class="dot" style="--c:${t.color}"></span>${esc(f?.[0] ?? 'Sem pasta')}</span></div>
     <div class="facts">${[t.camelot && fact('tom', t.camelot), t.bpm && fact('BPM', Math.round(t.bpm)), fact('energia', t.energy == null ? 'sem leitura' : t.energy.toFixed(2).replace('.', ',')), t.lufs != null && fact('LUFS', String(t.lufs).replace('-', '−')), t.gold && '<span style="color:var(--color-gold)">★ Selo Ouro</span>'].filter(Boolean).join('')}</div>
     <div class="act">${t.gone ? '<span class="bad">Este arquivo não toca. Conserte em Recuperação de arquivos.</span>' : keyboard ? '<kbd>enter</kbd> toca daqui · <kbd>shift</kbd> + <kbd>←</kbd> <kbd>→</kbd> anda 10 s' : 'Clique para tocar deste ponto'}</div>`
-  const w = tip.offsetWidth, h = tip.offsetHeight
+  // The player covers the window's foot: the tip ends where the portrait does.
+  const w = tip.offsetWidth, h = tip.offsetHeight, floor = el.getBoundingClientRect().bottom
   tip.style.left = clamp(x + 16 + w > innerWidth - 8 ? x - w - 16 : x + 16, 8, innerWidth - w - 8) + 'px'
-  const top = keyboard ? tipTop(buttons[i].getBoundingClientRect(), h, innerHeight) : clamp(y - h - 14, 8, innerHeight - h - 8)
+  const top = keyboard ? tipTop(buttons[i].getBoundingClientRect(), h, floor) : clamp(y - h - 14, 8, floor - h - 8)
   tip.style.top = top + 'px'
   tip.classList.add('show')
 }

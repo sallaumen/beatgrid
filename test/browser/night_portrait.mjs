@@ -60,6 +60,12 @@ try {
     await page.waitForFunction(() => document.querySelector('#player-audio').paused);
     await playButton('Tocar');
 
+    // With the player over the window's foot, a tip still ends inside the portrait.
+    await page.keyboard.press('ArrowRight');
+    await page.locator('#night-tip.show').waitFor();
+    assert(await page.evaluate(() => document.querySelector('#night-tip').getBoundingClientRect().bottom
+      <= document.querySelector('#night-portrait').getBoundingClientRect().bottom), 'the player hides the tip');
+
     // A record without its file says so and leaves the player alone.
     const src = await page.locator('#player-audio').getAttribute('src');
     await page.locator('.rec').nth(3).click();
