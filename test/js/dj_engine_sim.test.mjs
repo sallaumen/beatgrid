@@ -1023,6 +1023,233 @@ test("the next record is still loading when the one the room hears is over: it s
   assert.equal(engine.programDeck(), "b")
 })
 
+// The record the DJ asked for is still loading when the one the room hears is over.
+async function loadingAtTheEnd(t, callbacks) {
+  const rig = await onAir(t, 9, callbacks)
+  const {engine, a, b, run} = rig
+  engine.setAuto(true)
+  engine.setCrossfader(0)
+  b.readyState = 0
+  engine.playPause("b")
+  run(200)
+  Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("pause"))
+  a.dispatchEvent(new Event("ended"))
+  run(300)
+  return {...rig, async arrive() {
+    b.readyState = 4
+    b.dispatchEvent(new Event("canplay"))
+    await Promise.resolve()
+    run(500)
+  }, async goBack() { // the only record that works, on the side where the DJ left the fader
+    a.ended = false
+    a.currentTime = 0
+    engine.playPause("a")
+    await Promise.resolve()
+    run(500)
+  }}
+}
+
+for (const [what, fail] of [
+  ["hangs", () => {}],
+  ["breaks", ({b}) => { b.error = {code: 2}; b.dispatchEvent(new Event("error")) }],
+  ["is refused by the browser", async ({b, arrive}) => { b.play = () => Promise.reject(new Error("refused")); await arrive(); await null }],
+  ["is stopped by the DJ", ({engine}) => engine.playPause("b")],
+  ["hangs under the DJ's hand on the platter", ({engine}) => { engine.jogTouch("b", true); engine.jogTouch("b", false) }],
+]) {
+  test(`a record that ${what} before its first sound leaves the fader where the DJ had it`, async t => {
+    const rig = await loadingAtTheEnd(t), {engine} = rig
+    await fail(rig)
+    assert.equal(engine.snapshot().xfadePos, 0)
+    await rig.goBack()
+    assert.equal(engine.programDeck(), "a", "PLAY on the other record is heard")
+  })
+}
+
+test("a record that arrives after the DJ went back to the other one stays behind the fader", async t => {
+  const {engine, arrive, goBack} = await loadingAtTheEnd(t)
+  await goBack()
+  await arrive()
+  assert.deepEqual([engine.snapshot().xfadePos, engine.programDeck()], [0, "a"])
+})
+
+const another = {id: "another", src: "r3", title: "another", duration_ms: 30_000, bpm: 100, markers: []}
+for (const [what, meanwhile] of [
+  ["PLAY twice on the record that is loading", ({engine}) => { engine.playPause("b"); engine.playPause("b") }],
+  ["CUE on it, then PLAY", ({engine}) => { engine.cueButton("b", true); engine.cueButton("b", false); engine.playPause("b") }],
+  ["CUE held on it, and PLAY keeps it going", ({engine}) => {
+    for (const pressed of [true, false, true]) engine.cueButton("b", pressed)
+    engine.playPause("b")
+  }],
+  ["another record in its place", ({engine}) => { engine.playPause("b"); engine.loadDeck("b", another); engine.playPause("b") }],
+  ["it breaks, and the DJ plays another", ({engine, b}) => {
+    b.error = {code: 2}
+    b.dispatchEvent(new Event("error"))
+    b.error = null
+    engine.loadDeck("b", another)
+    engine.playPause("b")
+  }],
+  ["CUE held on the other one", async ({engine, a, run}) => {
+    a.ended = false
+    a.currentTime = engine.decks.a.cueMs / 1000
+    engine.cueButton("a", true)
+    await Promise.resolve()
+    assert.equal(engine.decks.a.cueState, "preview")
+  }],
+  ["the other one again, to its end", async ({a, goBack}) => {
+    await goBack()
+    Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+    for (const said of ["pause", "ended"]) a.dispatchEvent(new Event(said))
+  }],
+]) {
+  test(`the room is empty and the next record is loading: ${what}. The first to sound is heard`, async t => {
+    const rig = await loadingAtTheEnd(t), {engine} = rig
+    await meanwhile(rig)
+    rig.run(100)
+    assert.equal(engine.snapshot().xfadePos, 0)
+    await rig.arrive()
+    assert.deepEqual([engine.snapshot().xfadePos, engine.programDeck()], [1, "b"])
+  })
+}
+
+for (const [what, hand] of [
+  ["stopped it", ({engine}) => engine.playPause("a")],
+  ["holds its platter", ({engine}) => engine.jogTouch("a", true)],
+  ["stopped it, and stopped the one loading before that", ({engine}) => { for (const id of ["b", "a", "b"]) engine.playPause(id) }],
+]) {
+  test(`the DJ went back to the other record and ${what}: a record that arrives then stays behind the fader`, async t => {
+    const rig = await loadingAtTheEnd(t), {engine} = rig
+    await rig.goBack()
+    hand(rig)
+    await rig.arrive()
+    assert.deepEqual([engine.decks.b.audible(), engine.snapshot().xfadePos], [true, 0])
+  })
+}
+
+test("CUE held on the record that arrived, and PLAY keeps it going: the room hears it", async t => {
+  const {engine, b, run} = await loadingAtTheEnd(t)
+  engine.playPause("b")
+  b.readyState = 4
+  engine.cueButton("b", true)
+  await Promise.resolve()
+  assert.deepEqual([engine.decks.b.cueState, engine.decks.b.audible(), engine.snapshot().xfadePos], ["preview", true, 0])
+  engine.playPause("b")
+  run(300)
+  assert.equal(engine.programDeck(), "b")
+})
+
+for (const closed of [false, true]) {
+  test(`the last record ends while another, asked for before its last PLAY, still loads: ${closed ? "the DJ closed that one, and it stays out" : "the room hears it when it arrives"}`, async t => {
+    const over = [], {engine, a, b, run} = await onAir(t, 9, {trackEnded: e => over.push(e.trackId)})
+    engine.setAuto(true)
+    engine.setCrossfader(0)
+    b.readyState = 0
+    engine.playPause("b")
+    for (let i = 0; i < 2; i++) engine.playPause("a")
+    await Promise.resolve()
+    if (closed) for (const at of [1, 0]) engine.setCrossfader(at)
+    run(200)
+    assert.equal(engine.snapshot().activeDeck, "a")
+    Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+    for (const said of ["pause", "ended"]) a.dispatchEvent(new Event(said))
+    assert.deepEqual([engine.snapshot().xfadePos, engine.snapshot().activeDeck, over], [0, "b", []])
+    b.readyState = 4
+    b.dispatchEvent(new Event("canplay"))
+    await Promise.resolve()
+    run(300)
+    assert.deepEqual([engine.snapshot().xfadePos, engine.programDeck()], closed ? [0, null] : [1, "b"])
+  })
+}
+
+for (const [arrives, first] of [[false, false], [true, false], [true, true]]) {
+  test(`a scratch pad on a record that is loading, pressed ${first ? "before" : "after"} the other ends: ${arrives ? "it is heard when it arrives" : "the fader goes back, and the other record can be heard"}`, async t => {
+    globalThis.AudioWorkletNode = class extends SimNode {
+      constructor(context) { super(context, "worklet"); this.port = {close() {}, postMessage() {}} }
+    }
+    t.after(() => { delete globalThis.AudioWorkletNode })
+    const rig = await loadingAtTheEnd(t), {engine, a, ctx, run} = rig
+    const own = {...another, id: `under the pad ${arrives} ${first}`} // the page keeps what it decodes
+    if (first) await rig.goBack()
+    engine.playPause("b")
+    engine.loadDeck("b", own)
+    engine.playPause("b")
+    decode(t, ctx)
+    await loadPeaks(own.id, own.src, ctx)
+    assert.ok(engine.startAutoScratch("b", "baby").ok)
+    run(100)
+    if (first) {
+      Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+      for (const said of ["pause", "ended"]) a.dispatchEvent(new Event(said))
+    }
+    engine.stopAutoScratch("b")
+    run(100)
+    assert.equal(engine.snapshot().xfadePos, 0)
+    await (arrives ? rig.arrive() : rig.goBack())
+    assert.equal(engine.programDeck(), arrives ? "b" : "a")
+  })
+}
+
+test("a record that arrives after the DJ moved the fader leaves it there", async t => {
+  const {engine, arrive} = await loadingAtTheEnd(t)
+  engine.setCrossfader(.4)
+  engine.setCrossfader(0)
+  await arrive()
+  assert.equal(engine.snapshot().xfadePos, 0)
+})
+
+test("a resting MIDI fader does not take the opening from a record that is loading", async t => {
+  const {engine, arrive} = await loadingAtTheEnd(t)
+  engine.setCrossfader(1 / 127, 1 / 127)
+  await arrive()
+  assert.deepEqual([engine.snapshot().xfadePos, engine.programDeck()], [1, "b"])
+})
+
+test("CUE on a record that was loading does not open the fader to the preview", async t => {
+  const {engine, b, run} = await loadingAtTheEnd(t)
+  engine.cueButton("b", true)
+  engine.cueButton("b", false)
+  b.readyState = 4
+  b.dispatchEvent(new Event("canplay"))
+  engine.cueButton("b", true)
+  await Promise.resolve()
+  run(300)
+  assert.deepEqual([engine.decks.b.cueState, engine.decks.b.audible(), engine.snapshot().xfadePos], ["preview", true, 0])
+})
+
+test("a hand on the platter of a record that is loading: it is heard once it plays", async t => {
+  const {engine, arrive} = await loadingAtTheEnd(t)
+  engine.jogTouch("b", true)
+  engine.jogTouch("b", false)
+  await arrive()
+  assert.equal(engine.programDeck(), "b")
+})
+
+test("a record prepared from its waveform opens the fader when it sounds, not before", async t => {
+  const {engine, a, b, ctx, run, track} = await onAir(t)
+  engine.loadDeck("b", track("read from its waveform")) // the page keeps what it decodes
+  engine.setAuto(true)
+  engine.setCrossfader(0)
+  let decoded
+  ctx.decodeAudioData = () => new Promise(resolve => { decoded = resolve })
+  t.after(() => { delete ctx.decodeAudioData })
+  t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(8)))
+  engine.cueTo("b", 5_000)
+  engine.playPause("b")
+  run(100)
+  Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("ended"))
+  for (let i = 0; i < 9; i++) await null
+  run(300)
+  assert.equal(engine.snapshot().xfadePos, 0)
+  assert.ok(decoded, "the waveform is being read")
+  decoded(stereoRecord())
+  for (let i = 0; i < 9; i++) await null
+  run(300)
+  assert.ok(engine.decks.b.entry)
+  assert.equal(engine.programDeck(), "b")
+  assert.equal(b.error, null)
+})
+
 test("a fader the DJ moved after the end answers every MIDI step while the hand holds the platter", async t => {
   const {engine, a, run} = await onAir(t)
   engine.setAuto(true)
