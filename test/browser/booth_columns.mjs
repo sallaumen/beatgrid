@@ -58,6 +58,9 @@ try {
   await page.keyboard.press("Shift+?")
   const caps = await page.locator("#dj-keys .dj-keymark").allTextContents()
   for (const cap of ["E", "⇧E", "A", "/", "← →"]) assert.ok(caps.includes(cap), `the ${cap} key shows on the booth: ${caps}`)
+  const said = await page.locator("#dj-keys li:not(.sr-only) kbd").allTextContents()
+  assert.deepEqual(said, ["T", "W", "X", "N", ",", ".", "0", "?"], "the bar repeats no key drawn on its control")
+  assert.equal(await page.locator("#dj-keys li").count(), 12, "a screen reader still hears every key")
   await map.blur() // on the map the arrows seek
   const fader = () => page.locator("#dj-xfader").inputValue()
   const rest = await fader()
