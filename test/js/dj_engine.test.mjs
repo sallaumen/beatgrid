@@ -2073,6 +2073,26 @@ for (const auto of [true, false]) {
   })
 }
 
+for (const [what, before, after, at] of [
+  ["PLAY started the other record again", () => {}, e => e.playPause("a"), 0],
+  ["another player paused the booth", () => {}, e => e.pauseAll(), 0],
+  ["the DJ moved the fader after the end", () => {}, e => { e.setCrossfader(.3); e.setCrossfader(0) }, 0],
+  ["the DJ had moved it before the end", e => { e.setCrossfader(.3); e.setCrossfader(0) }, () => {}, 1],
+]) {
+  test(`the pad ends after the record the room heard: ${what}`, async t => {
+    const {engine, a} = await grooveBooth(t)
+    engine.setAuto(true)
+    engine.setCrossfader(0)
+    engine.playPause("b")
+    assert.ok(engine.startAutoScratch("b", "baby").ok)
+    before(engine)
+    a.end()
+    after(engine)
+    engine.stopAutoScratch("b")
+    assert.equal(engine.snapshot().xfadePos, at)
+  })
+}
+
 test("a preview that runs out while the pad scratches a parked record leaves the fader alone", async t => {
   const {engine, a} = await grooveBooth(t)
   engine.setAuto(true)

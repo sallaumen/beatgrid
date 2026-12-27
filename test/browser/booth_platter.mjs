@@ -27,6 +27,9 @@ try {
 
     await page.getByRole("button", {name: "Tocar set do início"}).click()
     await page.waitForFunction(id => window.__djEngine.decks.b.trackId === id, last)
+    // A slow machine must not let AUTO reach the end of a twelve second record first.
+    const rewind = () => page.evaluate(() => window.__djEngine.decks.a.seek(1))
+    await rewind()
     await page.locator("#dj-play-b").click()
     await page.waitForFunction(() => window.__djEngine.decks.b.positionMs() > 300)
     await hears("a")
@@ -35,6 +38,7 @@ try {
     await platter.scrollIntoViewIfNeeded()
     const box = await platter.boundingBox()
     const at = [box.x + box.width / 2, box.y + box.height / 2]
+    await rewind()
     await page.mouse.move(...at)
     await page.mouse.down()
     await page.mouse.move(at[0] - 12, at[1], {steps: 4})

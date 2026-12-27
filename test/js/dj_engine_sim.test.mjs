@@ -767,6 +767,53 @@ for (const [what, act, held] of [
   })
 }
 
+test("the next record is still loading when the one the room hears is over: it starts with the fader open", async t => {
+  const {engine, a, b, run} = await onAir(t)
+  engine.setAuto(true)
+  engine.setCrossfader(0)
+  b.readyState = 0
+  engine.playPause("b")
+  run(200)
+  Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("pause"))
+  a.dispatchEvent(new Event("ended"))
+  b.readyState = 4
+  b.dispatchEvent(new Event("canplay"))
+  await Promise.resolve()
+  run(500)
+  assert.equal(engine.programDeck(), "b")
+})
+
+test("a record that breaks while it loads behind the fader does not move it", async t => {
+  const {engine, b, run} = await onAir(t)
+  engine.playPause("a")
+  engine.setCrossfader(0)
+  b.readyState = 0
+  engine.playPause("b")
+  run(100)
+  b.error = {code: 3}
+  b.dispatchEvent(new Event("error"))
+  assert.equal(engine.snapshot().xfadePos, 0)
+})
+
+test("a resting MIDI fader does not take the opening from the hand on the platter", async t => {
+  const {engine, a, run} = await onAir(t)
+  engine.setAuto(true)
+  engine.setCrossfader(0)
+  engine.playPause("b")
+  await Promise.resolve()
+  run(500)
+  engine.jogTouch("b", true)
+  Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("ended"))
+  engine.setCrossfader(1 / 127, 1 / 127)
+  engine.jogTouch("b", false)
+  run(300)
+  assert.equal(engine.snapshot().xfadePos, 1)
+  engine.setCrossfader(1 - 1 / 127, 1 / 127)
+  assert.notEqual(engine.snapshot().xfadePos, 1, "the fader answers every step again")
+})
+
 test("a touch that opened nothing leaves no order behind for the next one", async t => {
   const {engine, a, run} = await onAir(t)
   engine.setAuto(true)
