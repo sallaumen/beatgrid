@@ -200,6 +200,9 @@ defmodule Beatgrid.Sets.Planner do
   defp known_duration(_track, fallback), do: fallback
 
   defp select(members, pool, all_slots, config, exclude, opts) do
+    # Absent when the DJ chose the recordings: a remix keeps every one of them.
+    songs = opts[:songs] || %{}
+
     ctx = %{
       target_style: opts[:target_style],
       complete_pool: opts[:complete_pool] == true,
@@ -211,8 +214,7 @@ defmodule Beatgrid.Sets.Planner do
       weights: opts[:weights] || weights_for(config),
       harmonic_only: opts[:harmonic_only] == true,
       pool: pool,
-      # Absent when the DJ chose the recordings: a remix keeps every one of them.
-      songs: opts[:songs] || %{},
+      songs: songs,
       expected_ms:
         if(config.mode == :duration,
           do: config.duration_minutes * 60_000 / (length(all_slots) - length(members))
@@ -220,7 +222,7 @@ defmodule Beatgrid.Sets.Planner do
       average_ms: mean_duration(pool),
       tempos: Trio.tempos(pool),
       profiles: Map.new(pool ++ Enum.take(members, -1), &{&1.id, TrackConnection.profile(&1)}),
-      gold_pool: Enum.filter(pool, &Gold.gold?/1)
+      quota: config.gold_every && gold_quota(pool, songs)
     }
 
     slots = all_slots |> Enum.drop(ctx.existing_count) |> Enum.with_index()
@@ -283,7 +285,7 @@ defmodule Beatgrid.Sets.Planner do
     position = ctx.existing_count + index + 1
     opts = rank_opts(ctx, slot, index, state.used, prev)
 
-    case ranked_for(ctx, state.since_gold, opts) do
+    case ranked_for(ctx, state, length(rest), opts) do
       [] ->
         {:halt, {[], state, nil}}
 
@@ -309,17 +311,40 @@ defmodule Beatgrid.Sets.Planner do
 
   # The gold quota ("garantir 1 ouro a cada N"): when the last N-1 picks had no
   # Selo Ouro, this slot ranks gold candidates only — so no window of N goes
-  # gold-less. A dry gold pool falls back to the normal ranking (never stall);
-  # a naturally-picked gold resets the gap like a forced one.
-  defp ranked_for(%{config: %PlanConfig{gold_every: n}} = ctx, since_gold, opts)
-       when is_integer(n) and since_gold >= n - 1 do
-    case Mixing.rank_pool(ctx.gold_pool, opts) do
-      [] -> Mixing.rank_pool(ctx.pool, opts)
-      golds -> golds
-    end
+  # gold-less. Before that, a gold the later windows will need is held back. A dry
+  # pool falls back to the normal ranking (never stall); a naturally-picked gold
+  # resets the gap like a forced one.
+  defp ranked_for(%{quota: nil} = ctx, _state, _slots_after, opts),
+    do: Mixing.rank_pool(ctx.pool, opts)
+
+  defp ranked_for(%{quota: quota, config: %{gold_every: n}} = ctx, state, slots_after, opts) do
+    golds_left = Enum.count(quota.songs, fn [id | _] -> id not in state.used end)
+
+    pool =
+      cond do
+        state.since_gold >= n - 1 -> quota.golds
+        golds_left <= div(slots_after, n) -> quota.plain
+        true -> quota.golds_and_plain
+      end
+
+    with [] <- Mixing.rank_pool(pool, opts), do: Mixing.rank_pool(ctx.pool, opts)
   end
 
-  defp ranked_for(ctx, _since_gold, opts), do: Mixing.rank_pool(ctx.pool, opts)
+  # Playing one recording of a song uses up the others, so under the quota a song
+  # with a Selo Ouro recording plays in it or waits.
+  defp gold_quota(pool, songs) do
+    golds = Enum.filter(pool, &Gold.gold?/1)
+    ids = MapSet.new(golds, & &1.id)
+    gold_songs = for {_song, takes} <- songs, Enum.any?(takes, &(&1 in ids)), do: takes
+    kept = gold_songs |> List.flatten() |> MapSet.new()
+
+    %{
+      golds: golds,
+      songs: gold_songs,
+      plain: Enum.reject(pool, &(&1.id in kept)),
+      golds_and_plain: Enum.reject(pool, &(&1.id in kept and &1.id not in ids))
+    }
+  end
 
   defp adjustment(_ctx, nil, _index, _slot), do: &opening_fit(&1.track)
 
