@@ -51,6 +51,7 @@
   stroke: currentColor;
   stroke-width: 2;
 }
+.booth-echo-return[data-on="false"] { opacity: 0; }
 .booth-echo-return[data-on="true"] :is(svg, [data-echo-label]) { color: var(--amber); }
 @media (prefers-reduced-motion: no-preference) {
   .booth-echo-return[data-on="true"] path {

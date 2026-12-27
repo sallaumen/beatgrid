@@ -1963,6 +1963,17 @@ test("a move that starts sounding while the plan is measured again still pays it
   assert.deepEqual([w.sounded().map(e => e.kind), w.count()], [["jato"], "1 de 2"])
 })
 
+test("a record still arriving is not shown as a refusal", t => {
+  const w = world(t, {level: "alta", compose: () => []})
+  Object.assign(w.tracks.a, {id: "arriving-record", transcribed: true, beats: Array.from({length: 480}, (_, i) => i * 500)})
+  w.decks.a.trackId = "arriving-record"
+  w.decks.a.loadToken++
+  w.run(500)
+  const feed = w.ids["dj-fxfeed-a"]
+  assert.match(feed.textContent, /aguardando o áudio/)
+  assert.equal(feed.dataset.tone, "auto")
+})
+
 test("the load notice and a level change announce the measured roteiro, once", async t => {
   await coldRecord(t, "notice-record")
   // Without the signal two beds look possible; measured, one is.

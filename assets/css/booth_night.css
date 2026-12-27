@@ -171,7 +171,7 @@
     & .night-lens { padding-block: .25rem; }
   }
   @container booth (max-width: 68rem) {
-    #dj-booth[data-source-focus="night"] :is(#dj-trip-toggle, #dj-reserve:not([data-offline=true])) { display: none; }
+    #dj-booth[data-source-focus="night"] #dj-trip-toggle { display: none; }
   }
 }
 @media (min-width: 64rem) and (min-height: 36rem) and (max-height: 50rem) {
@@ -202,7 +202,7 @@
    air. It only reads: the queue is edited in Fila, one tap away. */
 @media not all and (min-width: 64rem) and (min-height: 36rem) {
   #dj-booth .dj-view-switch { display: contents; }
-  #dj-mix-focus, #dj-source-focus, #dj-night-focus kbd { display: none; }
+  #dj-mix-focus, #dj-source-focus { display: none; }
   #dj-night-focus {
     display: inline-flex;
     align-items: center;

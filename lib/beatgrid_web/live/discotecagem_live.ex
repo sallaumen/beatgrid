@@ -1895,7 +1895,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 title="Mostrar a noite inteira (M)"
               >
                 <.icon name="hero-clock" class="size-3.5" /> Noite
-                <kbd class="font-mono text-caption">M</kbd>
               </button>
             </div>
             <div
@@ -2003,11 +2002,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 <.icon name="hero-clipboard-document-check" class="dj-preflight-icon size-4" />
                 Conferir
               </button>
-              <%!-- reserve.js: what the booth can still play if the server goes away. --%>
+              <%!-- reserve.js: what the booth can still play, said only while the server is away. --%>
               <span
                 id="dj-reserve"
                 phx-update="ignore"
-                title="Músicas da fila já guardadas neste navegador. Se o servidor cair, a cabine segue tocando por esse tempo."
+                title="Músicas da fila já guardadas neste navegador. A cabine segue tocando por esse tempo."
                 class="shrink-0 px-1 text-caption tabular-nums text-ink-muted empty:hidden data-[offline=true]:font-semibold data-[offline=true]:text-coral-soft"
               ></span>
             </div>
@@ -2285,6 +2284,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             <.deck_panel
               d="a"
               track={@deck_a}
+              ambiguous?={@deck_a != nil and MapSet.member?(@ambiguous_ids, @deck_a.id)}
               lyrics={@lyrics_a}
               set_id={@set && @set.id}
               active={@playing? and @active_deck == "a"}
@@ -2294,6 +2294,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             <.deck_panel
               d="b"
               track={@deck_b}
+              ambiguous?={@deck_b != nil and MapSet.member?(@ambiguous_ids, @deck_b.id)}
               lyrics={@lyrics_b}
               set_id={@set && @set.id}
               active={@playing? and @active_deck == "b"}

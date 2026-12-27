@@ -151,6 +151,8 @@
   stroke-width: 1;
 }
 
+/* An open filter and a silent echo keep their place, so nothing moves when they start. */
+.booth-filter-response[data-engaged="false"] { visibility: hidden; }
 .booth-filter-response[data-engaged="true"] { color: var(--text-primary); }
 .booth-filter-response[data-engaged="true"] svg { color: var(--deck-accent); }
 .booth-filter-response [data-filter-frequency] {

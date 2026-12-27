@@ -1162,7 +1162,9 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     assert has_element?(picker, "#set-add-proposed-track[phx-value-set_id='#{set.id}']")
     assert has_element?(picker, "#set-proposed-track a[href='#{path}']", "Voltar à ficha")
-    assert has_element?(view, "#dj-deck-b [data-version-path]", avulsa.rel_path)
+    # The title already names this recording: the file stays in the hint.
+    refute has_element?(view, "#dj-deck-b [data-version-path]")
+    assert has_element?(view, "#dj-deck-b [title='#{avulsa.rel_path}']")
 
     render_change(view, "select_set", %{"set_id" => ""})
     assert has_element?(view, "#dj-deck-b a[href='/track/#{avulsa.id}'][target='_blank']")

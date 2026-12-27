@@ -31,6 +31,8 @@ const FEED_LONG_MS = 9_000 // two lines of it stay longer
 const NOTHING = Object.freeze([]) // no roteiro: Auto off, or no record
 const NAME_LIST = new Intl.ListFormat("pt-BR", {type: "conjunction"}) // "Queda do grave, Jato e Phaser"
 
+// The record is still being decoded: a wait, not a refusal.
+const WAITING = "aguardando o áudio para avaliar a banda"
 const REASONS = {
   parado: "toque o deck para armar",
   "sem-bpm": "faixa sem BPM — marque o BPM na página da faixa",
@@ -708,7 +710,10 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const explain = (reason, tone) => say(d, `${name}: ${reason}`, tone, loadNotice)
     if (!(deck.bpm > 0)) return explain(REASONS["sem-bpm"], "refused")
     const plan = roteiro(d)
-    if (plan.length === 0) return explain(`${emptyReason(loaded, deck)} (${sense})`, "refused")
+    if (plan.length === 0) {
+      const reason = emptyReason(loaded, deck)
+      return explain(`${reason} (${sense})`, reason === WAITING ? "auto" : "refused")
+    }
     explain(`roteiro com ${describe(plan)} (${sense})`, "auto")
   }
 
@@ -718,7 +723,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     // Only a level with a band layer looks at the record's sections.
     if (loaded.transcribed && checksBand(rules) && spans.length < 2) {
       if (!tracked(loaded).beatTimes) return "faltam batidas rastreadas para avaliar a banda"
-      if (!getDeckAudio(deck.trackId)) return "aguardando o áudio para avaliar a banda"
+      if (!getDeckAudio(deck.trackId)) return WAITING
       return "nenhuma mudança de banda coube entre os trechos protegidos"
     }
     if (spans.length === 0) return "faixa sem letra transcrita"

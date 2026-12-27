@@ -155,8 +155,8 @@ try {
     assert.equal(await count.isVisible(), false, "with Auto off there is no count to read")
     await loadFromLibrary(page, track, "b")
     await page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
-    await page.waitForFunction(() => /^Auto desligado/.test(document.querySelector("#dj-pauta-b [data-pauta-empty]").textContent))
-    assert.match(await empty.innerText(), /^Auto desligado: o roteiro desta faixa tem \d+ efeitos\.$/)
+    await page.waitForFunction(() => /^FX Auto desligado/.test(document.querySelector("#dj-pauta-b [data-pauta-empty]").textContent))
+    assert.match(await empty.innerText(), /^FX Auto desligado: \d+ efeitos no roteiro\.$/)
     assert.deepEqual(await sound(), [], `${size}: the bank with Auto off`)
     assert.deepEqual(await decisionOpenerProblems(page, "b"), [], `${size}: the opener's press area`)
 

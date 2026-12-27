@@ -803,7 +803,7 @@
   display: grid;
   height: calc(var(--pauta-voz) + var(--pauta-gap) + var(--pauta-banda));
   place-items: center;
-  padding-inline: .5rem;
+  padding-inline: 12% .5rem; /* clear of the needle */
   color: var(--text-muted);
   font-size: var(--text-caption);
   line-height: 1.3;
