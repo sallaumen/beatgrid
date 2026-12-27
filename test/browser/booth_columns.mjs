@@ -249,6 +249,21 @@ try {
   await note.waitFor({state: "visible"})
   assert.match(await lastLine(), /AUTO ligado/)
   assert.equal(await toast.textContent(), "AUTO ligado")
+  // It covers nothing the DJ may want to press while it shows.
+  const size = page.viewportSize()
+  for (const [width, height] of [[1280, 720], [1512, 860], [3440, 1300]]) {
+    await page.setViewportSize({width, height})
+    const covered = await toast.evaluate(el => {
+      const notice = el.getBoundingClientRect()
+      return [...document.querySelectorAll("#dj-booth :is(button, select, input, a)")].filter(control => {
+        const box = control.getBoundingClientRect()
+        return control.checkVisibility() && box.right > notice.left && box.left < notice.right &&
+          box.bottom > notice.top && box.top < notice.bottom
+      }).map(control => control.id || control.ariaLabel || control.textContent.trim())
+    })
+    assert.deepEqual(covered, [], `the notice is clear of the controls at ${width}x${height}`)
+  }
+  await page.setViewportSize(size)
 
   await checkFxNavigation(page)
   await checkKnobDrag(page)
