@@ -1,11 +1,15 @@
-// "?" shows the booth's keys: each one drawn on the control it moves, and the whole list
-// in a bar. The booth keeps playing and every key keeps working while they show.
+// "?" shows the booth's keys: each one drawn on the control it moves, and a bar with what no
+// control can say. The booth keeps playing and every key keeps working while they show.
 
 const LIST = [
-  ["T", "dispara a próxima"], ["W", "adia 1 s"], ["X", "cancela"], ["A", "Auto"],
-  ["E S R P U G", "efeitos no deck no ar"], ["Shift", "o mesmo, no outro deck"],
+  ["T", "dispara a próxima"], ["W", "adia 1 s"], ["X", "cancela"],
   ["N", "pula o próximo efeito"], [", .", "linha da letra, deck parado"],
-  ["← →", "crossfader"], ["0", "zera o filtro em foco"], ["/", "busca faixas"], ["?", "fecha"],
+  ["0", "zera o filtro em foco"], ["?", "fecha"],
+]
+// Drawn on their controls, so only a screen reader hears them from the list.
+const DRAWN = [
+  ["A", "Auto"], ["E S R P U G", "efeitos no deck no ar"], ["Shift", "o mesmo, no outro deck"],
+  ["← →", "crossfader"], ["/", "busca faixas"],
 ]
 
 // What each key moves right now. `onAir` is the deck the plain effect letters go to.
@@ -31,8 +35,9 @@ export function mountBoothKeys(doc, onAir) {
   const marks = doc.createElement("div")
   const bar = doc.createElement("ul")
   bar.className = "dj-keys-bar"
-  for (const [keys, label] of LIST) {
+  for (const [keys, label] of [...LIST, ...DRAWN]) {
     const item = doc.createElement("li")
+    if (DRAWN.some(([drawn]) => drawn === keys)) item.className = "sr-only"
     item.append(...keys.split(" ").map(key => cap(key, "dj-keycap")), ` ${label}`)
     bar.append(item)
   }

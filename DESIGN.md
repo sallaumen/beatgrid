@@ -543,8 +543,8 @@ give up, in BPM and in `primary`, and says its key as a relation ("vizinho",
 fader's slope through the one that asked, which stays in the middle of the screen.
 
 ### Keys on the controls
-`?` in the booth draws each key on the control it moves, in `ink` with `base`
-lettering, the only inverted caps in the app, plus one bar with the whole list.
+`?` in the booth draws each key on the control it moves, a small `deep` cap with
+`ink-secondary` lettering, and one line at the foot says what no control can.
 A new booth shortcut enters both through `assets/js/dj/booth_keys.js`.
 
 ### Covers
