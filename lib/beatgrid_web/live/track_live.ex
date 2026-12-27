@@ -2651,7 +2651,7 @@ defmodule BeatgridWeb.TrackLive do
           <.link
             :if={item[:recovery]}
             navigate={item.recovery}
-            class="text-body-sm font-semibold text-primary hover:underline"
+            class="block text-body-sm font-semibold text-primary hover:underline"
           >
             Ver recuperação do arquivo
           </.link>
