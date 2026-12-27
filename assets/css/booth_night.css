@@ -171,7 +171,7 @@
     & .night-lens { padding-block: .25rem; }
   }
   @container booth (max-width: 68rem) {
-    #dj-booth[data-source-focus="night"] #dj-trip-toggle { display: none; }
+    #dj-booth[data-source-focus="night"] :is(#dj-trip-toggle, #dj-reserve:not([data-offline=true])) { display: none; }
   }
 }
 @media (min-width: 64rem) and (min-height: 36rem) and (max-height: 50rem) {

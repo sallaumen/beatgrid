@@ -640,10 +640,9 @@ export const DjConsole = {
     const {lastPlayedId} = this.session
     const {records, ms} = lastPlayedId ? this.reserve.ahead(lastPlayedId) : {records: 0, ms: 0}
     const size = records && `${records} ${records === 1 ? "música" : "músicas"}, ${Math.round(ms / 60_000)} min`
-    const text = this.online ? "" : `Sem servidor · ${size || "reserva no fim"}`
+    const text = this.online ? (size ? `Reserva: ${size}` : "") : `Sem servidor · ${size || "reserva no fim"}`
     if (el.textContent !== text) el.textContent = text
     el.dataset.offline = String(!this.online)
-    el.dataset.records = String(records)
   },
 
   reconnected() {

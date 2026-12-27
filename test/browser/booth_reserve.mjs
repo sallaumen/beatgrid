@@ -61,12 +61,7 @@ for (const name of ["webkit", "chromium"]) {
     await page.getByRole("button", {name: "Tocar set do início"}).click()
     await playing(page, tracks[0])
     const reserve = page.locator("#dj-reserve")
-    // With the server there, the reserve fills in silence.
-    const stocked = async () => {
-      await page.locator('#dj-reserve[data-records="6"]').waitFor({state: "attached", timeout: 15_000})
-      assert.equal(await reserve.textContent(), "")
-    }
-    await stocked()
+    await reserve.getByText("Reserva: 6 músicas").waitFor({timeout: 15_000})
 
     if (shots) await page.screenshot({path: `${shots}/reserve-${name}.png`})
     await app.close()
@@ -89,7 +84,7 @@ for (const name of ["webkit", "chromium"]) {
     const before = await playing(page, previous)
     await app.open()
     await page.locator("[data-phx-main].phx-connected").waitFor({timeout: 30_000})
-    await stocked()
+    await reserve.getByText("Reserva: 6 músicas").waitFor({timeout: 15_000})
     const after = await playing(page, previous, before.at)
     assert.equal(after.deck, before.deck, "the return of the server moves nothing")
     await page.locator("#dj-queue-title").getByText("Fila 2/5").waitFor({state: "attached", timeout: 10_000})
