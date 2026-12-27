@@ -50,6 +50,10 @@ defmodule BeatgridWeb.LibraryLiveTest do
       assert has_element?(c.view, "#library-track-#{c.close.id}", "vizinho")
       assert has_element?(c.view, "#library-track-#{c.relative.id} .lib-fader", "−3")
       assert has_element?(c.view, "#library-track-#{c.relative.id}", "relativo")
+      # The bar names the reference and its two choices; the page already counts the rows.
+      refute has_element?(c.view, "#library-reference [role=status]")
+      assert has_element?(c.view, "#library-keys", "ouvir a emenda")
+      refute has_element?(c.view, "#library-keys", "com defeito")
     end
 
     test "70 and 140 mix in both directions and each fader uses the closest pulse", c do
