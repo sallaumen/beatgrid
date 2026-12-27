@@ -43,7 +43,7 @@ test("17 sets keep room for every wave and its title in a low notebook window", 
   const scope = {
     window: node(), devicePixelRatio: 2, matchMedia: () => ({matches: true}),
     cancelAnimationFrame() {}, ResizeObserver: class {constructor(fn) {resize = fn} observe() {} disconnect() {}},
-    document: {...node(), fonts: {ready: Promise.resolve()}, createElement: node, getElementById: () => null},
+    document: {...node(), fonts: node(), createElement: node, getElementById: () => null},
   }
   Object.assign(globalThis, scope)
   const view = {el, handleEvent() {}}
@@ -53,7 +53,6 @@ test("17 sets keep room for every wave and its title in a low notebook window", 
   })
 
   NightPortrait.mounted.call(view)
-  await document.fonts.ready
 
   const step = parseFloat(buttons[2].style.top) - parseFloat(buttons[0].style.top)
   assert.ok(step >= 80, "only " + step + "px per set leaves no room for the wave above two lines of text")

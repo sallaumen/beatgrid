@@ -431,7 +431,9 @@ on(document, 'fullscreenchange', () => { $('full').title = $('full').ariaLabel =
 build(); setPlaying(false); progress(); nowPlaying(night.playing)
 let wait
 const watch = new ResizeObserver(() => { clearTimeout(wait); wait = setTimeout(render, 80) })
-document.fonts.ready.then(() => { if (life.signal.aborted) return; render(); watch.observe(stage); pull(); pull() })
+// The night does not wait for the fonts; it takes them when they come.
+on(document.fonts, 'loadingdone', render)
+render(); watch.observe(stage); pull(); pull()
 return {nowPlaying, destroy() { stopFollowing(); life.abort(); watch.disconnect(); cancelAnimationFrame(frame); clearTimeout(wait); clearTimeout(redraw); clearTimeout(toastTimer) }}
 }
 
