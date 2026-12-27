@@ -183,7 +183,11 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert has_element?(view, "#set-seam-#{b.id} canvas[data-src^='/audio/#{a.id}/waveform']")
     assert has_element?(view, "#set-seam-#{b.id} canvas[data-src^='/audio/#{b.id}/waveform']")
     assert has_element?(view, "#set-seam-#{b.id} button[data-seam-play=out]", "Ouvir a saída")
+    # The picker names the passage. A guessed exit still says so.
+    refute has_element?(view, "#set-passage-#{b.id}", "Crossfade")
+    assert has_element?(view, "[data-passage-controls='#{b.id}']", "sai perto do fim")
     open_passage(view, c)
+    assert has_element?(view, "#set-passage-#{b.id}", "Crossfade")
     refute has_element?(view, "#set-track-#{b.id} select")
     refute has_element?(view, "#set-seam-#{b.id}")
     assert has_element?(view, "#set-track-#{c.id} option[value=cut][selected]")
@@ -198,9 +202,17 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert has_element?(view, "[data-passage-controls='#{d.id}']", "Em sequência")
 
     view |> element("#set-connect-#{d.id}") |> render_click()
-    assert has_element?(view, "[data-passage-controls='#{d.id}']", "fim com respiro")
+    # Connecting opens the passage: the waves carry both moments and Respiro is a button.
+    breather = "#set-track-#{d.id} button[phx-click=toggle_breather]"
+    assert has_element?(view, breather <> "[aria-pressed=true]")
+    refute has_element?(view, "[data-passage-controls='#{d.id}']", "fim com respiro")
     {:ok, _} = Sets.set_breather(set, d, false)
+    assert has_element?(view, breather <> "[aria-pressed=false]")
+    assert has_element?(view, "#set-seam-#{d.id} button[data-seam-play=in]", "0:00")
+    refute has_element?(view, "[data-passage-controls='#{d.id}']", "toca até o fim")
+    open_passage(view, d)
     assert has_element?(view, "[data-passage-controls='#{d.id}']", "toca até o fim · entra 0:00")
+    open_passage(view, d)
     exit = "#set-track-#{d.id} button[aria-label='Tocar até o fim em sequência']"
     view |> element(exit) |> render_click()
     view |> element("button[phx-click=connect_all]") |> render_click()
@@ -1704,10 +1716,10 @@ defmodule BeatgridWeb.RecSetLiveTest do
     {:ok, view, _html} = live(conn, ~p"/set/#{set.id}")
     refute has_element?(view, "button[phx-click=toggle_breather]")
     assert open_passage(view, b) =~ "toggle_breather"
-    assert has_element?(view, "button[phx-click=toggle_breather][aria-pressed=false] .hero-pause")
+    assert has_element?(view, "button[phx-click=toggle_breather][aria-pressed=false]", "Respiro")
 
     view |> element("button[phx-click=toggle_breather]") |> render_click()
-    assert has_element?(view, "button[phx-click=toggle_breather][aria-pressed=true] .hero-pause")
+    assert has_element?(view, "button[phx-click=toggle_breather][aria-pressed=true]", "Respiro")
     assert has_element?(view, "#set-track-#{b.id}", "Na cabine · Eco")
     assert has_element?(view, "#set-index-track-#{b.id}", "ECO")
     assert has_element?(view, "#set-transition-#{b.id} option[value=crossfade][selected]")
