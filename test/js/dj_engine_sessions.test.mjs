@@ -208,18 +208,20 @@ async function night(t, seed, decoded = false) {
 
 // Another DJ: no queue, both hands on the mixer, and Auto on because nobody turned it off. When
 // the record the room hears runs out and another one is playing, the room hears that one, unless
-// the DJ had closed the fader or the level on it. Nothing else may bring back a closed record.
+// the DJ had closed the fader or the level on it. Nothing else may bring back a closed record,
+// and the fader never goes to a record that does not play: some files are slow, some never come.
 async function handMixedNight(t, seed, decoded) {
   if (decoded) scratchWorklet(t)
   const {next, pick} = dice(seed), said = []
-  let engine, at = .5, auto = true, mine = false, active = null, due = null, broken = null, loads = 0
-  const out = {a: false, b: false}, down = {a: false, b: false}
+  let engine, at = .5, auto = true, mine = false, active = null, due = null, moved = null, broken = null, failing = false, loads = 0
+  const out = {a: false, b: false}, down = {a: false, b: false}, arrivals = []
   const other = id => id === "a" ? "b" : "a", closed = id => at === (id === "a" ? 1 : 0)
   const rig = await engineRig(t, {xfadePos: ({pos, automated}) => {
     if (mine || automated || pos === at) return
     at = pos
     const id = pos === 0 ? "a" : pos === 1 ? "b" : null
-    if (id && out[id] && active !== id) broken ??= `the fader went back to ${id}, which the DJ had closed`
+    if (id && out[id] && active !== id && !failing) broken ??= `the fader went back to ${id}, which the DJ had closed`
+    if (id && !engine.decks[id].audible()) moved = {id, at: Date.now() + 100}
     for (const side of ["a", "b"]) out[side] = closed(side)
   }})
   engine = rig.engine
@@ -252,6 +254,21 @@ async function handMixedNight(t, seed, decoded) {
       t.mock.timers.tick(TICK_MS)
       for (let i = 0; i < 6; i++) await null
       for (const el of [rig.a, rig.b]) if (!el.paused && gone % 100 === 0) el.dispatchEvent(new Event("timeupdate"))
+      for (const file of arrivals) {
+        if (Date.now() < file.at) continue
+        file.at = Infinity
+        const el = media[file.id]
+        if (engine.decks[file.id].loadToken !== file.load) continue
+        if (file.breaks) el.error = {code: 2}
+        else el.readyState = 4
+        failing = file.breaks // a failure gives the room back to whatever still plays
+        el.dispatchEvent(new Event(file.breaks ? "error" : "canplay"))
+        failing = false
+      }
+      if (moved && Date.now() >= moved.at) {
+        if (!engine.decks[moved.id].audible()) broken = `the fader went to ${moved.id}, which plays nothing`
+        moved = null
+      }
       if (!due || Date.now() < due.at) continue
       if (engine.decks[due.id].audible() && engine.programDeck() !== due.id) broken = `${due.id} plays, the other record is over and the room hears nothing`
       due = null
@@ -274,10 +291,13 @@ async function handMixedNight(t, seed, decoded) {
     out[id] = false
     await run(20)
   }
-  const load = id => {
+  const load = (id, slow) => {
+    if (deckInUse(id)) return
+    Object.assign(media[id], {error: null, readyState: slow ? 0 : 4})
     const n = 1 + Math.floor(next() * 9), track = {id: decoded ? `h${seed}:${++loads}` : `h${n}`, src: `r${n}`, title: `h${n}`, duration_ms: LENGTH_S * 1000, bpm: 90 + n * 5, markers: []}
-    if (engine.loadDeck(id, track, {atMs: pick([0, 0, 12_000])}) === true && decoded) loadPeaks(track.id, track.src, rig.ctx).catch(() => {})
+    if (engine.loadDeck(id, track, {atMs: pick([0, 0, 12_000])}) === true && decoded && !slow) loadPeaks(track.id, track.src, rig.ctx).catch(() => {})
   }
+  const deckInUse = id => engine.decks[id].audible() || engine.decks[id].playPending
   const hear = () => engine.programDeck() ?? pick(["a", "b"])
   const HANDS = {
     listen: () => run(pick([2_000, 6_000, 12_000])),
@@ -288,6 +308,13 @@ async function handMixedNight(t, seed, decoded) {
     peek: () => slide(...(at === 0 ? [.5, 0] : at === 1 ? [.5, 1] : [0])),
     stop: () => { const id = other(hear()); if (engine.decks[id].audible()) engine.playPause(id) },
     load: () => load(other(hear())),
+    slowFile: async () => { // it may arrive, break or never answer
+      const id = other(hear())
+      if (deckInUse(id)) return
+      load(id, true)
+      arrivals.push({id, load: engine.decks[id].loadToken, at: Date.now() + pick([400, 3_000, Infinity]), breaks: next() < .3})
+      await start(id)
+    },
     level: () => { const id = other(hear()); down[id] = !down[id]; engine.setDeckLevel(id, down[id] ? 0 : 1) },
     platter: async () => { const id = other(hear()); engine.jogTouch(id, true); await run(300); engine.jogTouch(id, false) },
     curve: () => engine.setCrossfaderCurve(pick(["smooth", "sharp"])),
@@ -301,6 +328,7 @@ async function handMixedNight(t, seed, decoded) {
   for (let step = 0; step < 60 && !broken; step++) {
     if (!engine.decks.a.audible() && !engine.decks.b.audible()) {
       const id = at === 1 ? "b" : "a"
+      for (const side of ["a", "b"]) if (engine.decks[side].playPending) engine.playPause(side) // enough waiting
       load(id)
       down[id] = false
       engine.setDeckLevel(id, 1)
@@ -308,7 +336,7 @@ async function handMixedNight(t, seed, decoded) {
     }
     const name = pick(Object.keys(HANDS))
     said.push(`${(Date.now() / 1000 - 1).toFixed(1)}s ${name} · fader ${at} · no ar ${engine.snapshot().activeDeck}, a sala ouve ${engine.programDeck()}`)
-    due = null // from here on the DJ is at it
+    due = moved = null // from here on the DJ is at it
     await HANDS[name]()
     await run(pick([200, 1_000, 4_000]))
   }
@@ -395,7 +423,7 @@ for (const seed of SEEDS) {
 }
 
 for (const seed of SEEDS) {
-  test(`night ${seed} mixed by hand never leaves a record playing to nobody`, async t => {
+  test(`night ${seed} mixed by hand never leaves a record playing to nobody, nor the fader on a silent deck`, async t => {
     assert.equal(await handMixedNight(t, seed, seed % 2 === 0), null)
   })
 }

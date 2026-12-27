@@ -184,7 +184,7 @@ class Deck {
     this.seekVersion = 0
     this.playToken = 0
     this.playPending = false
-    this.takenOut = false // the crossfader closed on it since its last PLAY
+    this.takenOut = false // the hand closed the crossfader on it since its last PLAY
 
     this.gain = ctx.createGain() // deck level fader
     Object.assign(this, createEq(ctx))
@@ -1524,8 +1524,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       }
       takeFloor(other.id)
       emit("deckStarted", {deck: other.id, trackId: other.trackId})
-      // A record the DJ closed the fader on stays out, even with nothing else to play.
-      if (state.autoOn && !other.takenOut) openOnAir(deck)
+      // A record the DJ took out stays out, even with nothing else to play.
+      if (state.autoOn && !other.takenOut && !muted(other)) openOnAir(deck)
+      deck.wantsPlayback = false // the media element may still report the end its decoded copy reached
     } else {
       stopAtEnd(deck, trackId)
     }
@@ -2552,6 +2553,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     return step > 0 && (reserved || passage.current()) && Math.abs(next - previous) <= step + Number.EPSILON
   }
 
+  // Only the hand takes a record out: the engine's own moves give the fader back as it was. A
+  // glide or a pad can hold a record open where the fader's position is already shut.
+  const inTheRoom = () => [decks.a, decks.b].filter(deck => !shut(deck) || xfade[deck.id].gain.value >= 0.1)
+  function markTakenOut(open) {
+    for (const deck of open) if (shut(deck)) deck.takenOut = true
+  }
+
   // Manual gesture (UI or MIDI): cancel any automated glide and take over.
   function setCrossfader(pos, midiStep = 0) {
     const next = Math.min(Math.max(pos, 0), 1)
@@ -2566,9 +2574,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     xfadeGlide++
     cancelAnimationFrame(xfadeAnim)
     xfade.rampEnd = 0
-    const open = [decks.a, decks.b].filter(deck => !shut(deck))
     xfade.pos = xfade.goal = next
-    for (const deck of open) if (shut(deck)) deck.takenOut = true
     const g2 = xfadeGains(xfade.pos)
     const saved = passage.current()
     if (saved?.kind === "blend" && saved.plan.blendCurve && g2[saved.pair.from] < 0.999) passage.mixChanged()
@@ -2607,7 +2613,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function setCrossfaderCurve(mode) {
     const next = mode === "sharp" ? "sharp" : "smooth"
     if (xfade.curve !== next) passage.mixChanged()
+    const open = inTheRoom()
     xfade.curve = next
+    markTakenOut(open)
     // The hand has not moved the fader: a transition keeps steering it, and one that has not
     // glided yet still may. Both curves meet at the ends, where every glide lands.
     if (xfade.pos !== xfade.goal || state.cancelEntry || passage.current()?.phase === "starting") return
@@ -3903,7 +3911,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     setCrossfader(pos, midiStep) {
       if (midiStep && !handTakes("crossfader", pos, midiStep, xfade.pos, xfade.goal)) return
       if (Math.abs(pos - xfade.pos) > (midiStep || 0) + Number.EPSILON) show.setArmed(false)
+      const open = inTheRoom(), version = faderVersion
       setCrossfader(pos, midiStep)
+      if (faderVersion !== version) markTakenOut(open)
     },
     setCrossfaderCurve,
     setDeckLevel,
