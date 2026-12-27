@@ -1219,8 +1219,8 @@ defmodule BeatgridWeb.UI do
             />
           </div>
           <div class="flex items-center gap-2 pb-px">
-            <button type="button" phx-click="edit_cancel" class={quiet_button()}>Cancelar</button>
-            <button class={strong_button()}>Salvar</button>
+            <button type="button" phx-click="edit_cancel" class={queue_button(:quiet)}>Cancelar</button>
+            <button class={queue_button(:strong)}>Salvar</button>
           </div>
         </form>
 
@@ -1241,7 +1241,13 @@ defmodule BeatgridWeb.UI do
 
         <div :if={@auditing} class="mt-2 flex flex-wrap items-center gap-1.5">
           {render_slot(@decision)}
-          <.reject_button id={@id} type={@type} status={@status} title={@title} class={soft_button()} />
+          <.reject_button
+            id={@id}
+            type={@type}
+            status={@status}
+            title={@title}
+            class={queue_button(:soft)}
+          />
           <.edit_button
             :if={!@editing}
             id={@id}
@@ -1259,7 +1265,13 @@ defmodule BeatgridWeb.UI do
           {render_slot(@action)}
           <.edit_button id={@id} type={@type} title={@title} return_focus={@return_focus} />
         </span>
-        <.reject_button id={@id} type={@type} status={@status} title={@title} class={quiet_button()} />
+        <.reject_button
+          id={@id}
+          type={@type}
+          status={@status}
+          title={@title}
+          class={queue_button(:quiet)}
+        />
       </div>
     </article>
     """
@@ -1281,7 +1293,7 @@ defmodule BeatgridWeb.UI do
       phx-value-id={@id}
       phx-value-type={@type}
       aria-label={"Editar sugestão: #{@title}"}
-      class={quiet_button()}
+      class={queue_button(:quiet)}
     >
       Editar
     </button>
@@ -1376,23 +1388,20 @@ defmodule BeatgridWeb.UI do
     """
   end
 
-  @doc "The three weights of a button in a dense queue: quiet, outlined and the one that commits."
-  def quiet_button(hover \\ "hover:bg-pill hover:text-ink"),
-    do:
-      "booth-feedback booth-press inline-flex h-8 items-center gap-1 rounded-md px-2 text-body " <>
-        "whitespace-nowrap text-ink-muted disabled:cursor-not-allowed disabled:opacity-40 " <>
-        hover
+  @queue_button "booth-feedback booth-press inline-flex h-8 items-center gap-1 rounded-md text-body whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40 "
 
-  def soft_button,
-    do:
-      "booth-feedback booth-press inline-flex h-8 items-center gap-1 rounded-md border " <>
-        "border-white/10 bg-input px-3 text-body whitespace-nowrap text-ink-secondary hover:text-ink"
+  @doc "A button of a dense queue: `:quiet`, `:danger`, `:soft` or the `:strong` one that commits."
+  def queue_button(:quiet),
+    do: @queue_button <> "px-2 text-ink-muted hover:bg-pill hover:text-ink"
 
-  def strong_button,
-    do:
-      "booth-feedback booth-press inline-flex h-8 items-center rounded-md bg-primary-deep px-3.5 " <>
-        "text-body font-semibold whitespace-nowrap text-white " <>
-        "disabled:cursor-not-allowed disabled:opacity-40"
+  def queue_button(:danger),
+    do: @queue_button <> "px-2 text-ink-muted hover:bg-coral/10 hover:text-coral-soft"
+
+  def queue_button(:soft),
+    do: @queue_button <> "border border-white/10 bg-input px-3 text-ink-secondary hover:text-ink"
+
+  def queue_button(:strong),
+    do: @queue_button <> "bg-primary-deep px-3.5 font-semibold text-white"
 
   attr :key, :atom, required: true
 

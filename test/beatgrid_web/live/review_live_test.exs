@@ -228,8 +228,8 @@ defmodule BeatgridWeb.ReviewLiveTest do
 
   test "marking all leaves a rejected suggestion out", %{conn: conn} do
     rejected = pending_rename()
-    {:ok, _} = NameSync.set_status(rejected, :rejected)
     open = pending_low_rename()
+    {:ok, _} = NameSync.set_status(rejected, :rejected)
     {:ok, view, _html} = live(conn, ~p"/revisao")
 
     view |> element("button[phx-click=select_all]") |> render_click()

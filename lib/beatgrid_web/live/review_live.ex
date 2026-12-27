@@ -510,7 +510,7 @@ defmodule BeatgridWeb.ReviewLive do
                   do: if(@selected_elsewhere == 1, do: "marcada", else: "marcadas")} em outra fila
               </span>
             </p>
-            <button :if={@total > 0} phx-click="clear_selection" class={quiet_button()}>
+            <button :if={@total > 0} phx-click="clear_selection" class={queue_button(:quiet)}>
               Limpar seleção
             </button>
             <p :if={@tab == :auditoria and @items != []} class="text-body text-ink-secondary">
@@ -526,7 +526,7 @@ defmodule BeatgridWeb.ReviewLive do
                 :if={@tab == :classifications and @origin}
                 id="review-origin-filter"
                 patch={~p"/revisao?aba=classifications"}
-                class={soft_button()}
+                class={queue_button(:soft)}
               >
                 Só as que saem de {folder_label(@origin)}
                 <span class="text-primary-soft">Ver todas</span>
@@ -535,7 +535,7 @@ defmodule BeatgridWeb.ReviewLive do
                 :if={@tab == :classifications}
                 id="review-genre-criteria-link"
                 navigate={~p"/generos"}
-                class={quiet_button()}
+                class={queue_button(:quiet)}
               >
                 Editar critérios de gênero <.icon name="hero-arrow-right-mini" class="size-4" />
               </.link>
@@ -543,7 +543,7 @@ defmodule BeatgridWeb.ReviewLive do
                 :if={@tab == :auditoria}
                 id="review-recovery-link"
                 navigate={~p"/resgate" <> "#quarentena"}
-                class={quiet_button()}
+                class={queue_button(:quiet)}
               >
                 Recuperar arquivos da quarentena <.icon name="hero-arrow-right-mini" class="size-4" />
               </.link>
@@ -563,11 +563,7 @@ defmodule BeatgridWeb.ReviewLive do
                 :if={@total > 0}
                 phx-click="apply"
                 disabled={@applying? or @undoing?}
-                class={
-                  if @editing,
-                    do: [soft_button(), "disabled:cursor-not-allowed disabled:opacity-40"],
-                    else: strong_button()
-                }
+                class={queue_button(if @editing, do: :soft, else: :strong)}
               >
                 {cond do
                   @applying? -> "Aplicando…"
@@ -683,7 +679,7 @@ defmodule BeatgridWeb.ReviewLive do
     <.panel
       id="review-reevaluation-tools"
       title="Reavaliar com IA"
-      class={quiet_button()}
+      class={queue_button(:quiet)}
       width="w-60"
     >
       <button
@@ -698,7 +694,7 @@ defmodule BeatgridWeb.ReviewLive do
           JS.push("reevaluate") |> JS.remove_attribute("open", to: "#review-reevaluation-tools")
         }
         phx-value-scope={scope}
-        class={["w-full", quiet_button()]}
+        class={["w-full", queue_button(:quiet)]}
       >
         {label}
       </button>
@@ -751,8 +747,7 @@ defmodule BeatgridWeb.ReviewLive do
         :if={@level == :high and Enum.any?(@items, &explanation/1)}
         type="button"
         phx-click="toggle_explanations"
-        aria-pressed={to_string(@explain_high?)}
-        class={["ml-auto", quiet_button()]}
+        class={["ml-auto", queue_button(:quiet)]}
       >
         {if @explain_high?, do: "Esconder o que a IA disse", else: "Ver o que a IA disse"}
       </button>
@@ -800,7 +795,7 @@ defmodule BeatgridWeb.ReviewLive do
           phx-value-id={@s.id}
           aria-label={"Reavaliar com IA: #{card_title(@s.track)}"}
           title="Reavaliar com IA"
-          class={quiet_button()}
+          class={queue_button(:quiet)}
         >
           Reavaliar
         </button>
@@ -812,7 +807,7 @@ defmodule BeatgridWeb.ReviewLive do
           aria-label={"Consultar Soundcharts: #{card_title(@s.track)}"}
           data-confirm="Re-resolver gasta chamadas da cota Soundcharts. Continuar?"
           disabled={not Beatgrid.Integrations.configured?(:soundcharts)}
-          class={quiet_button()}
+          class={queue_button(:quiet)}
         >
           Consultar Soundcharts
         </button>
@@ -823,7 +818,7 @@ defmodule BeatgridWeb.ReviewLive do
           phx-click="dismiss_audit"
           phx-value-id={@s.id}
           aria-label={"Ignorar alerta: #{card_title(@s.track)}"}
-          class={soft_button()}
+          class={queue_button(:soft)}
         >
           Ignorar alerta
         </button>
@@ -834,7 +829,7 @@ defmodule BeatgridWeb.ReviewLive do
           phx-value-id={@s.id}
           aria-label={"Mover para a quarentena: #{card_title(@s.track)}"}
           data-confirm="Mover esta faixa para _Quarantine no disco?"
-          class={quiet_button("hover:bg-coral/10 hover:text-coral-soft")}
+          class={queue_button(:danger)}
         >
           Mover para a quarentena
         </button>
@@ -874,7 +869,7 @@ defmodule BeatgridWeb.ReviewLive do
       id="review-batch-preview"
       summary_id="review-batch-summary"
       title="Conferir lote"
-      class={soft_button()}
+      class={queue_button(:soft)}
       width="w-[42.5rem]"
     >
       <ul
@@ -897,7 +892,7 @@ defmodule BeatgridWeb.ReviewLive do
             phx-click="remove_from_batch"
             phx-value-id={s.id}
             aria-label={"Retirar do lote: #{path} · #{action} #{destination}"}
-            class={quiet_button()}
+            class={queue_button(:quiet)}
           >
             Retirar
           </button>
@@ -978,7 +973,7 @@ defmodule BeatgridWeb.ReviewLive do
   # batches stay listed here so the reversal outlives the message.
   defp applied_batches(assigns) do
     ~H"""
-    <.panel id="review-batches" title="Lotes aplicados" class={quiet_button()} width="w-[28rem]">
+    <.panel id="review-batches" title="Lotes aplicados" class={queue_button(:quiet)} width="w-[28rem]">
       <ul aria-label="Lotes aplicados recentemente" class="divide-y divide-white/8">
         <li :for={b <- @batches} class="flex items-center justify-between gap-3 py-2">
           <div class="min-w-0">
@@ -991,7 +986,7 @@ defmodule BeatgridWeb.ReviewLive do
             :if={b.undoable?}
             phx-click="undo"
             phx-value-batch={b.batch_id}
-            class={soft_button()}
+            class={queue_button(:soft)}
           >
             Desfazer {b.left} {if b.left == 1, do: "alteração", else: "alterações"}
           </button>
