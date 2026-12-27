@@ -266,8 +266,7 @@ defmodule BeatgridWeb.RescueLive do
       panel = %{
         id: id,
         ref: ref,
-        rel: copy.rel_path,
-        sha: copy.content_sha256,
+        copy: copy,
         seats: Rescue.seats(id)
       }
 
@@ -423,7 +422,7 @@ defmodule BeatgridWeb.RescueLive do
   defp comparing?(_, _, _), do: false
 
   defp swap(socket, panel, ghost) do
-    case Rescue.adopt_compared(ghost, panel.ref, panel.rel, panel.sha) do
+    case Rescue.adopt_compared(ghost, panel.copy) do
       {:ok, adopted} ->
         text = "A cópia assumiu o lugar. Os sets, a curadoria e as marcas manuais foram mantidos."
 
@@ -513,8 +512,7 @@ defmodule BeatgridWeb.RescueLive do
     do: "Esta cópia também não decodifica até o fim. Nada foi trocado."
 
   defp adopt_error(:copy_changed),
-    do:
-      "Esta cópia mudou. Se outro programa gravou nela, abra a faixa da cópia e use “Ler este arquivo de novo”."
+    do: "Nada foi trocado: esta cópia mudou no disco. Confira e escolha de novo."
 
   defp adopt_error(:source_missing), do: adopt_error(:no_candidate)
 
@@ -550,6 +548,9 @@ defmodule BeatgridWeb.RescueLive do
 
   defp quarantine_error(:no_quarantine_origin),
     do: "Sem origem registrada: escolha a pasta de destino."
+
+  defp quarantine_error(reason) when reason in [:copy_changed, :copy_corrupt, :different_take],
+    do: adopt_error(reason)
 
   defp quarantine_error(:unknown_folder), do: "Pasta de destino desconhecida."
   defp quarantine_error(:no_candidate), do: "O arquivo não está mais na quarentena."

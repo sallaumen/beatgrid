@@ -399,8 +399,9 @@ defmodule Beatgrid.LibraryMoveTest do
       assert {:ok, _} = Library.prepare_deletion(filed, Library.deletion_version(filed))
 
       File.write!(Path.join(root, filed.rel_path), "another recording")
+      stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> {:error, :unreadable} end)
 
-      assert {:error, :source_changed} =
+      assert {:error, :different_take} =
                Library.prepare_deletion(filed, Library.deletion_version(filed))
     end
 

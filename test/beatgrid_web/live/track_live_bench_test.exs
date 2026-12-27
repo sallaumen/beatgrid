@@ -201,6 +201,21 @@ defmodule BeatgridWeb.TrackLiveBenchTest do
       assert_enqueued(worker: IntegrityCheckWorker, args: %{track_id: track.id})
     end
 
+    test "a broken file the DJ repaired elsewhere shows its new verdict when the check ends",
+         %{conn: conn} do
+      Mox.stub(Beatgrid.Audio.IntegrityCheckerMock, :check, fn _ -> :ok end)
+      [track, other] = for _ <- 1..2, do: bench(integrity_status: :corrupt)
+      {view, _} = open(conn, track)
+      view |> element("#track-health-file button", "Verificar agora") |> render_click()
+      :ok = perform_job(IntegrityCheckWorker, %{track_id: other.id})
+      assert has_element?(view, "#track-health-file [role=status]", "Na fila")
+
+      :ok = perform_job(IntegrityCheckWorker, %{track_id: track.id})
+      assert has_element?(view, "#track-health-file", "Íntegro")
+      refute has_element?(view, "#track-health-file button")
+      refute has_element?(view, "#track-health-file [role=status]")
+    end
+
     test "a file the scan could not read opens as corrupt, whatever the integrity check says",
          %{conn: conn} do
       for integrity <- [:unchecked, :ok] do
@@ -208,6 +223,7 @@ defmodule BeatgridWeb.TrackLiveBenchTest do
           open(conn, bench(integrity_status: integrity, quality_issues: [:corrupt]))
 
         assert has_element?(view, "#track-health-file", "Corrompido")
+        assert has_element?(view, "#track-health-file button", "Verificar agora")
         refute has_element?(view, "#play-track")
         refute has_element?(view, "#track-use-in-set")
       end

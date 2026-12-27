@@ -2,11 +2,18 @@ defmodule Beatgrid.LibraryTest do
   # async: false — the hard-delete tests override the global :library_root.
   use Beatgrid.DataCase, async: false
 
+  alias Beatgrid.Audio.Metadata
   alias Beatgrid.Library
   alias Beatgrid.Library.Track
   alias Beatgrid.Library.Tracks
 
   setup :isolate_library_root
+
+  # A file nobody can read the length of is never taken for the catalogued recording.
+  setup do
+    stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> {:error, :unreadable} end)
+    :ok
+  end
 
   describe "init_library/1" do
     @tag :tmp_dir
@@ -160,24 +167,40 @@ defmodule Beatgrid.LibraryTest do
       version = Library.deletion_version(track)
       assert {:ok, %{file: :absent}} = Library.prepare_deletion(track, version)
       File.write!(path, "another recording")
-      assert {:error, :source_changed} = Library.prepare_deletion(track, version)
+      assert {:error, :different_take} = Library.prepare_deletion(track, version)
       assert File.read!(path) == "another recording"
       assert Tracks.get(track.id)
     end
 
     @tag :tmp_dir
-    test "the first warning refuses bytes that no longer match the catalogue", %{tmp_dir: root} do
+    test "the first warning refuses bytes of another length than the catalogue", %{tmp_dir: root} do
       path = Path.join(root, "take.mp3")
       File.write!(path, "AAAA")
       digest = Library.FileInfo.sha256(path)
-      track = insert(:track, rel_path: "take.mp3", content_sha256: digest, file_size_bytes: 4)
+
+      track =
+        insert(:track,
+          rel_path: "take.mp3",
+          content_sha256: digest,
+          file_size_bytes: 4,
+          duration_ms: 180_000
+        )
 
       File.write!(path, "BBBB")
 
-      assert {:error, :source_changed} =
-               Library.prepare_deletion(track, Library.deletion_version(track))
+      for read <- [
+            {:error, :unreadable},
+            {:ok, %Metadata{}},
+            {:ok, %Metadata{duration_ms: 182_001}}
+          ] do
+        stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> read end)
 
-      assert {:error, :source_changed} = Library.hard_delete(track)
+        assert {:error, :different_take} =
+                 Library.prepare_deletion(track, Library.deletion_version(track))
+
+        assert {:error, :different_take} = Library.hard_delete(track)
+      end
+
       assert File.read!(path) == "BBBB"
       assert Tracks.get(track.id).content_sha256 == digest
 
@@ -187,6 +210,61 @@ defmodule Beatgrid.LibraryTest do
 
       assert {:ok, _warning} =
                Library.prepare_deletion(scanned, Library.deletion_version(scanned))
+    end
+
+    @tag :tmp_dir
+    test "a file another program tagged is offered with the doubt, and only those bytes go", %{
+      tmp_dir: root
+    } do
+      stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 180_020}} end)
+
+      path = Path.join(root, "take.mp3")
+      File.write!(path, "original")
+
+      track =
+        insert(:track,
+          rel_path: "take.mp3",
+          duration_ms: 180_000,
+          content_sha256: Library.FileInfo.sha256(path)
+        )
+
+      version = Library.deletion_version(track)
+      assert {:ok, %{recognized?: true}} = Library.prepare_deletion(track, version)
+
+      File.write!(path, "tagged elsewhere")
+      assert {:ok, %{recognized?: false} = warning} = Library.prepare_deletion(track, version)
+      assert {:error, :source_changed} = Library.hard_delete(track), "nobody was told"
+
+      File.write!(path, "tagged elsewhere again")
+      assert {:error, :source_changed} = Library.hard_delete(track, warning)
+      assert File.exists?(path)
+
+      assert {:ok, warning} = Library.prepare_deletion(track, version)
+      assert {:ok, _} = Library.hard_delete(track, warning)
+      refute File.exists?(path)
+      refute Tracks.get(track.id)
+    end
+
+    @tag :tmp_dir
+    test "the file of another track is never offered, whatever its length", %{tmp_dir: root} do
+      stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 180_000}} end)
+
+      path = Path.join(root, "take.mp3")
+      File.write!(path, "the other song")
+      sha = Library.FileInfo.sha256(path)
+      track = insert(:track, rel_path: "take.mp3", duration_ms: 180_000, content_sha256: "first")
+
+      for bytes <- [[content_sha256: sha], [content_sha256: "imported", written_sha256: sha]] do
+        other = insert(:track, bytes)
+
+        assert {:error, :different_take} =
+                 Library.prepare_deletion(track, Library.deletion_version(track))
+
+        {:ok, _} = Tracks.delete(other)
+      end
+
+      assert {:ok, %{recognized?: false}} =
+               Library.prepare_deletion(track, Library.deletion_version(track))
     end
 
     @tag :tmp_dir
@@ -337,7 +415,7 @@ defmodule Beatgrid.LibraryTest do
       version = Library.deletion_version(levelled)
 
       File.write!(path, "someone else's file")
-      assert {:error, :source_changed} = Library.prepare_deletion(levelled, version)
+      assert {:error, :different_take} = Library.prepare_deletion(levelled, version)
 
       File.write!(path, "levelled")
       assert {:ok, warning} = Library.prepare_deletion(levelled, version)
@@ -370,7 +448,7 @@ defmodule Beatgrid.LibraryTest do
       path = Path.join(root, "back.mp3")
       File.write!(path, "back from another disk")
       track = insert(:track, rel_path: "back.mp3", content_sha256: nil)
-      assert {:error, :source_changed} = Library.hard_delete(track)
+      assert {:error, :different_take} = Library.hard_delete(track)
 
       {:ok, written} = Tracks.update(track, %{written_sha256: Library.FileInfo.sha256(path)})
       assert {:ok, _} = Library.hard_delete(written)

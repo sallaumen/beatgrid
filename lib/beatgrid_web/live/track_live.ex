@@ -127,6 +127,7 @@ defmodule BeatgridWeb.TrackLive do
       Repertoire.subscribe()
       Playback.subscribe()
       Playback.subscribe_markers()
+      Rescue.subscribe()
 
       if is_nil(track.analyzed_at) and not needs_recovery?(track),
         do: enqueue_analyze(socket),
@@ -516,8 +517,7 @@ defmodule BeatgridWeb.TrackLive do
       do: {:noreply, assign(socket, deletion: nil)}
 
   defp reread_error(:different_take),
-    do:
-      "O arquivo tem outra duração. Pode ser outra gravação. Para tirar daqui, mova a faixa para a quarentena."
+    do: "Este arquivo pode ser outra gravação. Para tirar daqui, mova a faixa para a quarentena."
 
   defp reread_error(:copy_corrupt), do: "O arquivo não toca até o fim. Nada mudou aqui."
   defp reread_error(:copy_changed), do: "O arquivo mudou durante a leitura. Tente de novo."
@@ -606,6 +606,16 @@ defmodule BeatgridWeb.TrackLive do
     do: {:noreply, reload(socket)}
 
   def handle_info({:markers_changed, _id}, socket), do: {:noreply, socket}
+
+  def handle_info({:integrity_checked, id}, %{assigns: %{track: %{id: id}}} = socket) do
+    socket = update(socket, :queued, &MapSet.delete(&1, "integrity"))
+    {:noreply, reload(socket)}
+  end
+
+  # Another track's verdict, or a batch the Resgate page follows.
+  def handle_info({event, _payload}, socket)
+      when event in [:integrity_checked, :backups_restored],
+      do: {:noreply, socket}
 
   defp enqueue_step("integrity", track), do: IntegrityCheckWorker.enqueue(track.id)
   defp enqueue_step("loudness", track), do: LoudnessWorker.enqueue(track.id)
@@ -2679,7 +2689,7 @@ defmodule BeatgridWeb.TrackLive do
           <.link
             :if={item[:recovery]}
             navigate={item.recovery}
-            class="text-body-sm font-semibold text-primary hover:underline"
+            class="mt-1 block text-body-sm font-semibold text-primary hover:underline"
           >
             Ver recuperação do arquivo
           </.link>
@@ -2699,12 +2709,17 @@ defmodule BeatgridWeb.TrackLive do
     ]
   end
 
+  # The DJ may have repaired the file, or put it back, outside the app.
+  @check_file %{step: "integrity", action: "Verificar agora"}
+
   defp file_health(track, health) do
     item = %{id: "file", label: "Arquivo", href: "#track-file", detail: file_facts(track)}
 
     cond do
       Enum.any?(health, &(&1 in [:not_in_library, :missing_file, :corrupt])) ->
-        Map.merge(item, %{
+        item
+        |> Map.merge(if track.status == :present, do: @check_file, else: %{})
+        |> Map.merge(%{
           tone: :bad,
           state: file_status(track),
           recovery: ~p"/resgate" <> "#arquivo-#{track.id}"
@@ -2714,12 +2729,7 @@ defmodule BeatgridWeb.TrackLive do
         Map.merge(item, %{tone: :ok, state: "Íntegro"})
 
       true ->
-        Map.merge(item, %{
-          tone: :idle,
-          state: "Não verificado",
-          step: "integrity",
-          action: "Verificar agora"
-        })
+        item |> Map.merge(@check_file) |> Map.merge(%{tone: :idle, state: "Não verificado"})
     end
   end
 

@@ -578,7 +578,25 @@ defmodule BeatgridWeb.RescueLiveTest do
       assert File.read!(root_path(ctx.copy.rel_path)) == "other"
       refute File.exists?(root_path(ctx.ghost.rel_path))
       assert Operations.list_by(track_id: ctx.ghost.id, kind: :adopt) == []
-      assert has_element?(view, "#arquivo-#{ctx.ghost.id}", "Esta cópia mudou")
+      assert has_element?(view, "#arquivo-#{ctx.ghost.id}", "esta cópia mudou")
+    end
+
+    test "a copy another program tagged is refused once, read again, and then swapped", ctx do
+      {:ok, view, _} = live(ctx.conn, ~p"/resgate")
+      view |> element(ctx.open) |> render_click()
+      File.write!(root_path(ctx.copy.rel_path), "tagged elsewhere")
+      view |> element("[data-swap-confirm]") |> render_click()
+      assert has_element?(view, "#arquivo-#{ctx.ghost.id}", "esta cópia mudou no disco")
+      assert Tracks.get(ctx.copy.id).status == :present
+
+      # Its beats are measured again before the two takes can be compared.
+      view |> element(ctx.open) |> render_click()
+      refute has_element?(view, "[data-swap-confirm]")
+      {:ok, _} = Tracks.update(Tracks.get(ctx.copy.id), %{beat_times_ms: ctx.copy.beat_times_ms})
+      send(view.pid, :reload_census)
+      view |> element("[data-swap-confirm]") |> render_click()
+      assert has_element?(view, "#resolvida-#{ctx.ghost.id}", "A cópia assumiu o lugar")
+      assert File.read!(root_path(ctx.ghost.rel_path)) == "tagged elsewhere"
     end
 
     test "a matching grid with a manual mark at the new end cannot be confirmed", ctx do
@@ -772,6 +790,25 @@ defmodule BeatgridWeb.RescueLiveTest do
       assert [only] = Tracks.list_by(status: :present)
       assert only.id == ctx.ghost.id
       assert only.rel_path == ctx.ghost.rel_path
+    end
+
+    test "a quarantined copy that changed is refused once and says so", %{conn: conn} = ctx do
+      stub(IntegrityCheckerMock, :check, fn _path -> :ok end)
+      {:ok, _} = Tracks.update(ctx.twin, %{content_sha256: "listed", duration_ms: nil})
+      {:ok, view, _html} = live(conn, ~p"/resgate")
+      restore = "#armed-#{ctx.twin.id} button[phx-click=unquarantine]"
+
+      view |> element("#arquivo-#{ctx.twin.id} button[phx-click=arm]") |> render_click()
+      view |> element(restore) |> render_click()
+      assert has_element?(view, "#arquivo-#{ctx.twin.id}", "esta cópia mudou no disco")
+      assert Tracks.get(ctx.twin.id).status == :quarantined
+
+      unless has_element?(view, restore),
+        do: view |> element("#arquivo-#{ctx.twin.id} button[phx-click=arm]") |> render_click()
+
+      view |> element(restore) |> render_click()
+      assert [%{id: id}] = Tracks.list_by(status: :present)
+      assert id == ctx.ghost.id
     end
 
     test "a candidate can be heard; no other file is served", %{conn: conn} = ctx do

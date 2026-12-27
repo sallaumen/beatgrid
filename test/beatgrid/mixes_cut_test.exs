@@ -257,7 +257,7 @@ defmodule Beatgrid.MixesCutTest do
   end
 
   describe "cut_to_track/2 (the worker body)" do
-    test "a cut can be deleted for good, one from before digests once it is read", %{mix: mix} do
+    test "a cut can be deleted for good, one from before digests by its length", %{mix: mix} do
       expect(Beatgrid.Audio.MixCutterMock, :cut, fn _src, dest, _ -> File.write(dest, "cut") end)
       assert {:ok, track} = Mixes.cut_to_track(mix, cut_attrs())
       assert {:ok, _} = Beatgrid.Library.hard_delete(Tracks.get(track.id))
@@ -265,12 +265,15 @@ defmodule Beatgrid.MixesCutTest do
       old = insert(:track, rel_path: "old.mp3", source_playlist: "recorte", duration_ms: 47_200)
       path = Path.join(Beatgrid.Library.library_root(), old.rel_path)
       File.write!(path, "old cut")
-      assert {:error, :source_changed} = Beatgrid.Library.hard_delete(old)
-
       stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> {:error, :unreadable} end)
-      stub(Beatgrid.Audio.IntegrityCheckerMock, :check, fn _ -> {:ok, 47_000} end)
-      assert {:ok, read} = Beatgrid.Rescue.reread(old)
-      assert {:ok, _} = Beatgrid.Library.hard_delete(read)
+      assert {:error, :different_take} = Beatgrid.Library.hard_delete(old)
+
+      metadata = %Beatgrid.Audio.Metadata{duration_ms: 47_000}
+      stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> {:ok, metadata} end)
+      version = Beatgrid.Library.deletion_version(old)
+      assert {:ok, prompt} = Beatgrid.Library.prepare_deletion(old, version)
+      refute prompt.recognized?, "the app never kept what the cut was"
+      assert {:ok, _} = Beatgrid.Library.hard_delete(old, prompt)
       refute File.exists?(path)
     end
 

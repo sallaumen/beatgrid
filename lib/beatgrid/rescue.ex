@@ -66,13 +66,35 @@ defmodule Beatgrid.Rescue do
         unchecked
 
       verdict ->
-        with {:ok, updated} <- Tracks.update_reading(track, integrity_attrs(verdict)) do
+        reading = verdict |> integrity_attrs() |> clear_scan(track)
+
+        with {:ok, updated} <- Tracks.update_reading(track, reading) do
           broadcast({:integrity_checked, updated.id})
           # The receipt of a swap lives only in the caller's copy.
           {:ok, %{updated | adoption_id: track.adoption_id}}
         end
     end
   end
+
+  # The last scan could not read this file, and it plays now: somebody repaired it outside the
+  # app. Its bytes stay unknown and the length known stays, as both guard a deletion.
+  defp clear_scan(%{integrity_status: :ok} = reading, track) do
+    with true <- :corrupt in track.quality_issues,
+         %{quality_issues: now} = facts <- FileInfo.audio_facts(abs_path(track.rel_path)),
+         false <- :corrupt in now do
+      Map.merge(
+        %{
+          quality_issues: List.delete(track.quality_issues, :corrupt),
+          duration_ms: track.duration_ms || facts[:duration_ms]
+        },
+        reading
+      )
+    else
+      _nothing_to_clear -> reading
+    end
+  end
+
+  defp clear_scan(reading, _track), do: reading
 
   defp judge(track) do
     with {:error, :enoent} = missing <- @adapter.check(abs_path(track.rel_path)) do
@@ -109,10 +131,14 @@ defmodule Beatgrid.Rescue do
   end
 
   defp take_in(track, path, attrs, version) do
-    with {:ok, %{} = facts} <- decode_unchanged(path, attrs, version),
+    with true <- own_bytes?(track, attrs.content_sha256) || {:error, :different_take},
+         {:ok, %{} = facts} <- decode_unchanged(path, attrs, version),
          true <- same_recording_length?(track, attrs, facts) || {:error, :different_take},
          do: Library.transact_publication(fn -> publish_reading(track, path, facts, version) end)
   end
+
+  defp own_bytes?(track, sha),
+    do: Library.known_bytes?(track, sha) or not Tracks.bytes_elsewhere?(track.id, sha)
 
   defp publish_reading(track, path, facts, version) do
     with %Track{status: status} = current when status in [:present, :quarantined] <-
@@ -324,18 +350,34 @@ defmodule Beatgrid.Rescue do
 
     with :ok <- quiet_for_swap(),
          %{} = candidate <- Enum.find(candidates(ghost), chosen) || {:error, :no_candidate},
-         do: adopt_copy(ghost, candidate)
+         do: ghost |> adopt_copy(candidate) |> read_changed(candidate.track)
   end
 
-  @doc "Binds the locked copy to the row, path and digest the DJ compared."
-  @spec adopt_compared(Track.t(), Ecto.UUID.t(), String.t(), String.t() | nil) ::
-          {:ok, Track.t()} | {:error, term()}
-  def adopt_compared(%Track{} = ghost, id, rel, sha) do
+  # The DJ chose the copy as it was listed, so this swap is refused. The copy is read as it is
+  # now, and choosing it again is for these bytes.
+  defp read_changed({:error, :copy_changed}, %Track{id: id}) do
+    with %Track{} = copy <- Tracks.get(id) || {:error, :source_missing},
+         {:ok, _read} <- reread(copy),
+         do: {:error, :copy_changed}
+  end
+
+  defp read_changed(result, _copy), do: result
+
+  @doc "Binds the locked copy to the row, path and bytes the DJ compared."
+  @spec adopt_compared(Track.t(), Track.t()) :: {:ok, Track.t()} | {:error, term()}
+  def adopt_compared(%Track{} = ghost, %Track{} = compared) do
+    %{id: id, rel_path: rel, content_sha256: content, written_sha256: written} = compared
+
     # Never resolve this ID again into a new candidate after the preview.
     # retire_copy rechecks this exact snapshot and the measured bytes under lock.
     with :ok <- quiet_for_swap(),
-         %Track{status: :present, rel_path: ^rel, content_sha256: ^sha} = copy <- Tracks.get(id) do
-      adopt_copy(ghost, %{source: :library, rel: rel, track: copy})
+         %Track{
+           status: :present,
+           rel_path: ^rel,
+           content_sha256: ^content,
+           written_sha256: ^written
+         } = copy <- Tracks.get(id) do
+      ghost |> adopt_copy(%{source: :library, rel: rel, track: copy}) |> read_changed(copy)
     else
       {:error, _} = error -> error
       _ -> {:error, :copy_changed}

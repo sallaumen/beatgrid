@@ -23,7 +23,7 @@ defmodule Beatgrid.Events do
   | `operations`      | `Beatgrid.Operations`             | `{:batch_undone, undo_result()}`, `{:batch_undo_failed, undo_failure()}` | Revisão de sugestões, Biblioteca, Manutenção |
   | `import`          | `Beatgrid.Library` (`_import`)    | `{:import_progress, import_progress()}`, `{:tracks_moved, move_result()}` | Importações, Biblioteca |
   | `mixes`           | `Beatgrid.Mixes`                  | `{:mix_progress, mix_progress()}`                   | Sets gravados (lista + estudo)   |
-  | `rescue`          | `Beatgrid.Rescue`                 | `{:integrity_checked, track_id}`, `{:backups_restored, restore_result()}` | Resgate |
+  | `rescue`          | `Beatgrid.Rescue`                 | `{:integrity_checked, track_id}`, `{:backups_restored, restore_result()}` | Resgate, Detalhe da faixa |
   | `dedup`           | `Beatgrid.Dedup`                  | `{:dedup_progress, dedup_progress()}`               | Duplicatas                     |
   | `recommendations` | `Beatgrid.Repertoire`             | `{:recommend_progress, recommend_progress()}`       | Repertório, Detalhe da faixa       |
   | `show:start`        | `Beatgrid.Playback`               | `:show_started`                                     | Studio vocal preview           |
