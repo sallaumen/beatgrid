@@ -1372,6 +1372,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     deck.recordEnded = () => {
       if (deck === earlyReceiver) passage.arrive()
+      // Another record already has the floor: this late report only frees the deck.
+      if (!deck.wantsPlayback && deck.id !== state.activeDeck) return releaseDeck(deck)
       if (!deck.wantsPlayback) return
       if (deck.loop.on) {
         const wrapped = wrapLoop(deck)

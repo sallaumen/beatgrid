@@ -835,6 +835,29 @@ test("a record the DJ closed and started again behind the fader is heard when th
   assert.equal(engine.programDeck(), "b")
 })
 
+test("the last record's media element had stopped before its decoded copy ran out: its deck is free for the next one", async t => {
+  const freed = []
+  const {engine, a, b, ctx, run} = await engineRig(t, {deckFreed: e => freed.push(e.deck)})
+  decode(t, ctx)
+  a.duration = b.duration = 30
+  for (const [id, src] of [["a", "r1"], ["b", "r2"]]) {
+    engine.loadDeck(id, {id: `stalled ${id}`, src, duration_ms: 30_000, bpm: 100})
+    await loadPeaks(`stalled ${id}`, src, ctx)
+  }
+  engine.setAuto(true)
+  engine.setCrossfader(0)
+  for (const id of ["b", "a"]) { engine.playPause(id); await Promise.resolve(); run(300) }
+  engine.cueTo("a", 28_000)
+  a.paused = true
+  a.dispatchEvent(new Event("pause"))
+  assert.equal(engine.programDeck(), "a")
+  freed.length = 0
+  for (let ms = 0; engine.decks.a.entry && ms < 4_000; ms += 10) { run(10); await Promise.resolve() }
+  Object.assign(a, {ended: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("ended"))
+  assert.deepEqual([engine.programDeck(), freed], ["b", ["a"]])
+})
+
 for (const auto of [true, false]) {
   test(`two decoded records run out almost together, before either media element says so (Auto ${auto ? "on" : "off"}): the set is over`, async t => {
     const over = []
