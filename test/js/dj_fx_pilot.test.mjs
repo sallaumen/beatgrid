@@ -1980,10 +1980,10 @@ test("the load notice and a level change announce the measured roteiro, once", a
   const w = world(t, {level: "alta", compose: ({calorEligible, settings}) =>
     !calorEligible ? [block("phaser", 100_000, 104_000), block("jato", 120_000, 124_000)]
       : measured(calorEligible, settings.level === "media" ? 7 : 0) ? [block("jato", 120_000, 124_000)] : []})
-  const said = w.said(/deck A: roteiro com/).length // what Auto said of the record before its audio
+  const said = w.said(/deck A · FX Auto: roteiro com/).length // what Auto said of the record before its audio
   w.decks.a.trackId = "notice-record" // decoded earlier tonight: the audio is there at the load
   w.run(2_000)
-  assert.deepEqual(w.said(/deck A: roteiro com/).slice(said).map(text => /\d+ na banda/.exec(text)?.[0]), ["1 na banda"])
+  assert.deepEqual(w.said(/deck A · FX Auto: roteiro com/).slice(said).map(text => /\d+ na banda/.exec(text)?.[0]), ["1 na banda"])
   w.sense("media")
   w.run(3_000)
   assert.deepEqual(w.said(/deck A .*roteiro desta faixa/).map(text => /\d+ na banda/.exec(text)?.[0]), ["1 na banda"])
@@ -2265,7 +2265,7 @@ test("a sung line arriving under a sounding band block takes it back, and the fe
   w.run(25_500)
   assert.equal(w.decks.a.fx.state("queda"), "off")
   w.run(29_000)
-  assert.deepEqual(w.said(/antes do fim/), [`deck A · Auto encerrou ${FX_NAMES.queda} antes do fim: a voz entra neste trecho`])
+  assert.deepEqual(w.said(/antes do fim/), [`deck A · FX Auto encerrou ${FX_NAMES.queda} antes do fim: a voz entra neste trecho`])
   assert.equal(w.sounded().filter(e => e.kind === "queda").length, 1)
 })
 
@@ -2279,7 +2279,7 @@ test("a vocal cue confirmed under a sounding band block takes it back", t => {
   w.tracks.a.markers = [...(w.tracks.a.markers ?? []), {type: "vocal", ms: 26_000}]
   w.run(25_500)
   assert.equal(w.decks.a.fx.state("queda"), "off")
-  assert.deepEqual(w.said(/antes do fim/), [`deck A · Auto encerrou ${FX_NAMES.queda} antes do fim: a voz entra neste trecho`])
+  assert.deepEqual(w.said(/antes do fim/), [`deck A · FX Auto encerrou ${FX_NAMES.queda} antes do fim: a voz entra neste trecho`])
 })
 
 // A verse room sounds over the voice by design: new timing ends it only with a chorus under it.
