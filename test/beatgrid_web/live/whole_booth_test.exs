@@ -386,7 +386,7 @@ defmodule BeatgridWeb.WholeBoothTest do
     armed = assigns(booth).place.armed
     # A dead process keeps its quiet claim for a minute, but never an extra hint.
     quiet = if booth.cut?, do: [], else: [{"quiet mode", Playback.quiet_mode_active?(), false}]
-    [{"next", armed && armed.delivery_id, booth.heard["next"]} | quiet]
+    [{"next", armed && armed.delivery_id, booth.heard["next"]} | quiet] ++ decks(booth)
   end
 
   defp facts(%{heard: heard} = booth) do
@@ -398,6 +398,16 @@ defmodule BeatgridWeb.WholeBoothTest do
       {"auto", auto?, heard["auto"]},
       {"loop", place.loop, heard["loop"]},
       {"quiet mode", Playback.quiet_mode_active?(), true}
+    ] ++ decks(booth)
+  end
+
+  # The page names the record on each deck, and PLAY starts the one the browser holds.
+  defp decks(%{heard: heard} = booth) do
+    %{deck_a: a, deck_b: b} = assigns(booth)
+
+    [
+      {"deck A", a && Track.playback_id(a), heard["a"]},
+      {"deck B", b && Track.playback_id(b), heard["b"]}
     ]
   end
 
