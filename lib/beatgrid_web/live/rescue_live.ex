@@ -512,7 +512,7 @@ defmodule BeatgridWeb.RescueLive do
     do: "Esta cópia também não decodifica até o fim. Nada foi trocado."
 
   defp adopt_error(:copy_changed),
-    do: "Esta cópia mudou no disco. Nada foi trocado. Confira e escolha de novo."
+    do: "Nada foi trocado: esta cópia mudou no disco. Confira e escolha de novo."
 
   defp adopt_error(:source_missing), do: adopt_error(:no_candidate)
 

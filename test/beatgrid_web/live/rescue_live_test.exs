@@ -578,7 +578,7 @@ defmodule BeatgridWeb.RescueLiveTest do
       assert File.read!(root_path(ctx.copy.rel_path)) == "other"
       refute File.exists?(root_path(ctx.ghost.rel_path))
       assert Operations.list_by(track_id: ctx.ghost.id, kind: :adopt) == []
-      assert has_element?(view, "#arquivo-#{ctx.ghost.id}", "Esta cópia mudou")
+      assert has_element?(view, "#arquivo-#{ctx.ghost.id}", "esta cópia mudou")
     end
 
     test "a copy another program tagged is refused once, read again, and then swapped", ctx do
@@ -586,7 +586,7 @@ defmodule BeatgridWeb.RescueLiveTest do
       view |> element(ctx.open) |> render_click()
       File.write!(root_path(ctx.copy.rel_path), "tagged elsewhere")
       view |> element("[data-swap-confirm]") |> render_click()
-      assert has_element?(view, "#arquivo-#{ctx.ghost.id}", "Esta cópia mudou no disco")
+      assert has_element?(view, "#arquivo-#{ctx.ghost.id}", "esta cópia mudou no disco")
       assert Tracks.get(ctx.copy.id).status == :present
 
       # Its beats are measured again before the two takes can be compared.
@@ -800,7 +800,7 @@ defmodule BeatgridWeb.RescueLiveTest do
 
       view |> element("#arquivo-#{ctx.twin.id} button[phx-click=arm]") |> render_click()
       view |> element(restore) |> render_click()
-      assert has_element?(view, "#arquivo-#{ctx.twin.id}", "Esta cópia mudou no disco")
+      assert has_element?(view, "#arquivo-#{ctx.twin.id}", "esta cópia mudou no disco")
       assert Tracks.get(ctx.twin.id).status == :quarantined
 
       unless has_element?(view, restore),

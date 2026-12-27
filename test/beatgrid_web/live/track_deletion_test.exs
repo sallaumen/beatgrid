@@ -119,12 +119,12 @@ defmodule BeatgridWeb.TrackDeletionTest do
     prepare = "#prepare-delete-#{track.id}"
     view |> element(prepare) |> render_click()
     assert has_element?(view, "[role=alertdialog]", "take.mp3")
-    refute has_element?(view, "[role=alertdialog]", "não reconhece este arquivo")
+    refute has_element?(view, "[role=alertdialog]", "pode ter mudado fora do app")
     view |> element("#cancel-delete") |> render_click()
 
     File.write!(path, "tagged")
     view |> element(prepare) |> render_click()
-    assert has_element?(view, "[role=alertdialog]", "não reconhece este arquivo")
+    assert has_element?(view, "[role=alertdialog]", "pode ter mudado fora do app")
     view |> element("button[phx-click=delete_track]") |> render_click()
     refute File.exists?(path)
   end
