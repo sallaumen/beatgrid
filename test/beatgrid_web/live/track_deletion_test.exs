@@ -129,6 +129,42 @@ defmodule BeatgridWeb.TrackDeletionTest do
     refute File.exists?(path)
   end
 
+  test "the DJ reads a file another program changed, and the warning loses its doubt", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    path = Path.join(root, "take.mp3")
+    File.write!(path, "AAAA")
+
+    track =
+      insert(:track,
+        rel_path: "take.mp3",
+        filename: "take.mp3",
+        duration_ms: 180_000,
+        content_sha256: FileInfo.sha256(path)
+      )
+
+    File.write!(path, "tagged")
+    {:ok, view, _} = live(conn, ~p"/track/#{track.id}")
+    prepare = "#prepare-delete-#{track.id}"
+
+    stub(Beatgrid.Audio.IntegrityCheckerMock, :check, fn _ -> :ok end)
+    stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 240_000}} end)
+    view |> element("#reread-file", "Ler este arquivo de novo") |> render_click()
+    assert render(view) =~ "pode ser outra gravação"
+    view |> element(prepare) |> render_click()
+    refute has_element?(view, "[role=alertdialog]")
+
+    stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> {:ok, %Metadata{duration_ms: 180_000}} end)
+    view |> element("#reread-file") |> render_click()
+    assert render(view) =~ "Arquivo lido"
+    view |> element(prepare) |> render_click()
+    assert has_element?(view, "[role=alertdialog]", "take.mp3")
+    refute has_element?(view, "[role=alertdialog]", "pode ter mudado fora do app")
+    view |> element("button[phx-click=delete_track]") |> render_click()
+    refute File.exists?(path)
+  end
+
   defp screen_path(:detail, track), do: {~p"/track/#{track.id}", "delete_track"}
   defp screen_path(:imports, _track), do: {~p"/importados", "delete"}
 end

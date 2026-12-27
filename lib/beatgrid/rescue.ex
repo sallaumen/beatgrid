@@ -106,9 +106,9 @@ defmodule Beatgrid.Rescue do
   end
 
   @doc """
-  Takes in a file another program changed, such as new tags from Serato, so the app can repair
-  with it again. It must decode to the end and keep the length the catalogue knows: a file of
-  another length may be another recording, and stays refused.
+  Takes in a file another program changed, such as new tags from Serato, so the app can delete
+  it or repair with it again. It must decode to the end and keep the length the catalogue
+  knows: a file of another length may be another recording, and stays refused.
 
   The tags here stay as they are, and `content_sha256` still names the bytes first catalogued,
   which is how importing the original again finds this track.
