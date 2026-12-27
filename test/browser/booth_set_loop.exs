@@ -3,7 +3,7 @@ alias Beatgrid.{BrowserFixture, Factory, Library, Sets}
 
 BrowserFixture.run(fn url ->
   {:ok, set} = Sets.create("Volta ao começo")
-  # WebKit plays an 8 kHz file in silence, and the platter check measures what reaches the master.
+  # The platter check measures the master, and an 8 kHz tone never reached it in WebKit.
   rate = 44_100
   seconds = 12
 
