@@ -46,7 +46,6 @@ defmodule Beatgrid.Sets.SeamTest do
                out_beats: 10.0,
                in_beats: 12.0,
                gap_beats: 22,
-               gap_ms: 12_200,
                estimated?: false,
                cuts?: false
              }
@@ -60,7 +59,7 @@ defmodule Beatgrid.Sets.SeamTest do
       "b" => [%{"ms" => 10_000, "voice_end_ms" => 14_000}, %{"ms" => 19_200}]
     }
 
-    assert %{"b" => %{cuts?: true, gap_beats: 0, gap_ms: 0}} = Seam.page(from, [into], lines)
+    assert %{"b" => %{cuts?: true, gap_beats: 0}} = Seam.page(from, [into], lines)
   end
 
   test "a phrase over before the entry is not counted as singing at the cut",
@@ -84,10 +83,10 @@ defmodule Beatgrid.Sets.SeamTest do
     lines: lines
   } do
     for unknown <- [%{}, Map.drop(lines, ["b"]), Map.put(lines, "a", [%{"ms" => 150_000}])] do
-      assert %{"b" => %{gap_beats: nil, gap_ms: nil}} = Seam.page(from, [into], unknown)
+      assert %{"b" => %{gap_beats: nil}} = Seam.page(from, [into], unknown)
     end
 
-    assert %{"b" => %{gap_beats: nil, gap_ms: 12_200}} =
+    assert %{"b" => %{gap_beats: nil}} =
              Seam.page(from, [%{into | bpm_manual: nil}], lines)
   end
 
