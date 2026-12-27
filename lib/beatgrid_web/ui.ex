@@ -1324,6 +1324,7 @@ defmodule BeatgridWeb.UI do
   attr :checked, :any, required: true, values: [true, false, :mixed]
   attr :label, :string, required: true
   attr :rest, :global, include: ~w(disabled)
+  slot :inner_block, doc: "words beside the box, part of what can be clicked"
 
   def mark_box(assigns) do
     ~H"""
@@ -1332,12 +1333,15 @@ defmodule BeatgridWeb.UI do
       role="checkbox"
       aria-checked={to_string(@checked)}
       aria-label={@label}
-      class="booth-press grid size-8 shrink-0 place-items-center rounded-md"
+      class={[
+        "booth-press flex h-8 min-w-8 shrink-0 items-center justify-center rounded-md",
+        @inner_block != [] && "gap-4.75 pr-2 pl-1.75 text-body text-ink-secondary hover:text-ink"
+      ]}
       {@rest}
     >
       <span
         class={[
-          "booth-feedback grid size-[18px] place-items-center rounded-xs border-[1.5px]",
+          "booth-feedback grid size-[18px] shrink-0 place-items-center rounded-xs border-[1.5px]",
           if(@checked, do: "border-green bg-green text-[#0b0c10]", else: "border-white/30 bg-input")
         ]}
         aria-hidden="true"
@@ -1345,6 +1349,7 @@ defmodule BeatgridWeb.UI do
         <span :if={@checked == true} class="hero-check-mini size-3.5" />
         <span :if={@checked == :mixed} class="hero-minus-mini size-3.5" />
       </span>
+      {render_slot(@inner_block)}
     </button>
     """
   end
@@ -1363,10 +1368,20 @@ defmodule BeatgridWeb.UI do
       <dt>Proposta</dt>
       <dd>{@to}</dd>
     </dl>
-    <div aria-hidden="true" class="grid gap-1 font-mono text-body leading-[18px]">
+    <div aria-hidden="true" class="font-mono text-body leading-[18px]">
       <div :for={{from, to} <- @rows}>
-        <.name_parts parts={from} class="text-ink-muted" changed="text-coral-soft" />
-        <.name_parts parts={to} class="text-ink" changed="rounded-xs bg-green/12 text-green" />
+        <.name_parts
+          :if={from != []}
+          parts={from}
+          class="text-ink-muted"
+          changed="text-coral-soft"
+        />
+        <.name_parts
+          :if={to != []}
+          parts={to}
+          class="text-ink"
+          changed="rounded-xs bg-green/12 text-green"
+        />
       </div>
     </div>
     """

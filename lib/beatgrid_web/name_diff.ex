@@ -9,6 +9,7 @@ defmodule BeatgridWeb.NameDiff do
   @doc """
   Both names as rows of `{current, proposed}`. What stays is in the same column of the two:
   a gap fills in for words only the other has, and a long name breaks at the same word.
+  A row where one of the names has nothing left to say leaves that side empty.
   When less than half of the shorter name survives, neither is marked or lined up:
   colouring almost everything points at nothing.
   """
@@ -25,12 +26,17 @@ defmodule BeatgridWeb.NameDiff do
         do: [{[same: from_stem], [same: to_stem]}],
         else: diff |> cells() |> break(columns) |> Enum.map(&line_up/1)
 
-    List.update_at(rows, -1, fn {old, new} ->
-      {old ++ extension(from), new ++ extension(to)}
-    end)
+    {old, new} = Enum.unzip(rows)
+    Enum.zip(finish(old, extension(from)), finish(new, extension(to)))
   end
 
   def rows(from, to, _columns), do: [{plain(from), plain(to)}]
+
+  # The extension closes the last line that says something.
+  defp finish(lines, extension) do
+    last = Enum.find_index(Enum.reverse(lines), &(&1 != [])) || 0
+    List.update_at(lines, -1 - last, &(&1 ++ extension))
+  end
 
   defp plain(nil), do: [same: "—"]
   defp plain(name), do: [same: Path.rootname(name)] ++ extension(name)
@@ -48,12 +54,20 @@ defmodule BeatgridWeb.NameDiff do
   # A cell is what both names show side by side: a word that stays, or one change.
   defp cells([]), do: []
   defp cells([{:eq, words} | rest]), do: Enum.map(words, &{&1, &1}) ++ cells(rest)
-  defp cells([{:del, old}, {:ins, new} | rest]), do: [change(old, new) | cells(rest)]
-  defp cells([{:ins, new}, {:del, old} | rest]), do: [change(old, new) | cells(rest)]
-  defp cells([{:del, old} | rest]), do: [change(old, []) | cells(rest)]
-  defp cells([{:ins, new} | rest]), do: [change([], new) | cells(rest)]
+  defp cells([{:del, old}, {:ins, new} | rest]), do: change(old, new) ++ cells(rest)
+  defp cells([{:ins, new}, {:del, old} | rest]), do: change(old, new) ++ cells(rest)
+  defp cells([{:del, old} | rest]), do: change(old, []) ++ cells(rest)
+  defp cells([{:ins, new} | rest]), do: change([], new) ++ cells(rest)
 
-  defp change(old, new), do: {:change, Enum.join(old), Enum.join(new)}
+  # The space before a change is a cell of its own, so a line can break after it.
+  defp change(old, new) do
+    {old_space, old} = Enum.split_while(old, &(String.trim(&1) == ""))
+    {new_space, new} = Enum.split_while(new, &(String.trim(&1) == ""))
+
+    for {before, proposed} <- [{old_space, new_space}, {old, new}],
+        before ++ proposed != [],
+        do: {:change, Enum.join(before), Enum.join(proposed)}
+  end
 
   defp break(cells, columns) do
     Enum.chunk_while(

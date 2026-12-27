@@ -482,30 +482,27 @@ defmodule BeatgridWeb.ReviewLive do
 
         <div id="review-bar" class="relative z-20 border-b border-white/8 bg-base desk:shrink-0">
           <div class="relative mx-auto curation-workspace flex min-h-12 max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
-            <div :if={@eligible != []} class="-mr-1 grid w-9 shrink-0 place-items-center">
+            <div :if={@eligible != []} class="-mr-1 flex min-w-9 shrink-0 pl-0.5">
               <.mark_box
                 checked={marked(@eligible, @selected)}
                 label={"Marcar todas (#{length(@eligible)})"}
                 phx-click="select_all"
-              />
+              >
+                {if @total == 0, do: "Marcar todas"}
+              </.mark_box>
             </div>
-            <span
-              :if={@eligible != [] and @total == 0}
-              class="text-body text-ink-secondary"
-              aria-hidden="true"
-            >
-              Marcar todas
-            </span>
             <p
               id="review-selection"
               role="status"
               class={["text-body text-ink-secondary", @total == 0 && "sr-only"]}
             >
               <span :if={@selected_here > 0}>
-                {@selected_here} {if @selected_here == 1, do: "marcada", else: "marcadas"}
+                <b class="font-mono font-medium">{@selected_here}</b>
+                {if @selected_here == 1, do: "marcada", else: "marcadas"}
               </span>
               <span :if={@selected_elsewhere > 0} class={@selected_here > 0 && "text-amber"}>
-                {if @selected_here > 0, do: "mais"} {@selected_elsewhere}
+                {if @selected_here > 0, do: "mais"}
+                <b class="font-mono font-medium">{@selected_elsewhere}</b>
                 {if @selected_here == 0,
                   do: if(@selected_elsewhere == 1, do: "marcada", else: "marcadas")} em outra fila
               </span>
@@ -1025,7 +1022,7 @@ defmodule BeatgridWeb.ReviewLive do
       id="review-toast"
       role="status"
       class={[
-        "flex min-h-8 items-center gap-3 rounded-md border py-0.5 pr-1 pl-3",
+        "flex min-h-8 items-center gap-3 rounded-md border pr-0.5 pl-3",
         toast_frame(@toast)
       ]}
     >

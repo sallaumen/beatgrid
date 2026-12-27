@@ -50,6 +50,18 @@ defmodule BeatgridWeb.NameDiffTest do
     assert column(old, "movimentos") == column(new, "movimentos")
   end
 
+  test "words added at the end of a long name go to a line of their own" do
+    from = "Orquestra da Zona da Mata - Suíte das águas.mp3"
+    to = "Orquestra da Zona da Mata - Suíte das águas (Ao Vivo no Teatro).mp3"
+
+    assert [{[same: old, extension: ".mp3"], [same: new]}, {[], added}] =
+             NameDiff.rows(from, to, 50)
+
+    assert old <> ".mp3" == from
+    assert String.trim_trailing(new) == old
+    assert added == [changed: "(Ao Vivo no Teatro)", extension: ".mp3"]
+  end
+
   test "a change longer than a line still shows whole" do
     to = "Xote do vale (gravado ao vivo na praça da matriz de Campina Grande em junho).mp3"
     rows = NameDiff.rows("Xote do vale.mp3", to, 30)
