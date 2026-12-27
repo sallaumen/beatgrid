@@ -1681,6 +1681,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       breatherOut(from, to, transition, event, token, naturalGap, paddedEnd, releasedDry)
       return
     }
+    // A record left at its end starts over, as it does with PLAY.
+    if (to.ended()) placePlatter(to, 0)
     const wasPlaying = to.audible()
     const entryMs = to._cued || wasPlaying || toMs == null ? to.platterTime() * 1000 : toMs
     state.pendingEntry = to.id

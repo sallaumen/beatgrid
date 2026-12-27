@@ -905,6 +905,27 @@ test("stopping the record a brake leaves for one that has not started is still a
   assert.deepEqual(passed, [])
 })
 
+for (const type of ["cut", "fade", "brake"]) {
+  test(`a ${type} into a record left at its end starts it over`, async t => {
+    const {ctx, engine, a, run, track} = await engineRig(t)
+    decode(t, ctx)
+    const over = {...track("over-" + type), src: "r1"}, live = {...track("live-" + type), src: "r2"}
+    for (const record of [over, live]) await loadPeaks(record.id, record.src, ctx)
+    engine.loadDeck("a", over, {autoplay: true})
+    await Promise.resolve()
+    Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+    a.dispatchEvent(new Event("ended"))
+    engine.loadDeck("b", live, {autoplay: true})
+    await Promise.resolve()
+    run(2000)
+    assert.equal(engine.programDeck(), "b")
+    assert.ok(engine.fireManual(type).ok)
+    for (let ms = 0; ms < 9000; ms += 100) { await Promise.resolve(); run(100) }
+    assert.equal(engine.programDeck(), "a")
+    assert.ok(engine.decks.a.positionMs() > 5000 && engine.decks.a.positionMs() < 10_000)
+  })
+}
+
 test("the fader opens before the next record of the set takes the deck that ran out", async t => {
   let next = null
   const {engine, a, run, track} = await onAir(t, 9, {deckFreed: ({deck}) => deck === "a" && next && engine.armHint(next)})
