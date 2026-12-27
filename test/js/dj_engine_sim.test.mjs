@@ -835,6 +835,35 @@ test("a record the DJ closed and started again behind the fader is heard when th
   assert.equal(engine.programDeck(), "b")
 })
 
+for (const auto of [true, false]) {
+  test(`two decoded records run out almost together, before either media element says so (Auto ${auto ? "on" : "off"}): the set is over`, async t => {
+    const over = []
+    const {engine, a, b, ctx, run} = await engineRig(t, {trackEnded: e => over.push(e.trackId)})
+    decode(t, ctx)
+    a.duration = b.duration = 30
+    const ids = {a: `twin ${auto} a`, b: `twin ${auto} b`}
+    for (const [id, src] of [["a", "r1"], ["b", "r2"]]) {
+      engine.loadDeck(id, {id: ids[id], src, duration_ms: 30_000, bpm: 100})
+      await loadPeaks(ids[id], src, ctx)
+    }
+    engine.setAuto(auto)
+    engine.setCrossfader(0)
+    for (const id of ["b", "a"]) { engine.playPause(id); await Promise.resolve(); run(300) }
+    engine.cueTo("b", 27_950)
+    engine.cueTo("a", 28_000)
+    for (const id of ["a", "b"]) {
+      for (let ms = 0; engine.decks[id].entry && ms < 4_000; ms += 5) { run(5); await Promise.resolve() }
+    }
+    for (const el of [a, b]) for (const said of ["pause", "ended"]) {
+      Object.assign(el, {ended: true, paused: true, currentTime: el.duration})
+      el.dispatchEvent(new Event(said))
+    }
+    run(300)
+    assert.deepEqual(over, [ids.b])
+    assert.equal(engine.sessionDeck(), null)
+  })
+}
+
 test("a record the DJ cut away from in the middle of a blend stays out when the last one ends", async t => {
   const {engine, b, run} = await onAir(t)
   engine.setAuto(true)
