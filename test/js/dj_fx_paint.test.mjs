@@ -68,14 +68,14 @@ test("FX Auto's tooltip quotes the level's own description, so it follows the ta
   const auto = doc.ids["dj-fxauto"], title = () => auto.getAttribute("title")
   const said = name => `Sensibilidade ${AUTO_LEVELS[name].label}: ${AUTO_LEVELS[name].description} `
   for (const name of ["baixa", "media", "alta"]) assert.ok(AUTO_LEVELS[name].description.length > 20, `${name} explains itself`)
-  assert.equal(title(), `Auto desligado nos dois decks. ${said("media")}Toque num efeito da pauta para ver a decisão. A tecla N retira ou devolve o próximo efeito.`)
+  assert.equal(title(), `FX Auto desligado nos dois decks. ${said("media")}Toque num efeito da pauta para ver a decisão. A tecla N retira ou devolve o próximo efeito.`)
   assert.equal(auto.getAttribute("aria-pressed"), "false")
   for (const name of ["baixa", "alta", "media"]) {
     fx.setSettings(setLevel(fx.settings(), name))
     assert.ok(title().includes(said(name)), `the tooltip follows the level in force (${name})`)
   }
   auto.click()
-  assert.ok(title().startsWith(`Auto ligado nos dois decks. ${said("media")}`))
+  assert.ok(title().startsWith(`FX Auto ligado nos dois decks. ${said("media")}`))
   assert.equal(auto.getAttribute("aria-pressed"), "true")
   // What the DJ changed in the bandeja is counted beside the level it deviates from.
   fx.setSettings(setEffect(fx.settings(), "eco", {on: false}))
@@ -110,9 +110,9 @@ test("what Auto says twice in one pass stays on the feed, one line each; the nex
   tick(400) // the load registers
   decks.a.position = 25_250
   tick(400)
-  assert.equal(feed.textContent, "Auto armou Salão · “E a noite inteira era nossa”\nAuto armou Subida · até a virada")
+  assert.equal(feed.textContent, "FX Auto armou Salão · “E a noite inteira era nossa”\nFX Auto armou Subida · até a virada")
   assert.equal(feed.dataset.stack, "true")
-  assert.equal(feed.getAttribute("title"), "Auto armou Salão · “E a noite inteira era nossa” · Auto armou Subida · até a virada")
+  assert.equal(feed.getAttribute("title"), "FX Auto armou Salão · “E a noite inteira era nossa” · FX Auto armou Subida · até a virada")
   decks.a.position = 60_000 // past both: Auto has nothing more to say
   tick(6_000)
   assert.equal(feed.dataset.show, "true", "two lines stay longer than one")

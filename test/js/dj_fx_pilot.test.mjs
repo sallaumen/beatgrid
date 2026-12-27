@@ -171,7 +171,7 @@ test("the first pilot tick after loading a record keeps the DJ's skip", t => {
   w.run(15_850)
   assert.equal(feed.textContent, confirmation, "the delayed load notice leaves the DJ's confirmation readable")
   assert.equal(feed.getAttribute("title"), confirmation)
-  assert.equal(w.said(/deck A · Auto do deck A: roteiro com/).length, 2, "both loads appear in the event log")
+  assert.equal(w.said(/deck A · FX Auto: roteiro com/).length, 2, "both loads appear in the event log")
   assert.equal(w.pauta().find(item => item.id === first.id).state, "skipped")
   assert.equal(w.count(), `0 de ${roteiro(three()).length - 1}`)
   w.run(23_000)
@@ -203,12 +203,12 @@ test("the first pilot tick keeps the chosen sensitivity and the next record gets
   w.run(450)
   assert.equal(feed.textContent, confirmation)
   assert.match(other.textContent, /^Sensibilidade Baixa/)
-  assert.equal(w.said(/deck B · Auto do deck B: roteiro com/).length, 1, "the delayed load notice still reaches the event log")
+  assert.equal(w.said(/deck B · FX Auto: roteiro com/).length, 1, "the delayed load notice still reaches the event log")
 
   w.decks.a.loadToken++
   w.tracks.a = {...w.tracks.a, id: "instrumental", lyrics: []}
   w.run(850)
-  assert.match(feed.textContent, /Auto do deck A: faixa sem letra transcrita \(sensibilidade baixa\)$/)
+  assert.match(feed.textContent, /FX Auto: faixa sem letra transcrita \(sensibilidade baixa\)$/)
 })
 
 test("H1: a pre-listen far into the record spends nothing — re-cued, the whole roteiro plays", t => {
@@ -274,7 +274,7 @@ test("H3: a planned move that loses its whole window to a busy deck is said as s
   w.run(15_000)
   assert.equal(w.decks.a.fx.fire("radio", {lyrics: three(), beats: 16}).ok, true)
   w.run(64_000)
-  const mine = w.sounded().filter(e => e.moveId), skipped = w.said(/Auto pulou (Eco voz|Salão): ocupado, Rádio ainda soava · “linha 0”$/)
+  const mine = w.sounded().filter(e => e.moveId), skipped = w.said(/FX Auto pulou (Eco voz|Salão): ocupado, Rádio ainda soava · “linha 0”$/)
   assert.equal(skipped.length, 1, "said once, where the DJ is looking")
   assert.match(w.fx.inspect("a", 64000, plan[0].id).entries[0].status, /Não executado · ocupado, Rádio ainda soava/)
   assert.equal(w.fx.inspect("a", 64000, plan[1].id).entries[0].status, "Executado")
@@ -652,14 +652,14 @@ test("M13: Auto names the real reason a record has no roteiro", t => {
     t.mock.timers.reset()
     return w.said(/^deck A · /).at(-1) // the switch is both decks': deck B answers after A
   }
-  assert.match(explained({lyrics: three(), bpm: null}), /Auto do deck A: faixa sem BPM — marque o BPM na página da faixa$/)
+  assert.match(explained({lyrics: three(), bpm: null}), /FX Auto: faixa sem BPM — marque o BPM na página da faixa$/)
   assert.match(explained({lyrics: [{ms: 20_000, end_ms: 22_000, label: "sem refino"}]}),
-    /Auto do deck A: a letra desta faixa ainda não tem o fim da voz medido em nenhuma linha \(sensibilidade baixa\)$/)
-  assert.match(explained({level: "baixa"}), /Auto do deck A: faixa sem letra transcrita \(sensibilidade baixa\)$/)
+    /FX Auto: a letra desta faixa ainda não tem o fim da voz medido em nenhuma linha \(sensibilidade baixa\)$/)
+  assert.match(explained({level: "baixa"}), /FX Auto: faixa sem letra transcrita \(sensibilidade baixa\)$/)
   // From Média up an instrumental is not empty: the beds still lay over it.
-  assert.match(explained({level: "media"}), /Auto do deck A: faixa sem letra transcrita \(sensibilidade média\)$/)
+  assert.match(explained({level: "media"}), /FX Auto: faixa sem letra transcrita \(sensibilidade média\)$/)
   assert.match(explained({lyrics: [line(20_000, 22_000, 300, "sem pausa")]}),
-    /Auto do deck A: nenhuma linha desta letra deixa 1 tempo de respiro \(sensibilidade baixa\)$/)
+    /FX Auto: nenhuma linha desta letra deixa 1 tempo de respiro \(sensibilidade baixa\)$/)
 })
 
 const voiceReturns = () => [4_500, 14_500, 24_500, 40_500, 56_500, 72_500, 88_500, 104_500, 120_500, 136_500].map((ms, i, all) =>
@@ -1253,7 +1253,7 @@ test("a queued profile change says which reply its boundary takes, and nothing c
   assert.deepEqual([row.status, row.canSkip], ["Não executado · a troca de perfil entra nesta frase", false])
   assert.deepEqual(w.said(/pulou/), [], "said when the reply would have armed, not before")
   w.run(23_000)
-  assert.deepEqual(w.said(/pulou/), ["deck A · Auto pulou Salão: a troca de perfil entra nesta frase · “linha 0”"])
+  assert.deepEqual(w.said(/pulou/), ["deck A · FX Auto pulou Salão: a troca de perfil entra nesta frase · “linha 0”"])
   assert.deepEqual(w.changed, ["voice"])
   assert.deepEqual(w.sounded().filter(e => e.moveId === "voz@0"), [])
 })
@@ -1669,7 +1669,7 @@ test("Auto arms a move past the DJ's loop once, not on every lap, and it sounds 
     w.decks.a.fx.moved({loopWrap: true})
     w.run(10_400)
   }
-  assert.equal(w.said(/Auto armou Jato/).length, 1)
+  assert.equal(w.said(/FX Auto armou Jato/).length, 1)
   w.decks.a.loop = {on: false}
   w.run(17_000)
   assert.deepEqual(w.sounded().map(e => [e.kind, e.startMs]), [["jato", 12_000]])
@@ -1695,7 +1695,7 @@ test("a Repete refused by the DJ's loop is not explained as already armed", t =>
   const w = world(t, {level: "alta", compose: () => [{...block("repete", 12_000, 14_000), sliceBeats: 2}]})
   w.decks.a.loop = {on: true, startMs: 0, endMs: 60_000}
   w.run(11_000)
-  assert.deepEqual(w.said(/pulou Repete/), ["deck A · Auto pulou Repete: este trecho já está com outro efeito ou com o loop · até a virada"])
+  assert.deepEqual(w.said(/pulou Repete/), ["deck A · FX Auto pulou Repete: este trecho já está com outro efeito ou com o loop · até a virada"])
 })
 
 test("Baixa can arm a separate bus behind a manual filter that ends before the pickup", t => {
@@ -1809,7 +1809,7 @@ test("a move armed and lost to a stalled page is said in the feed and leaves the
   assert.notEqual(w.pauta().find(item => item.id === "voz@0")?.state, "next", "the pauta counts down to a move that cannot sound")
   w.run(22_000)
   assert.equal(w.sounded().length, 0)
-  assert.deepEqual(w.said(/pulou/), ["deck A · Auto pulou Salão: armou, mas não chegou a soar · “linha 0”"])
+  assert.deepEqual(w.said(/pulou/), ["deck A · FX Auto pulou Salão: armou, mas não chegou a soar · “linha 0”"])
   assert.equal(w.count(), "0 de 2")
 })
 
@@ -1980,10 +1980,10 @@ test("the load notice and a level change announce the measured roteiro, once", a
   const w = world(t, {level: "alta", compose: ({calorEligible, settings}) =>
     !calorEligible ? [block("phaser", 100_000, 104_000), block("jato", 120_000, 124_000)]
       : measured(calorEligible, settings.level === "media" ? 7 : 0) ? [block("jato", 120_000, 124_000)] : []})
-  const said = w.said(/deck A: roteiro com/).length // what Auto said of the record before its audio
+  const said = w.said(/deck A · FX Auto: roteiro com/).length // what Auto said of the record before its audio
   w.decks.a.trackId = "notice-record" // decoded earlier tonight: the audio is there at the load
   w.run(2_000)
-  assert.deepEqual(w.said(/deck A: roteiro com/).slice(said).map(text => /\d+ na banda/.exec(text)?.[0]), ["1 na banda"])
+  assert.deepEqual(w.said(/deck A · FX Auto: roteiro com/).slice(said).map(text => /\d+ na banda/.exec(text)?.[0]), ["1 na banda"])
   w.sense("media")
   w.run(3_000)
   assert.deepEqual(w.said(/deck A .*roteiro desta faixa/).map(text => /\d+ na banda/.exec(text)?.[0]), ["1 na banda"])
@@ -2209,7 +2209,7 @@ test("switching Auto off names the effects it takes back on each deck, and says 
   assert.deepEqual([w.decks.a.fx.state("queda"), w.decks.a.fx.state("jato")], ["on", "armed"])
   toggle.click()
   assert.deepEqual([w.decks.a.fx.state("queda"), w.decks.a.fx.state("jato")], ["off", "off"])
-  assert.equal(feed.textContent, `Auto desligado: ${FX_NAMES.queda} e ${FX_NAMES.jato} cancelados`)
+  assert.equal(feed.textContent, `FX Auto desligado: ${FX_NAMES.queda} e ${FX_NAMES.jato} cancelados`)
   assert.equal(feed.dataset.tone, "auto")
   assert.doesNotMatch(w.ids["dj-fxfeed-b"].textContent, /desligado/, "the other deck had nothing to lose")
 
@@ -2218,7 +2218,7 @@ test("switching Auto off names the effects it takes back on each deck, and says 
   w.run(26_900)
   assert.equal(w.decks.a.fx.state("jato"), "armed")
   toggle.click()
-  assert.equal(feed.textContent, `Auto desligado: ${FX_NAMES.jato} cancelado`)
+  assert.equal(feed.textContent, `FX Auto desligado: ${FX_NAMES.jato} cancelado`)
 })
 
 // New timing for a record already playing: a transcription that ends, a beat grid, a first
@@ -2265,7 +2265,7 @@ test("a sung line arriving under a sounding band block takes it back, and the fe
   w.run(25_500)
   assert.equal(w.decks.a.fx.state("queda"), "off")
   w.run(29_000)
-  assert.deepEqual(w.said(/antes do fim/), [`deck A · Auto encerrou ${FX_NAMES.queda} antes do fim: a voz entra neste trecho`])
+  assert.deepEqual(w.said(/antes do fim/), [`deck A · FX Auto encerrou ${FX_NAMES.queda} antes do fim: a voz entra neste trecho`])
   assert.equal(w.sounded().filter(e => e.kind === "queda").length, 1)
 })
 
@@ -2279,7 +2279,7 @@ test("a vocal cue confirmed under a sounding band block takes it back", t => {
   w.tracks.a.markers = [...(w.tracks.a.markers ?? []), {type: "vocal", ms: 26_000}]
   w.run(25_500)
   assert.equal(w.decks.a.fx.state("queda"), "off")
-  assert.deepEqual(w.said(/antes do fim/), [`deck A · Auto encerrou ${FX_NAMES.queda} antes do fim: a voz entra neste trecho`])
+  assert.deepEqual(w.said(/antes do fim/), [`deck A · FX Auto encerrou ${FX_NAMES.queda} antes do fim: a voz entra neste trecho`])
 })
 
 // A verse room sounds over the voice by design: new timing ends it only with a chorus under it.
