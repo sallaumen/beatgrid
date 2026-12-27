@@ -162,34 +162,19 @@ button.lib-gap:hover b, button.lib-gap[aria-expanded=true] b { color: var(--prim
   position: relative;
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(8rem, 24%) minmax(0, 1fr);
-  align-items: center;
-  gap: .25rem .75rem;
+  gap: .25rem;
   padding: .375rem .25rem .5rem 0;
   font-size: var(--text-body);
   color: var(--text-secondary);
   scroll-margin: 4rem 0 1rem;
 }
-.lib-seam > p { grid-column: 1 / -1; }
-.lib-seam-close {
-  position: absolute;
-  top: -.25rem;
-  left: 0;
-  padding: .25rem;
-  color: var(--text-muted);
-}
-.lib-seam-ruler, .lib-seam-result, .lib-seam-actions { grid-column: 2; }
-.lib-seam-ruler { display: flex; justify-content: space-between; color: var(--text-muted); font: 500 var(--text-body-sm) var(--font-mono); }
-.lib-seam-label { min-width: 0; overflow: hidden; }
-.lib-seam-label strong { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: var(--text-primary); }
-.lib-seam-label span { color: var(--text-muted); font: 500 var(--text-body-sm) var(--font-mono); }
 .lib-seam-wave {
   position: relative;
   overflow: hidden;
-  height: 3rem;
+  height: 3.5rem;
   background: var(--bg-base);
 }
-.lib-seam-canvas { position: absolute; top: 0; width: 100%; height: 2.5rem; color: var(--text-secondary); }
+.lib-seam-canvas { position: absolute; top: 0; width: 100%; height: 3rem; color: var(--text-secondary); }
 .lib-seam-skip { position: absolute; inset-block: 0; width: 50%; background: color-mix(in srgb, var(--bg-base) 80%, transparent); }
 .lib-seam-voice { position: absolute; bottom: 0; max-width: 50%; height: 3px; }
 .lib-seam-mark { position: absolute; bottom: 0; padding-inline: .25rem; background: var(--bg-base); font-size: var(--text-caption); color: var(--primary-soft); }
@@ -209,21 +194,20 @@ button.lib-gap:hover b, button.lib-gap[aria-expanded=true] b { color: var(--prim
 }
 .lib-seam[data-audition-side] .lib-seam-wave[data-lane]::before { left: var(--audition-at); background: var(--text-primary); }
 .lib-seam-wave[data-absent] { display: grid; align-items: center; padding-left: .5rem; border: 1px dashed var(--coral); color: var(--coral-soft); }
-.lib-seam-result, .lib-seam-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
-.lib-seam-result { justify-content: center; color: var(--text-muted); }
-.lib-seam-result strong { color: var(--text-primary); }
-.lib-seam-actions { margin-top: .25rem; }
-.lib-seam-actions > span { margin-left: auto; color: var(--text-muted); font-size: var(--text-body-sm); }
+.lib-seam-actions { display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; margin-top: .25rem; }
+.lib-seam-actions > p { margin-left: auto; color: var(--text-muted); }
+.lib-seam-actions strong { color: var(--text-primary); font-size: var(--text-body-lg); }
 .lib-seam-actions button {
   min-height: 2rem;
   padding-inline: .625rem;
   font-weight: 600;
-  border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  color: var(--text-primary);
+  color: var(--primary-soft);
 }
+.lib-seam-actions small { margin-left: .25rem; color: var(--text-muted); font: 500 var(--text-body-sm) var(--font-mono); }
 .lib-seam-actions button[data-audition="pair"] { background: var(--primary-deep); color: white; }
-.lib-seam-actions button:hover { border-color: var(--primary-soft); }
+.lib-seam-actions button:hover { background: color-mix(in srgb, white 6%, transparent); }
+.lib-seam-actions button[data-audition="pair"]:hover { background: var(--primary); }
 .lib-seam-actions button:disabled { background: transparent; color: var(--text-muted); }
 .lib-seam-actions button[aria-pressed=true] span { display: none; }
 .lib-seam-actions button[aria-pressed=true]::before { content: "Parar"; }
@@ -240,12 +224,7 @@ button.lib-gap:hover b, button.lib-gap[aria-expanded=true] b { color: var(--prim
   }
   .library-ref-table button.lib-gap::after { content: "batidas · ver emenda"; font-size: var(--text-body-sm); }
   .library-ref-table button.lib-gap[aria-expanded=true]::after { content: "batidas · fechar emenda"; }
-  .lib-seam { grid-column: 1 / -1; order: 2; grid-template-columns: minmax(0, 1fr); padding-inline: .25rem; }
-  .lib-seam-ruler, .lib-seam-result, .lib-seam-actions { grid-column: 1; }
-  .lib-seam-ruler { padding-right: 3rem; }
-  .lib-seam-close { left: auto; right: 0; top: 0; }
+  .lib-seam { grid-column: 1 / -1; order: 2; padding-inline: .25rem; }
   .lib-seam button { min-width: 44px; min-height: 44px; }
-  .lib-seam-actions > span { margin: 0; }
   .lib-seam-actions button { padding-inline: .375rem; font-size: var(--text-body-sm); }
-  .lib-seam-label { padding-right: 3rem; }
 }

@@ -48,7 +48,12 @@ defmodule BeatgridWeb.LibrarySeamTest do
     assert has_element?(view, "#library-track-#{first.id} button.lib-gap", "22")
     refute has_element?(view, "#library-track-#{ref.id} button.lib-gap")
     render_hook(view, "open_seam", %{"id" => first.id})
-    assert has_element?(view, "#library-seam-#{first.id}", "22 batidas sem voz")
+    seam = "#library-seam-#{first.id}"
+    assert has_element?(view, "#{seam} [role=status] strong", "22 batidas sem voz")
+    # Each listening button carries its own moment; the two rows already carry the names.
+    assert has_element?(view, "#{seam} [data-audition=out][aria-label*=Sai]", "3:00 · no fim")
+    assert has_element?(view, "#{seam} [data-audition=in][aria-label*=Entra]", "0:00")
+    refute has_element?(view, seam, "Mesmo andamento")
     render_hook(view, "open_seam", %{"id" => outside.id})
     assert has_element?(view, "#library-seam-#{first.id}")
     render_hook(view, "open_seam", %{"id" => second.id})

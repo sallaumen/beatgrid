@@ -19,7 +19,6 @@ defmodule Beatgrid.Sets.Seam do
           out_beats: float() | nil,
           in_beats: float() | nil,
           gap_beats: non_neg_integer() | nil,
-          gap_ms: non_neg_integer() | nil,
           estimated?: boolean(),
           cuts?: boolean()
         }
@@ -48,10 +47,8 @@ defmodule Beatgrid.Sets.Seam do
     start = first && first.start_ms
     out_beat = beat(from)
     in_beat = if entry, do: beat(into)
-    before = distance(exit, stop)
-    later = distance(start, entry)
-    left = beats(before, out_beat)
-    right = beats(later, in_beat)
+    left = exit |> distance(stop) |> beats(out_beat)
+    right = start |> distance(entry) |> beats(in_beat)
 
     %{
       from_ms: exit,
@@ -64,7 +61,6 @@ defmodule Beatgrid.Sets.Seam do
       out_beats: left,
       in_beats: right,
       gap_beats: sum(left, right),
-      gap_ms: sum(before, later),
       estimated?: estimated?(last, first, entry),
       cuts?: is_integer(stop) and stop > exit
     }

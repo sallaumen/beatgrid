@@ -160,9 +160,6 @@ defmodule BeatgridWeb.Seam do
     >
       <p :if={!@reading}>Sem duração medida. Verifique o arquivo.</p>
       <%= if @reading do %>
-        <div class="lib-seam-ruler" aria-hidden="true">
-          <span>−32</span><span>−16</span><span>troca</span><span>+16</span><span>+32</span>
-        </div>
         <.lane
           side="out"
           track={@outgoing}
@@ -170,13 +167,7 @@ defmodule BeatgridWeb.Seam do
           beat={@reading.out_beat_ms}
           distance={@reading.out_beats}
           playable={@out_ok}
-          source={@reading.source}
         />
-        <div class="lib-seam-result" role="status">
-          <strong>{description(@reading)}</strong>
-          <span :if={@reading.gap_ms}>{seconds(@reading.gap_ms)} s</span>
-          <span :if={@reading.cuts?} class="text-amber">A saída corta a última frase</span>
-        </div>
         <.lane
           side="in"
           track={@incoming}
@@ -184,7 +175,6 @@ defmodule BeatgridWeb.Seam do
           beat={@reading.in_beat_ms}
           distance={@reading.in_beats}
           playable={@in_ok}
-          source={nil}
         />
         <div class="lib-seam-actions">
           <button
@@ -195,14 +185,31 @@ defmodule BeatgridWeb.Seam do
           >
             <span>Ouvir a emenda</span><kbd>P</kbd>
           </button>
-          <button type="button" data-audition="out" disabled={!@out_ok}><span>Ouvir a saída</span></button>
-          <button type="button" data-audition="in" disabled={!@in_ok}><span>Ouvir a entrada</span></button>
-          <span>{tempo(@reading)}</span>
+          <button
+            type="button"
+            data-audition="out"
+            disabled={!@out_ok}
+            aria-label={"Ouvir a saída de #{title(@outgoing)}, #{format_ms(@reading.from_ms)}"}
+          >
+            <span>Ouvir a saída</span>
+            <small>{format_ms(@reading.from_ms)}{origin(@reading.source)}</small>
+          </button>
+          <button
+            type="button"
+            data-audition="in"
+            disabled={!@in_ok}
+            aria-label={"Ouvir a entrada de #{title(@incoming)}, #{format_ms(@reading.to_ms)}"}
+          >
+            <span>Ouvir a entrada</span>
+            <small>{format_ms(@reading.to_ms)}</small>
+          </button>
+          <p role="status">
+            <strong :if={@reading.gap_beats}>{description(@reading)}</strong>
+            <span :if={!@reading.gap_beats}>{description(@reading)}</span>
+            <span :if={@reading.cuts?} class="text-amber">A saída corta a última frase</span>
+          </p>
         </div>
       <% end %>
-      <button class="lib-seam-close" phx-click="close_seam" type="button" aria-label="Fechar emenda">
-        <span class="hero-x-mark size-4" aria-hidden="true" />
-      </button>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".Audition">
         import {mountSeamAudition} from "@/js/seam_audition.js"
         export default {
@@ -223,10 +230,6 @@ defmodule BeatgridWeb.Seam do
 
   defp lane(assigns) do
     ~H"""
-    <div class="lib-seam-label" data-lane={@side}>
-      <strong title={title(@track)}>{title(@track)}</strong>
-      <span>{if @side == "out", do: "sai", else: "entra"} {format_ms(@at)}{origin(@source)}</span>
-    </div>
     <div class="lib-seam-wave" data-lane={@side} data-absent={!@playable}>
       <%= if @playable do %>
         <.wave
@@ -238,6 +241,7 @@ defmodule BeatgridWeb.Seam do
           class="lib-seam-canvas"
         />
         <span class="lib-seam-skip"></span>
+        <span :if={!@beat} class="lib-seam-mark">Sem BPM</span>
         <i :if={@distance} class="lib-seam-voice" style={lane_extent(@distance)}></i>
         <span
           :if={@distance}
@@ -270,19 +274,6 @@ defmodule BeatgridWeb.Seam do
   defp title(track), do: track.tag_title || track.filename
   defp bpm(nil), do: nil
   defp bpm(beat), do: 60_000 / beat
-  defp tempo(%{out_beat_ms: nil}), do: "Sem BPM"
-  defp tempo(%{in_beat_ms: nil}), do: "Sem BPM"
-  defp tempo(%{out_beat_ms: beat, in_beat_ms: beat}), do: "Mesmo andamento"
-
-  defp tempo(reading) do
-    "Cada uma no seu BPM, #{round(bpm(reading.out_beat_ms))} e #{round(bpm(reading.in_beat_ms))}"
-  end
-
-  defp seconds(ms) when rem(ms, 1000) == 0, do: div(ms, 1000)
-
-  defp seconds(ms),
-    do: Float.round(ms / 1_000, 1) |> Float.to_string() |> String.replace(".", ",")
-
   defp number(%{gap_beats: beats, estimated?: true}) when is_integer(beats), do: "≈#{beats}"
   defp number(%{gap_beats: beats}) when is_integer(beats), do: beats
   defp number(_), do: "—"
