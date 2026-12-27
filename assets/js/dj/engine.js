@@ -863,7 +863,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     firedForTrack: null, // dedupes transition vs ended for one boundary
     rescue: null, // outgoing load that can still be brought back
     pendingEntry: null, // receiving deck reserved until its entry starts
-    dropBetween: false, // that entry is a drop into a record that already plays
+    landDrop: null, // lands that entry now, when it is a drop into a record that already plays
     cancelEntry: null, // revokes an entry waiting for media playback
     waitingForNext: false, // the outgoing ended before the authorized preload was ready
     lastFireAt: null, // performance.now() of the last fired transition
@@ -1689,7 +1689,6 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       return
     }
     const wasPlaying = to.audible()
-    state.dropBetween = delayed && wasPlaying
     const entryMs = to._cued || wasPlaying || toMs == null ? to.platterTime() * 1000 : toMs
     state.pendingEntry = to.id
     if (run === cut) return receiveEntry(from, to, toMs, cue => cut(from, to, cue, event))
@@ -1784,7 +1783,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         return true
       }
       const drop = tail => {
-        state.cancelEntry = null
+        if (!state.cancelEntry) return // it landed when the DJ stopped the old record
+        state.cancelEntry = state.landDrop = null
         state.pendingEntry = null
         if (landing != null) {
           to.controls.level = 1
@@ -1802,6 +1802,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const span = audio && ownsOutgoing(from, token) ? (landing ?? ctx.currentTime) - effectStart + tail : null
         land(span, effectStart)
       }
+      if (delayed && wasPlaying) state.landDrop = drop
       const autoHint = mode === "auto" ? state.hint : null
       state.fireScale = fittingScale(from, autoHint, entryMs, autoHint && run === crossfade ? to : null)
       if (state.fireScale < 0.95) emit("transitionSqueezed", {type, factor: state.fireScale})
@@ -1825,7 +1826,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
 
   function finishOutgoing(deck, token) {
-    if (!ownsOutgoing(deck, token)) return
+    if (!ownsOutgoing(deck, token) || state.rescue.done) return
     if (handKeepsOutgoing() && undoTransition(true).ok) return
     state.rescue.done = true
     if (deck.cueState === "preview") {
@@ -2434,7 +2435,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     state.waitingForNext = false
     state.rescue = null
     state.pendingEntry = null
-    state.dropBetween = false
+    state.landDrop = null
     return ++state.transitionToken
   }
 
@@ -3348,9 +3349,15 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function pauseTransport(deck) {
     show.cancel(deck)
+    const other = decks[otherId(deck.id)]
+    // The DJ stops the record a drop is leaving, and the other one already plays. Calling the
+    // drop off would leave it wherever the blend before the drop had got to.
+    if (state.landDrop && state.pendingEntry === other.id && other.audible()) {
+      state.landDrop(CUT_OVERLAP_S)
+      finishOutgoing(deck, state.transitionToken)
+    }
     state.cancelEntry?.()
     passage.mixChanged()
-    const other = decks[otherId(deck.id)]
     if (roomAvailable && state.activeDeck === deck.id && other.audible() && !other.cueState) {
       // Restore the mix to the outgoing deck, respecting a manual fader takeover.
       const keepFader = state.faderVersion !== faderVersion
@@ -3440,7 +3447,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // With both records playing, the next one waits for the outgoing deck: only an
       // entry reserved on the deck this hint loads has to give way. The console asks on
       // every frame, so a drop between the two would never land if it gave way as well.
-      if (state.pendingEntry === idle && !state.dropBetween) state.cancelEntry?.()
+      if (state.pendingEntry === idle && !state.landDrop) state.cancelEntry?.()
       // A jog-held, auto-scratching or scratch-DROP-owned deck is IN THE DJ'S
       // HANDS — loading over it would make the release play a different track
       // than the one scratching. The scratch[].active case is the palette
