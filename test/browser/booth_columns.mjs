@@ -71,6 +71,10 @@ try {
     await page.keyboard.press("m")
     assert.equal(await page.locator("#dj-night-focus").getAttribute("aria-pressed"), open, "M opens the night from the map, and closes it")
   }
+  await map.press("Home") // the needle back where the record was loaded
+  await page.waitForFunction(() => /^0:00/.test(document.querySelector("#dj-strip-a [data-map-time]").textContent) &&
+    !document.querySelector("#dj-audio-a").seeking)
+  await map.blur()
 
   // At 1920px both crates dock, leaving less room for each deck than on the notebook.
   await page.setViewportSize({width: 1920, height: 1080})
