@@ -794,8 +794,11 @@ test("a fader the DJ moved after the end answers every MIDI step while the hand 
   engine.jogTouch("b", true)
   Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
   a.dispatchEvent(new Event("ended"))
-  for (const step of [3, 2, 1, 0]) engine.setCrossfader(step / 127, 1 / 127)
-  assert.equal(engine.snapshot().xfadePos, 0)
+  const seen = [1, 2, 1].map(step => {
+    engine.setCrossfader(step / 127, 1 / 127)
+    return Math.round(engine.snapshot().xfadePos * 127)
+  })
+  assert.deepEqual(seen, [0, 2, 1])
 })
 
 test("a record that breaks while it loads behind the fader does not move it", async t => {
