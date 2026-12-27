@@ -1,4 +1,3 @@
-import {createNightLog} from "../night_log.js"
 import {announceOnAir} from "./on_air.js"
 import {createEngine} from "./engine.js"
 import {mountDeckFace} from "./deck_face.js"
@@ -53,8 +52,6 @@ const SET_LOOP_KEY = "beatgrid:set-loop"
 
 export const DjConsole = {
   mounted() {
-    this.nightLog = createNightLog()
-    window.addEventListener("pagehide", this.nightLog.flush)
     this.session = createSetSession(this.el.dataset.setId)
     this.tracks = {a: null, b: null}
     this.waves = {a: null, b: null}
@@ -123,7 +120,6 @@ export const DjConsole = {
             {score: null, descriptive, metrics: [], summary: "O trecho da pista não foi medido por inteiro."}
           this.programScore.show(result, {reference: {pair}, effect: type})
           const lance = this.placar?.add(passageLance(result, {name: type, from, to: into}))
-          this.nightLog.score(this.session.setId, lance)
           if (lance) this.log(`placar ${lance.points > 0 ? "+" : ""}${lance.points} · ${lance.reason}`)
         },
         roomScore: ({data, reference}) => this.roomScore.show(data ? scorePassage(data) :
@@ -527,11 +523,7 @@ export const DjConsole = {
       },
     })
 
-    this.stopAnnouncing = announceOnAir(() => {
-      const snap = this.engine.snapshot()
-      this.nightLog.observe(this.session.setId, this.engine.programDeck(), snap, this.tracks)
-      return [snap, this.tracks]
-    })
+    this.stopAnnouncing = announceOnAir(() => [this.engine.snapshot(), this.tracks])
 
     // Loop de pintura: SÓ espelha a UI — o áudio nunca depende dele.
     const masterRms = byId("dj-master-rms")
@@ -666,8 +658,6 @@ export const DjConsole = {
   destroyed() {
     cancelAnimationFrame(this.raf)
     this.stopAnnouncing()
-    window.removeEventListener("pagehide", this.nightLog.flush)
-    this.nightLog.flush()
     this.reserve.destroy()
     this.booth.removeEventListener("click", this.onTransportClick, true)
     this.fxBooth?.destroy()

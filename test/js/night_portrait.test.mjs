@@ -20,16 +20,14 @@ test("17 sets keep room for every wave and its title in a low notebook window", 
     id: String(i), block: i % 2 ? null : "Set " + i / 2, title: "Xote " + i, ms: 180_000,
     breather: i % 2 === 0, gone: true,
   }))
-  const width = 1056, height = 480, text = [], strokes = []
+  const width = 1056, height = 480
   const pen = {
-    setTransform() {}, clearRect() {}, setLineDash() {}, save() {}, restore() {}, translate() {},
-    fillText(word) { text.push(word) }, measureText(word) { return {width: word.length * 7} },
-    fillRect(x, y, w, h) { if (w === 1.5) strokes.push(h) },
+    setTransform() {}, clearRect() {}, setLineDash() {}, fillText() {}, fillRect() {},
+    measureText: word => ({width: word.length * 7}),
   }
   const node = () => ({
     style: {setProperty() {}}, focus() {}, dataset: {}, addEventListener() {}, setAttribute() {},
     querySelector: node, append() {}, appendChild: child => child, querySelectorAll: () => [],
-    toBlob() {},
     getBoundingClientRect: () => ({width, height}), getContext: () => pen,
     clientWidth: width, clientHeight: height, scrollTop: 0,
   })
@@ -39,10 +37,6 @@ test("17 sets keep room for every wave and its title in a low notebook window", 
     return nodes.get(selector)
   }
   find("#night-recs").querySelectorAll = () => buttons
-  const book = find("#night-book")
-  book.showModal = () => { book.open = true }
-  book.querySelector = find
-  find("[data-poster=art]").replaceChildren = () => {}
   const el = {querySelector: find, dataset: {night: JSON.stringify({
     name: "Noite completa", tracks, folders: {}, playing: {}, gap: 2,
   })}}
@@ -65,20 +59,6 @@ test("17 sets keep room for every wave and its title in a low notebook window", 
   const step = parseFloat(buttons[2].style.top) - parseFloat(buttons[0].style.top)
   assert.ok(step >= 80, "only " + step + "px per set leaves no room for the wave above two lines of text")
   assert.ok(parseFloat(buttons.at(-1).style.top) > height)
-  for (const selector of ["#night-save", "#night-story"]) {
-    text.length = strokes.length = 0
-    find(selector).onclick()
-    assert.equal(book.open, true)
-    assert.ok(text.includes("Xote 0"))
-    assert.ok(!text.includes("Xote 2"))
-    find("[data-poster=next]").onclick()
-    assert.ok(text.includes("Xote 2"))
-    text.length = strokes.length = 0
-    find("[data-poster=all]").onclick()
-    assert.equal(strokes.length, 17, "each pause is still drawn on " + selector)
-    assert.ok(strokes.every(h => h > 0), "the drawing has positive height on " + selector)
-    assert.ok(tracks.every(track => text.includes(track.title) && (!track.block || text.includes(track.block))))
-  }
   find("#night-stage").clientWidth = 375
   resize()
   await new Promise(resolve => setTimeout(resolve, 120))

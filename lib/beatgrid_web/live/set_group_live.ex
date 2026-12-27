@@ -328,7 +328,7 @@ defmodule BeatgridWeb.SetGroupLive do
             :if={@plan && @plan.count > 0}
             id="group-portrait"
             navigate={~p"/grupos/#{@plan.group.id}/retrato"}
-            title="Ver a noite inteira desenhada e salvar o pôster com as músicas"
+            title="Ver a noite inteira desenhada, com a onda de cada gravação"
             class="group-action shrink-0 text-primary-soft"
           >
             <.icon name="hero-photo" class="size-4" />Retrato

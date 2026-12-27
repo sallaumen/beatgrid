@@ -97,27 +97,6 @@ defmodule BeatgridWeb.WhatsNew do
           </li>
         </ul>
       </section>
-      <section>
-        <h3><.link navigate={~p"/grupos"}>Grupos de sets</.link> Retrato</h3>
-        <ul>
-          <li>
-            <div>
-              <strong>Trocas</strong>
-              <p>Passe de uma troca à outra. Enter mostra a faixa que entra no Retrato.</p>
-            </div>
-            <kbd>↑ ↓</kbd>
-          </li>
-          <li>
-            <div>
-              <strong>Story</strong>
-              <p>
-                As setas mudam de página. Para localizar uma faixa, use “Buscar pela hora prevista”.
-              </p>
-            </div>
-            <kbd>← →</kbd>
-          </li>
-        </ul>
-      </section>
     </aside>
     """
   end

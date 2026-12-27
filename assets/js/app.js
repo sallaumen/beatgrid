@@ -28,6 +28,7 @@ import NightPortrait from "./night_portrait.js"
 import {hooks as colocatedHooks} from "phoenix-colocated/beatgrid"
 import {StudioVocalPreview} from "./studio_vocal_preview"
 import {keepPageWhilePlaying} from "./keep_playing"
+import {forgetAfterParty} from "./after_party_storage"
 import topbar from "../vendor/topbar"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
@@ -45,6 +46,7 @@ window.addEventListener("phx:page-loading-start", _info => topbar.show(300))
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 
 keepPageWhilePlaying(liveSocket)
+try { forgetAfterParty(localStorage) } catch { /* the browser refuses storage: nothing was kept */ }
 
 // connect if there are any LiveViews on the page
 liveSocket.connect()

@@ -228,7 +228,7 @@ async function checkPage(page, path, viewport) {
   try {
     await visit(page, path);
     // Leaving while the waves are read fails the reads under way.
-    if (path.endsWith('/retrato')) await page.locator('#night-save:enabled').waitFor();
+    if (path.endsWith('/retrato')) await page.waitForFunction(() => document.querySelector('#night-name')?.textContent && !document.querySelector('#night-reading').textContent);
     const measure = await dimensions(page);
     const desk = width >= 1024 && height >= 576;
     if (measure.documentWidth > width + 2) errors.push('Horizontal document overflow');
