@@ -20,7 +20,7 @@ const TYPES = ["cut", "fade", "crossfade", "echo", "filter", "bass_swap", "brake
 const SCRATCH = ["scratch_cut", "spinback", "chirp", "transform", "scribble"]
 const DECODED = [...TYPES, "scratch_cut", "chirp", "scribble"]
 const starts = new Map()
-let entries = 0
+let entries = 0, handOvers = 0
 
 function countStart({type, mode}) {
   const key = `${type}/${mode}`
@@ -206,6 +206,141 @@ async function night(t, seed, decoded = false) {
   return broken && `${broken}\n  ${said.slice(-8).join("\n  ")}`
 }
 
+// Another DJ: no queue, both hands on the mixer, and Auto on because nobody turned it off. When
+// the record the room hears runs out and another one is playing, the room hears that one. Not if
+// the room had already heard it since its last PLAY: somebody took it out, and it stays out.
+async function handMixedNight(t, seed, decoded) {
+  if (decoded) scratchWorklet(t)
+  const {next, pick} = dice(seed), said = []
+  const late = decoded ? pick([0, .05]) : 0 // the media element may report the end after the decoded copy
+  let engine, curve = "smooth", auto = true, mine = false, active = null, taking = {}, due = null, broken = null, loads = 0
+  const known = {a: false, b: false}, shut = {a: false, b: false}, over = {a: false, b: false}
+  const down = id => engine.decks[id].controls.level < .1
+  const other = id => id === "a" ? "b" : "a"
+  const gain = (id, pos = engine.snapshot().xfadePos) => {
+    const from = id === "a" ? pos : 1 - pos // 0 = all the way on its side
+    return curve === "sharp" ? Math.min(Math.max((.7 - from) / .12, 0), 1) : Math.cos(from * Math.PI / 2)
+  }
+  const rig = await engineRig(t, {xfadePos: ({pos, automated}) => {
+    if (mine || automated) return
+    for (const id of ["a", "b"]) if (shut[id] && gain(id, pos) >= .1 && engine.decks[id].audible() && active !== id) {
+      if (known[id]) broken ??= `the engine brought back ${id}, which had been taken out`
+      if (down(id)) broken ??= `the fader went to ${id}, whose level the DJ had closed`
+    }
+    for (const id of ["a", "b"]) if (!shut[id] && gain(id, pos) < .1) known[id] = false // no hand took it out
+  }})
+  engine = rig.engine
+  if (decoded) decode(t, rig.ctx)
+  const media = {a: rig.a, b: rig.b}
+  for (const el of [rig.a, rig.b]) {
+    el.duration = LENGTH_S
+    const play = el.play
+    el.play = () => { if (el.currentTime >= el.duration) el.currentTime = 0; return play.call(el) }
+  }
+  const look = () => {
+    for (const id of ["a", "b"]) {
+      shut[id] = gain(id) < .1
+      if (engine.decks[id].audible() && !shut[id]) known[id] = true
+    }
+  }
+  const run = async ms => {
+    for (let gone = 0; gone < ms && !broken; gone += TICK_MS) {
+      const heard = engine.programDeck(), {activeDeck} = engine.snapshot()
+      if (activeDeck !== taking.id) taking = {id: activeDeck, at: Date.now()}
+      if (Date.now() >= taking.at + 200) active = activeDeck // not the one an ending has just put on air
+      if (!mine) look()
+      const left = heard && other(heard)
+      const waits = left && auto && !over[heard] && engine.decks[left].audible() && shut[left] && !known[left] && !down(left)
+      for (const id of ["a", "b"]) {
+        const el = media[id]
+        if (el.paused || el.ended) continue
+        el.currentTime = Math.min(el.currentTime + el.playbackRate * TICK_MS / 1000, LENGTH_S + late)
+        if (el.currentTime < LENGTH_S + late) continue
+        el.ended = el.paused = true
+        el.dispatchEvent(new Event("pause"))
+        el.dispatchEvent(new Event("ended"))
+      }
+      rig.ctx.advance(TICK_MS / 1000)
+      t.mock.timers.tick(TICK_MS)
+      for (const id of ["a", "b"]) over[id] = media[id].currentTime >= LENGTH_S && !engine.decks[id].entry
+      if (waits && over[heard] && !engine.loopState(heard).on) {
+        due = {id: left, at: Date.now() + 100}
+        if (activeDeck === heard) handOvers++
+      }
+      for (let i = 0; i < 6; i++) await null
+      for (const el of [rig.a, rig.b]) if (!el.paused && gone % 100 === 0) el.dispatchEvent(new Event("timeupdate"))
+      if (!due || Date.now() < due.at) continue
+      if (engine.decks[due.id].audible() && engine.programDeck() !== due.id) broken ??= `${due.id} plays, the other record is over and the room hears nothing`
+      due = null
+    }
+  }
+  const slide = async (...way) => {
+    for (const pos of way) {
+      look() // a record may have started since the last tick
+      mine = true
+      engine.setCrossfader(pos)
+      mine = false
+      look()
+      await run(100)
+    }
+  }
+  const start = async id => {
+    if (engine.decks[id].audible() || !engine.decks[id].trackId) return
+    engine.playPause(id)
+    active = id // the DJ put it there
+    taking = {id, at: 0}
+    known[id] = false
+    await run(20)
+  }
+  const load = id => {
+    const n = 1 + Math.floor(next() * 9), track = {id: decoded ? `h${seed}:${++loads}` : `h${n}`, src: `r${n}`, title: `h${n}`, duration_ms: LENGTH_S * 1000, bpm: 90 + n * 5, markers: []}
+    if (engine.loadDeck(id, track, {atMs: pick([0, 0, 12_000])}) === true && decoded) loadPeaks(track.id, track.src, rig.ctx).catch(() => {})
+  }
+  const hear = () => engine.programDeck() ?? pick(["a", "b"])
+  const HANDS = {
+    listen: () => run(pick([2_000, 6_000, 12_000])),
+    start: () => start(other(hear())),
+    again: async () => { const id = hear(); if (engine.decks[id].audible()) engine.playPause(id); await run(pick([100, 700])); await start(id) },
+    cue: async () => { const id = hear(); engine.cueButton(id, true); await run(100); engine.cueButton(id, false); await start(id) },
+    across: () => slide(...pick([[.5], [.25, .5, .75], []]), hear() === "a" ? 1 : 0),
+    peek: () => { const at = engine.snapshot().xfadePos; return slide(pick([.25, .5, .75]), at) },
+    stop: () => { const id = other(hear()); if (engine.decks[id].audible()) engine.playPause(id) },
+    load: () => load(other(hear())),
+    level: () => { const id = other(hear()); engine.setDeckLevel(id, down(id) ? 1 : 0) },
+    platter: async () => { const id = other(hear()); engine.jogTouch(id, true); await run(300); engine.jogTouch(id, false) },
+    pad: async () => { // it opens the fader for a moment and gives it back as it was
+      const id = other(hear())
+      if (!engine.startAutoScratch(id, "baby").ok) return
+      mine = true
+      await run(pick([100, 400]))
+      engine.stopAutoScratch(id)
+      mine = false
+    },
+    curve: () => { mine = true; engine.setCrossfaderCurve(curve = pick(["smooth", "sharp"])); mine = false },
+    autoOff: async () => { engine.setAuto(auto = false); await run(1_000); engine.setAuto(auto = true) },
+  }
+  engine.setAuto(true)
+  load("a")
+  load("b")
+  await slide(0)
+  await start("a")
+  for (let step = 0; step < 60 && !broken; step++) {
+    if (!engine.decks.a.audible() && !engine.decks.b.audible()) {
+      const id = shut.a ? "b" : "a"
+      load(id)
+      engine.setDeckLevel(id, 1)
+      await start(id)
+    }
+    const name = pick(Object.keys(HANDS)), {activeDeck, xfadePos} = engine.snapshot()
+    said.push(`${(Date.now() / 1000 - 1).toFixed(1)}s ${name} · fader ${xfadePos.toFixed(2)} ${curve} · no ar ${activeDeck}, a sala ouve ${engine.programDeck()}`)
+    due = null // from here on the DJ is at it
+    await HANDS[name]()
+    await run(pick([200, 1_000, 4_000]))
+  }
+  engine.setCrossfaderCurve("smooth")
+  return broken && `${broken}\n  ${said.slice(-9).join("\n  ")}`
+}
+
 // Exercise the interval between an audio handoff and the next display frame.
 // Use an independent stream: existing night seeds must keep their gestures.
 for (const [i, gesture] of ["release", "phrase", "hand", "jump", "revoke", "edge"].entries()) {
@@ -283,6 +418,17 @@ for (const seed of SEEDS) {
     test(`decoded night ${seed}`, async t => assert.equal(await night(t, seed, true), null))
   }
 }
+
+for (const seed of SEEDS) {
+  test(`night ${seed} mixed by hand never leaves a record playing to nobody`, async t => {
+    assert.equal(await handMixedNight(t, seed, seed % 2 === 0), null)
+  })
+}
+
+if (!process.env.ENGINE_SEED) test("the nights mixed by hand reach a record behind the fader when the other ends", t => {
+  t.diagnostic(`${handOvers} times`)
+  assert.ok(handOvers > 0)
+})
 
 if (!process.env.ENGINE_SEED) test("decoded nights reach scheduled entries and automatic scratch drops", t => {
   t.diagnostic(JSON.stringify({entries, starts: Object.fromEntries(starts)}))

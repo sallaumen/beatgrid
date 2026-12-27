@@ -184,6 +184,7 @@ class Deck {
     this.seekVersion = 0
     this.playToken = 0
     this.playPending = false
+    this.takenOut = false // the hand closed the crossfader on it since its last PLAY
 
     this.gain = ctx.createGain() // deck level fader
     Object.assign(this, createEq(ctx))
@@ -1312,6 +1313,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     jog[id].opensFader === faderVersion || autoScratch[id]?.opensFader === faderVersion)
 
   function startOnFloor(deck) {
+    deck.takenOut = false
     takeFloor(deck.id)
     if (state.hint?.deck === deck.id) state.hint = null
     state.postponeMs = 0
@@ -1360,6 +1362,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     deck.recordEnded = () => {
       if (deck === earlyReceiver) passage.arrive()
+      // Another record already has the floor: this late report only frees the deck.
+      if (!deck.wantsPlayback && deck.id !== state.activeDeck) return releaseDeck(deck)
       if (!deck.wantsPlayback) return
       if (deck.loop.on) {
         const wrapped = wrapLoop(deck)
@@ -1513,7 +1517,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const transition = breather || naturalGap ? hint.transition : {type: "cut", to_ms: hintPosition(hint)}
         fireTransition(deck, decks[hint.deck], transition, "auto", "ended")
       })
-    } else if ((other.audible() || platterWillResume(other)) && !other.cueState) {
+    } else if (((other.audible() && other.wantsPlayback) || platterWillResume(other)) && !other.cueState) {
       // The record that was coming in ran out first: the one going out keeps the floor,
       // so its scheduled fade and pause must not run.
       if (leaving) {
@@ -1522,6 +1526,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       }
       takeFloor(other.id)
       emit("deckStarted", {deck: other.id, trackId: other.trackId})
+      // A record the DJ took out stays out, even with nothing else to play.
+      if (state.autoOn && !other.takenOut && !muted(other)) openOnAir(deck)
+      deck.wantsPlayback = false // the media element may still report the end its decoded copy reached
     } else {
       stopAtEnd(deck, trackId)
     }
@@ -2548,6 +2555,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     return step > 0 && (reserved || passage.current()) && Math.abs(next - previous) <= step + Number.EPSILON
   }
 
+  // Only the hand takes a record out: the engine's own moves give the fader back as it was. A
+  // glide or a pad can hold a record open where the fader's position is already shut.
+  const inTheRoom = () => [decks.a, decks.b].filter(deck => !shut(deck) || xfade[deck.id].gain.value >= 0.1)
+  function markTakenOut(open) {
+    for (const deck of open) if (shut(deck)) deck.takenOut = true
+  }
+
   // Manual gesture (UI or MIDI): cancel any automated glide and take over.
   function setCrossfader(pos, midiStep = 0) {
     const next = Math.min(Math.max(pos, 0), 1)
@@ -2601,7 +2615,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function setCrossfaderCurve(mode) {
     const next = mode === "sharp" ? "sharp" : "smooth"
     if (xfade.curve !== next) passage.mixChanged()
+    const open = inTheRoom()
     xfade.curve = next
+    markTakenOut(open)
     // The hand has not moved the fader: a transition keeps steering it, and one that has not
     // glided yet still may. Both curves meet at the ends, where every glide lands.
     if (xfade.pos !== xfade.goal || state.cancelEntry || passage.current()?.phase === "starting") return
@@ -3897,7 +3913,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     setCrossfader(pos, midiStep) {
       if (midiStep && !handTakes("crossfader", pos, midiStep, xfade.pos, xfade.goal)) return
       if (Math.abs(pos - xfade.pos) > (midiStep || 0) + Number.EPSILON) show.setArmed(false)
+      const open = inTheRoom(), version = faderVersion
       setCrossfader(pos, midiStep)
+      if (faderVersion !== version) markTakenOut(open)
     },
     setCrossfaderCurve,
     setDeckLevel,
