@@ -85,7 +85,7 @@ Na Discotecagem, abra o nome ao lado de **FX Auto** para [comparar perfis de DJ]
 
 | Área do menu | Página | O que você faz ali |
 | --- | --- | --- |
-| Coleção | Biblioteca | Buscar e ouvir faixas, ver a onda de cada gravação na mesma régua de tempo e clicar nela para ouvir dali, filtrar por BPM ou tom e organizar várias de uma vez. Em **Mixagem**, a tecla `R` mostra o que casa com uma música: até onde vai o pitch e se o tom combina. Abra uma faixa para editar seus dados, notas, marcadores e Selo Ouro. |
+| Coleção | Biblioteca | Buscar e ouvir faixas, filtrar por BPM ou tom e organizar várias de uma vez. Em **Mixagem**, a tecla `R` mostra o que casa com uma música: até onde vai o pitch e se o tom combina. Abra uma faixa para editar seus dados, notas, marcadores e Selo Ouro. |
 | Coleção | Importações | Em **YouTube e Spotify**, cole uma música ou playlist, ouça as versões e confirme as faixas para baixar. O lote mostra a espera e a importação. Em **Pasta ou arquivo**, revisar os arquivos locais e confirmar a cópia. |
 | Coleção | Repertório | Ver a distribuição da coleção e buscar sugestões por pasta. Uma sugestão escolhida abre a conferência em Importações. |
 | Curadoria | Revisão de sugestões | Aprovar, corrigir ou rejeitar propostas de nome e classificação. Consultar e desfazer lotes aplicados. |
@@ -233,19 +233,6 @@ mix lint     # format + credo --strict + sobelow + dialyzer
 Para conferir a análise sem abrir o app, use o Python com as dependências de [áudio](priv/scripts/requirements-audio.txt) e rode `python3 priv/scripts/analysis_accuracy_test.py -v`. O teste cria sinais sintéticos em memória e em uma pasta temporária. Não lê a biblioteca nem usa o banco. Com `ffmpeg` e `ffprobe` no PATH, também compara o BPM do mesmo WAV na faixa, no trecho do set e nos marcadores.
 
 A grade conta um acerto até 35 ms da batida esperada. A precisão mostra quantas das batidas detectadas estavam certas. A cobertura mostra quantas das esperadas foram encontradas. Cada trecho precisa de pelo menos 95% nas duas medidas. O teste também verifica o tom, as pausas e o erro do ponto de entrada. A decisão de usar uma entrada em gravações reais ainda depende de escuta.
-
-#### Comparar com uma gravação de ouvido
-
-1. Abra [tools/escuta.html](tools/escuta.html) no navegador, a partir do projeto baixado. Escolha uma faixa local. A página funciona sem servidor e começa pausada.
-2. Ouça primeiro. Ajuste a posição com a onda e as setas de 10 ms. Use `E` para o primeiro som sustentado e `B` para cada batida que reconhecer. Para medir a grade, pause e confira as marcas de perto. Marcar enquanto toca inclui o atraso da sua mão. Se souber o BPM ou o tom, preencha os campos.
-3. Clique em **Salvar marcações**. O arquivo `marcacoes.json` identifica a gravação pelos bytes. Guarde-o em privado junto à versão original da faixa.
-4. Com as dependências de análise acima, rode o comando na pasta do projeto. Substitua os dois nomes pelos caminhos dos seus arquivos.
-
-```sh
-python3 priv/scripts/compare_marks.py "faixa.wav" "marcacoes.json"
-```
-
-As duas grades mostram quantas marcas ficaram a até 35 ms de uma batida e o erro de cada marca, em ordem. Um valor positivo indica que a detecção veio depois. A amostra só mede os pontos que você marcou. O comando aceita `--json` e recusa outra versão do áudio, mesmo se ela tiver o mesmo nome.
 
 O CI executa `mix hex.audit` separadamente. Se houver avisos sobre dependências ou a auditoria falhar, o GitHub exibe um alerta e segue com o lint e os testes. O comando local mantém o código de saída original.
 

@@ -800,6 +800,37 @@ defmodule Beatgrid.Sets.PlannerTest do
     end
   end
 
+  test "gold_every keeps golds for the windows still to come", %{set: set} do
+    # Rated on top, the six golds win every slot they may: spent from the opening on,
+    # they were gone by the sixth track and the end had none.
+    golden =
+      for i <- 1..6, into: MapSet.new() do
+        track(tag_artist: "Gold #{i}", rating: 10, gold_status: :confirmed).id
+      end
+
+    {:ok, _} = plan(set, %{"mode" => "tracks", "track_count" => "15", "gold_every" => "5"})
+
+    flags = set |> Sets.tracks() |> Enum.map(&MapSet.member?(golden, &1.id))
+    assert length(flags) == 15
+    assert Enum.all?(Enum.chunk_every(flags, 5, 1, :discard), &(true in &1))
+  end
+
+  test "holding a gold back also holds the other recordings of its song", %{set: set} do
+    # Two golds for ten tracks: both are due later, so the well-rated studio take of
+    # each song must not be played in its place.
+    golden =
+      for i <- 1..2, into: MapSet.new() do
+        track(tag_artist: "Gold", tag_title: "Sina #{i}", rating: 10)
+        live = [tag_title: "Sina #{i} (ao vivo)", gold_status: :confirmed]
+        track([tag_artist: "Gold"] ++ live).id
+      end
+
+    {:ok, _} = plan(set, %{"mode" => "tracks", "track_count" => "10", "gold_every" => "5"})
+
+    flags = set |> Sets.tracks() |> Enum.map(&MapSet.member?(golden, &1.id))
+    assert Enum.all?(Enum.chunk_every(flags, 5, 1, :discard), &(true in &1))
+  end
+
   test "gold gravitates to the pico slots and is saved elsewhere", %{set: set} do
     # Top-5 pinned by rating (2 gold + 3 non-gold); everything else identical.
     # A 3-slot :steady arc is [abertura, pico, abertura] — the single gold pick

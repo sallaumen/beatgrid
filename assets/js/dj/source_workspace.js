@@ -1,5 +1,3 @@
-import {mountNight} from "./night_map.js"
-
 // During debounce the form already shows the new search or BPM range while
 // the mounted rows still belong to the previous one. Then LiveView marks
 // changes and explicit page/sort actions as loading until the patch lands.
@@ -16,7 +14,7 @@ export function libraryReady(doc = document) {
 }
 
 // Keep both views on the same mounted decks, sources and audio elements.
-export function mountSourceWorkspace(booth, context) {
+export function mountSourceWorkspace(booth) {
   const doc = booth.ownerDocument
   const win = doc.defaultView
   const available = win.matchMedia("(min-width: 64rem) and (min-height: 36rem)")
@@ -25,10 +23,6 @@ export function mountSourceWorkspace(booth, context) {
   const desk = booth.querySelector("#dj-mix-focus")
   const sources = booth.querySelector("#dj-source-focus")
   const search = () => booth.querySelector("#dj-lib-query")
-  const nightButton = booth.querySelector("#dj-night-focus")
-  const inNight = () => booth.dataset.sourceFocus === "night"
-  const night = nightButton && mountNight({...context, booth, wide: available, openSources, showDesk})
-  let previous = false
   const inSources = () => booth.dataset.sourceFocus === "true"
   const catalog = booth.querySelector("#dj-lib-list")
   let pendingEntry = null
@@ -89,9 +83,7 @@ export function mountSourceWorkspace(booth, context) {
   }
 
   function setSources(active) {
-    if (inNight()) night.close()
     booth.dataset.sourceFocus = String(active)
-    nightButton?.setAttribute("aria-pressed", "false")
     desk.setAttribute("aria-pressed", String(!active))
     sources.setAttribute("aria-pressed", String(active))
   }
@@ -104,43 +96,20 @@ export function mountSourceWorkspace(booth, context) {
   }
 
   function showDesk() {
-    if (inSources() || inNight()) setSources(false)
+    if (inSources()) setSources(false)
   }
 
   booth.addEventListener("dj:locate-queue-track", event => event.target.focus(), options)
-  function toggleNight() {
-    if (!night) return
-    if (inNight()) {
-      if (previous && available.matches) openSources()
-      else { showDesk(); nightButton.focus({preventScroll: true}) }
-      return
-    }
-    previous = inSources()
-    booth.querySelector('#dj-preflight-toggle[aria-expanded="true"]')?.click()
-    booth.dataset.sourceFocus = "night"
-    for (const button of [desk, sources, nightButton]) button.setAttribute("aria-pressed", String(button === nightButton))
-    night.open()
-  }
-
-  nightButton?.addEventListener("click", toggleNight, options)
   sources.addEventListener("click", openSources, options)
   desk.addEventListener("click", showDesk, options)
   available.addEventListener("change", event => {
-    // The night has its own phone layout; the sources only stand beside the decks when wide.
-    if (!event.matches && inSources()) showDesk()
+    if (!event.matches) showDesk()
   }, options)
   win.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.isComposing ||
         event.altKey || event.ctrlKey || event.metaKey || doc.querySelector("dialog[open]")) return
     const target = event.target
     if (target.closest?.("#dj-preflight, [role=dialog]")) return
-    const field = target.matches?.("input, textarea, select, [contenteditable=true]") && !target.closest(".dj-record-map") || target.isContentEditable
-    if (night && !field && event.key.toLowerCase() === "m" && !event.shiftKey) {
-      event.preventDefault()
-      if (!event.repeat) toggleNight()
-      return
-    }
-    if (inNight() && night.key(event)) return
     const filters = booth.querySelector("#dj-lib-filters[open]")
     if (event.key === "Escape" && filters) {
       event.preventDefault()
@@ -167,5 +136,5 @@ export function mountSourceWorkspace(booth, context) {
       sources.focus({preventScroll: true})
     }
   }, options)
-  return {inSources, inNight, showDesk, refreshNight: () => night?.refresh(), destroy() { night?.destroy(); results.disconnect(); events.abort() }}
+  return {inSources, showDesk, destroy() { results.disconnect(); events.abort() }}
 }
