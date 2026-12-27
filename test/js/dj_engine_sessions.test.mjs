@@ -237,15 +237,18 @@ async function handMixedNight(t, seed, decoded) {
     const play = el.play
     el.play = () => { if (el.currentTime >= el.duration) el.currentTime = 0; return play.call(el) }
   }
+  const look = () => {
+    for (const id of ["a", "b"]) {
+      shut[id] = gain(id) < .1
+      if (engine.decks[id].audible() && !shut[id]) known[id] = true
+    }
+  }
   const run = async ms => {
     for (let gone = 0; gone < ms && !broken; gone += TICK_MS) {
       const heard = engine.programDeck(), {activeDeck} = engine.snapshot()
       if (activeDeck !== taking.id) taking = {id: activeDeck, at: Date.now()}
       if (Date.now() >= taking.at + 200) active = activeDeck // not the one an ending has just put on air
-      if (!mine) for (const id of ["a", "b"]) {
-        shut[id] = gain(id) < .1
-        if (engine.decks[id].audible() && !shut[id]) known[id] = true
-      }
+      if (!mine) look()
       const left = heard && other(heard)
       const waits = left && auto && !over[heard] && engine.decks[left].audible() && shut[left] && !known[left] && !down(left)
       for (const id of ["a", "b"]) {
@@ -273,10 +276,11 @@ async function handMixedNight(t, seed, decoded) {
   }
   const slide = async (...way) => {
     for (const pos of way) {
+      look() // a record may have started since the last tick
       mine = true
       engine.setCrossfader(pos)
       mine = false
-      for (const id of ["a", "b"]) shut[id] = gain(id) < .1
+      look()
       await run(100)
     }
   }
