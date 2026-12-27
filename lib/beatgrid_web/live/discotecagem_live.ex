@@ -689,6 +689,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
         {:noreply,
          socket |> update(:place, &Place.held_on(&1, deck)) |> assign_deck_by_id(deck, id)}
 
+  # The song before it ended while this one was on its way: nothing is armed any more, but
+  # the deck holds it and PLAY starts it.
+  def handle_event(
+        "hint_armed",
+        %{"deck" => deck, "track_id" => id},
+        %{assigns: %{place: %{armed: nil}}} = socket
+      )
+      when deck in ["a", "b"],
+      do: {:noreply, assign_deck_by_id(socket, deck, id)}
+
   def handle_event("hint_armed", _superseded, socket), do: {:noreply, socket}
 
   # A record that is no longer on air (the outgoing side of a passage) ending late
@@ -713,6 +723,15 @@ defmodule BeatgridWeb.DiscotecagemLive do
       do:
         {:noreply,
          socket |> disarm() |> go_silent(id) |> start_on_free_deck(deck, place.armed, id)}
+
+  # The browser forgot what it held when the song ended. A hint it had not put on a deck
+  # yet arrives after that, and would stay as the next record of a set that is over.
+  def handle_event(
+        "track_ended",
+        %{"track_id" => id},
+        %{assigns: %{place: %{armed: %{deck: nil}}}} = socket
+      ),
+      do: {:noreply, socket |> disarm() |> go_silent(id)}
 
   def handle_event("track_ended", %{"track_id" => id}, socket),
     do: {:noreply, go_silent(socket, id)}

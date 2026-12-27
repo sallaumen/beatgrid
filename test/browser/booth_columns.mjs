@@ -48,6 +48,7 @@ try {
   assert.deepEqual([await shown("#dj-filter-response-a"), await shown("#dj-filter-response-b")], [true, false], "a turned filter shows on its deck")
   await page.locator("#dj-filter-a").press("0")
   assert.equal(await shown("#dj-filter-response-a"), false)
+  await page.locator("#dj-filter-a").blur() // a focused knob keeps the keys to itself
 
   // "?" puts each key on its control, and the booth still answers them.
   await page.keyboard.press("Shift+?")
