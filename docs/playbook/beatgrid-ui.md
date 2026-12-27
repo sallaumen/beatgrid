@@ -9,7 +9,7 @@ Na preparação, o DJ precisa comparar faixas e prever o efeito de cada escolha.
 | A informação mais importante aparece primeiro? | Impeccable, com *critique*, *clarify* e *polish* | Comece por uma faixa, set ou tarefa real. Teste se o título, o estado e a ação mais frequente sobrevivem a uma janela estreita. |
 | O que tornou essa tela genérica ou ruidosa? | Playbook Unslop e Playbook Antislop | Revise a composição existente e sua linguagem. Cores têm função: tocando, seleção, atenção, risco ou Selo Ouro. Remova legendas que apenas repetem o título. |
 | Qual interação traduz melhor a escolha do DJ? | UI/UX Pro Max | Compare opções para a tarefa concreta: escolher a cópia que fica, confirmar os limites de um recorte ou localizar uma preferência pelo teclado. Mantenha o vocabulário, os controles e a paleta do produto. |
-| O que acontece de fato em tamanhos e estados diferentes? | UI Review com Playwright/WebKit | Confira conteúdo, foco e controles no desktop e a 375 px. Abra a ficha com um título longo, examine uma falha e navegue de volta. Para o player global, meça a posição do último controle com a barra visível. |
+| O que acontece de fato em tamanhos e estados diferentes? | UI Review com Playwright/WebKit | Confira conteúdo, foco e controles em 1280×720, em 1280×800 (Steam Deck) e numa janela maior do computador. Celular não é alvo. Abra a ficha com um título longo, examine uma falha e navegue de volta. Para o player global, meça a posição do último controle com a barra visível. |
 | O problema está no espaço, foco, movimento ou seleção? | Elixir Agent Kit | Escolha o fluxo específico: **layout-density**, **accessibility**, **responsive-layout**, **motion-design** ou **direct-interactions**. A troca de estado dos decks e a preferência por movimento reduzido devem coexistir. |
 
 ## Uma frente por página
@@ -24,7 +24,7 @@ Na preparação, o DJ precisa comparar faixas e prever o efeito de cada escolha.
 | Duplicatas | Ler os caminhos das cópias e identificar qual fica ao trocar a seleção. |
 | Gêneros | Ler a regra de uma pasta, abrir a edição e cancelar. |
 | Recuperação de arquivos | Localizar um arquivo, ler o motivo e o caminho e encontrar as opções disponíveis. |
-| Montagem de sets | Selecionar um set no celular, ver sua sequência e abrir o mesmo set na cabine. |
+| Montagem de sets | Selecionar um set, ver sua sequência e abrir o mesmo set na cabine. |
 | Vistoria | Rodar com um arquivo ausente e ler, sem rolar, se a noite pode começar. Trocar de set e confirmar que o veredito anterior sumiu. |
 | Discotecagem | Distinguir a preparação do transporte. Identificar o estado de A e B e entrar e sair do modo viagem pelo teclado. |
 | Sets gravados | Encontrar uma gravação pela busca e abrir seu detalhe. |
