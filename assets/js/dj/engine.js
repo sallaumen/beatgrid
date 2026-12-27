@@ -1650,7 +1650,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     resetScratch(to.id, false)
     // null → the incoming deck starts wherever it is cued (manual fire); armed
     // hints resolved their to_ms into the pending seek at load time.
-    const toMs = transition["to_ms"] ?? null
+    // A record left at its end starts over, as it does with PLAY.
+    const over = to.ended()
+    if (over) to._cued = false
+    const toMs = transition["to_ms"] ?? (over ? 0 : null)
 
     const event = {
       fromTrackId: from.trackId,

@@ -440,12 +440,12 @@ test("the loop bank previews the next Auto slice and follows a skipped repeat", 
   const preview = doc.ids["dj-repeat-preview-a"]
   paint(2_000)
   tick(400)
-  assert.equal(preview.textContent, "Auto · Repete 1 tempo × 4 em 0:20")
+  assert.equal(preview.textContent, "FX Auto · Repete 1 tempo × 4 em 0:20")
   assert.equal(next.children[2].textContent, "1 tempo × 4")
   decks.a.loop = {on: true, startMs: 2_000, endMs: 4_000}
   tick(400)
   assert.match(preview.textContent, /após o loop$/)
   assert.equal(fx.skip("a", "r1"), true)
   tick(400)
-  assert.equal(preview.textContent, "Auto · Sem Repete previsto")
+  assert.equal(preview.textContent, "FX Auto · Sem Repete previsto")
 })
