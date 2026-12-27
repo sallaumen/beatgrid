@@ -85,7 +85,7 @@ defmodule Beatgrid.Rescue do
       Map.merge(
         %{
           quality_issues: List.delete(track.quality_issues, :corrupt),
-          duration_ms: track.duration_ms || facts.duration_ms
+          duration_ms: track.duration_ms || facts[:duration_ms]
         },
         reading
       )
@@ -131,10 +131,14 @@ defmodule Beatgrid.Rescue do
   end
 
   defp take_in(track, path, attrs, version) do
-    with {:ok, %{} = facts} <- decode_unchanged(path, attrs, version),
+    with true <- own_bytes?(track, attrs.content_sha256) || {:error, :different_take},
+         {:ok, %{} = facts} <- decode_unchanged(path, attrs, version),
          true <- same_recording_length?(track, attrs, facts) || {:error, :different_take},
          do: Library.transact_publication(fn -> publish_reading(track, path, facts, version) end)
   end
+
+  defp own_bytes?(track, sha),
+    do: Library.known_bytes?(track, sha) or not Tracks.bytes_elsewhere?(track.id, sha)
 
   defp publish_reading(track, path, facts, version) do
     with %Track{status: status} = current when status in [:present, :quarantined] <-

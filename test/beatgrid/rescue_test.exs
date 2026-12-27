@@ -225,6 +225,16 @@ defmodule Beatgrid.RescueTest do
       assert %{written_sha256: nil, duration_ms: 180_000} = Library.Tracks.get(ctx.track.id)
     end
 
+    test "the bytes of another track are not taken in", ctx do
+      File.write!(ctx.path, "the other song")
+      sha = Library.FileInfo.sha256(ctx.path)
+      other = insert(:track, content_sha256: "imported", written_sha256: sha)
+      assert {:error, :different_take} = Rescue.reread(ctx.track)
+
+      {:ok, _} = Library.Tracks.delete(other)
+      assert {:ok, %{written_sha256: ^sha}} = Rescue.reread(ctx.track)
+    end
+
     test "a file still being written is not taken in", ctx do
       stub(IntegrityCheckerMock, :check, fn path ->
         File.write!(path, "still writing")

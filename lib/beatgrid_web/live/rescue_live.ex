@@ -549,7 +549,9 @@ defmodule BeatgridWeb.RescueLive do
   defp quarantine_error(:no_quarantine_origin),
     do: "Sem origem registrada: escolha a pasta de destino."
 
-  defp quarantine_error(:copy_changed), do: adopt_error(:copy_changed)
+  defp quarantine_error(reason) when reason in [:copy_changed, :copy_corrupt, :different_take],
+    do: adopt_error(reason)
+
   defp quarantine_error(:unknown_folder), do: "Pasta de destino desconhecida."
   defp quarantine_error(:no_candidate), do: "O arquivo não está mais na quarentena."
 

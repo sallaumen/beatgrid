@@ -11,7 +11,7 @@ defmodule BeatgridWeb.DeletionPrompt do
 
   def error_message(:different_take),
     do:
-      "Nada foi apagado: o app não reconhece este arquivo e ele pode ser outra gravação. Confira na pasta. Para só tirar da biblioteca, use a quarentena."
+      "Nada foi apagado: este arquivo não é o que o app guardou para esta faixa e pode ser outra gravação. Para apagar, confira na pasta. Para só tirar da biblioteca, use a quarentena."
 
   def error_message(_reason), do: "Não foi possível apagar a faixa."
 

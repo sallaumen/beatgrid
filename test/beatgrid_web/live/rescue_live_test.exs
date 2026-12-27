@@ -792,6 +792,25 @@ defmodule BeatgridWeb.RescueLiveTest do
       assert only.rel_path == ctx.ghost.rel_path
     end
 
+    test "a quarantined copy that changed is refused once and says so", %{conn: conn} = ctx do
+      stub(IntegrityCheckerMock, :check, fn _path -> :ok end)
+      {:ok, _} = Tracks.update(ctx.twin, %{content_sha256: "listed", duration_ms: nil})
+      {:ok, view, _html} = live(conn, ~p"/resgate")
+      restore = "#armed-#{ctx.twin.id} button[phx-click=unquarantine]"
+
+      view |> element("#arquivo-#{ctx.twin.id} button[phx-click=arm]") |> render_click()
+      view |> element(restore) |> render_click()
+      assert has_element?(view, "#arquivo-#{ctx.twin.id}", "Esta cópia mudou no disco")
+      assert Tracks.get(ctx.twin.id).status == :quarantined
+
+      unless has_element?(view, restore),
+        do: view |> element("#arquivo-#{ctx.twin.id} button[phx-click=arm]") |> render_click()
+
+      view |> element(restore) |> render_click()
+      assert [%{id: id}] = Tracks.list_by(status: :present)
+      assert id == ctx.ghost.id
+    end
+
     test "a candidate can be heard; no other file is served", %{conn: conn} = ctx do
       path = ~p"/audio/#{ctx.ghost.id}/candidate"
       assert conn |> get(path, rel: ctx.conflict) |> response(200) == "conflict"
