@@ -1308,7 +1308,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     else if (platterWillResume(deck)) jog[deck.id].opensFader = faderVersion
   }
 
-  const faderOpensOnRelease = () => ["a", "b"].some(id => jog[id].opensFader != null || autoScratch[id]?.opensFader != null)
+  const faderOpensOnRelease = () => ["a", "b"].some(id =>
+    jog[id].opensFader === faderVersion || autoScratch[id]?.opensFader === faderVersion)
 
   function startOnFloor(deck) {
     takeFloor(deck.id)

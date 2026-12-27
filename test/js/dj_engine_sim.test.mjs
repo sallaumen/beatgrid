@@ -784,6 +784,20 @@ test("the next record is still loading when the one the room hears is over: it s
   assert.equal(engine.programDeck(), "b")
 })
 
+test("a fader the DJ moved after the end answers every MIDI step while the hand holds the platter", async t => {
+  const {engine, a, run} = await onAir(t)
+  engine.setAuto(true)
+  engine.setCrossfader(0)
+  engine.playPause("b")
+  await Promise.resolve()
+  run(500)
+  engine.jogTouch("b", true)
+  Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+  a.dispatchEvent(new Event("ended"))
+  for (const step of [3, 2, 1, 0]) engine.setCrossfader(step / 127, 1 / 127)
+  assert.equal(engine.snapshot().xfadePos, 0)
+})
+
 test("a record that breaks while it loads behind the fader does not move it", async t => {
   const {engine, b, run} = await onAir(t)
   engine.playPause("a")
