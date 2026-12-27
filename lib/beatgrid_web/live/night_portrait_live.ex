@@ -181,40 +181,6 @@ defmodule BeatgridWeb.NightPortraitLive do
         <footer>
           <ul id="night-folders" aria-label="Pastas"></ul>
           <span id="night-reading" class="mono" role="status"></span>
-          <ul class="key" aria-label="Legenda">
-            <li>
-              <svg width="22" height="12" aria-hidden="true">
-                <path d="M1 11.5h20M4 8.5h14M7 5.5h8M9.5 2.5h3" stroke="currentColor" />
-              </svg>
-              serra: energia
-            </li>
-            <li>
-              <svg width="18" height="12" aria-hidden="true">
-                <path
-                  d="M1.5 12V8M4.5 12V5M7.5 12V7M10.5 12V3M13.5 12V6M16.5 12V9"
-                  stroke="currentColor"
-                />
-              </svg>
-              traço: volume
-            </li>
-            <li>
-              <svg width="12" height="12" aria-hidden="true">
-                <circle cx="6" cy="6" r="5" fill="currentColor" />
-                <path d="M6 6l3.5-3.5" stroke="var(--color-base)" stroke-width="1.5" />
-              </svg>
-              disco: tom, mais alto com mais BPM
-            </li>
-            <li>
-              <svg width="16" height="12" aria-hidden="true">
-                <path d="M0 9.5h5M11 9.5h5" stroke="currentColor" />
-                <path d="M8 1v11" stroke="var(--color-green)" stroke-width="1.5" />
-              </svg>
-              <span id="night-gapkey"></span>
-            </li>
-            <li class="keys">
-              <kbd>espaço</kbd>toca <kbd>setas</kbd>escolhem <kbd>enter</kbd>toca daqui
-            </li>
-          </ul>
         </footer>
         <div id="night-tip" aria-hidden="true"></div>
         <div id="night-toast" role="status"></div>

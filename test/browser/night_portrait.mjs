@@ -36,11 +36,14 @@ try {
     assert.deepEqual(await page.locator('.rec b').evaluateAll(names => names
       .filter(el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 2).map(el => el.textContent)), []);
     assert.match(await page.locator('#night-stats').innerText(), /5 gravações .* 1 respiro .*1 não toca/);
+    // Under each name, its hour and nothing else; the foot names the folder colours only.
+    for (const hour of await page.locator('.rec small').allInnerTexts()) assert.match(hour, /^\d\d:\d\d( não toca)?$/);
+    assert.deepEqual(await page.locator('#night-portrait footer li').allInnerTexts(), await page.locator('#night-folders li').allInnerTexts());
     const drawn = await page.locator('#night-land').evaluate(canvas => {
       const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
       return data.some((value, index) => index % 4 === 3 && value > 0);
     });
-    assert(drawn, 'the landscape must be painted');
+    assert(drawn, 'the waves must be painted');
     const over = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]);
     assert(over.every(px => px <= 2), `the page must fit ${width}x${height}, over by ${over}`);
 
@@ -63,7 +66,7 @@ try {
     await page.locator('#night-toast').getByText('não tem arquivo que toque').waitFor();
     assert.equal(await page.locator('#player-audio').getAttribute('src'), src);
 
-    // With a booth playing in another window the landscape follows it, and starts no second sound.
+    // With a booth playing in another window the portrait follows it, and starts no second sound.
     const booth = await context.newPage();
     await booth.goto(base + '/ajustes');
     const tell = message => booth.evaluate(message => {
