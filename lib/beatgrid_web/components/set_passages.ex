@@ -304,7 +304,7 @@ defmodule BeatgridWeb.SetPassages do
     ~H"""
     <div
       id={"set-trio-#{@trio.number}"}
-      class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-t border-white/10 px-2.5 pb-1 pt-2"
+      class="group/trio flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-t border-white/10 px-2.5 pb-1 pt-2"
     >
       <h3 class="text-body font-semibold text-ink">Trio {@trio.number}</h3>
       <span :if={@trio.intent} class="text-body-sm text-ink-secondary">
@@ -325,7 +325,7 @@ defmodule BeatgridWeb.SetPassages do
         phx-click="select_trio"
         phx-value-number={@trio.number}
         class={[
-          "booth-feedback rounded-sm px-1 text-body-sm text-ink-muted hover:text-primary-soft",
+          "booth-feedback rounded-sm px-1 text-body-sm text-ink-muted hover:text-primary-soft desk:opacity-0 desk:focus-visible:opacity-100 desk:group-hover/trio:opacity-100",
           is_nil(@duration_ms) && "ml-auto"
         ]}
       >
@@ -345,20 +345,26 @@ defmodule BeatgridWeb.SetPassages do
   attr :set_id, :string, required: true
 
   @doc """
-  One boundary as a line to read: how it leaves and enters, and what changes
-  in tempo, key and loudness. A calm passage stays faint; one that deserves a
-  listen is lit with its reason in amber. The transition picker, Respiro and
-  Desconectar render only for the passage the DJ opened.
+  One boundary as a line to read: how it leaves and enters. A calm passage stays
+  faint and short; one that deserves a listen is lit with its reason in amber.
+  The transition picker, Respiro, Desconectar and the full change in tempo, key
+  and loudness render only for the passage the DJ opened.
   """
-  def controls(assigns) do
+  def controls(%{timing: timing} = assigns) do
+    waves? =
+      assigns.open? and transition_on?(assigns.entry) and is_map(timing) and
+        known_length?(assigns.previous, assigns.entry.track)
+
     assigns =
       assign(assigns,
         automatic?: transition_on?(assigns.entry),
         risks: assigns.reading.risks,
         breather?: Sets.breather?(assigns.entry),
-        waves?:
-          assigns.open? and transition_on?(assigns.entry) and is_map(assigns.timing) and
-            known_length?(assigns.previous, assigns.entry.track)
+        waves?: waves?,
+        summary:
+          if(timing && timing.source != :vocal && !(waves? && plain_times?(timing)),
+            do: pair_summary(timing)
+          )
       )
 
     ~H"""
@@ -370,11 +376,7 @@ defmodule BeatgridWeb.SetPassages do
         if(@risks != [] or @open?, do: "text-ink-secondary", else: "text-ink-faint")
       ]}
     >
-      <span :if={@next_trio} class="font-semibold text-ink-secondary">
-        Saída do trio {@next_trio.number - 1}
-      </span>
       <span class="hero-arrow-turn-down-right size-3.5 shrink-0" aria-hidden="true" />
-      <span class="whitespace-nowrap font-mono tabular-nums">{@entry.position - 1} → {@entry.position}</span>
       <%= if @automatic? do %>
         <button
           type="button"
@@ -414,11 +416,11 @@ defmodule BeatgridWeb.SetPassages do
           incoming={@entry.track}
         />
         <span
-          :if={@timing && @timing.source != :vocal && !(@waves? && plain_times?(@timing))}
+          :if={@summary}
           class={["font-mono tabular-nums", :fallback_exit in @risks && "text-amber"]}
           title="Saída da faixa anterior e entrada desta faixa."
         >
-          {pair_summary(@timing)}
+          {@summary}
         </span>
         <span :if={@breather? and not @open?} class="text-green">Respiro</span>
         <div :if={@open?} class="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -479,21 +481,21 @@ defmodule BeatgridWeb.SetPassages do
       <% end %>
       <span class="ml-auto flex items-center gap-3 whitespace-nowrap font-mono tabular-nums">
         <span
-          :if={@reading.bpm_delta}
+          :if={@reading.bpm_delta && (@open? or :tempo_jump in @risks)}
           class={:tempo_jump in @risks && "text-amber"}
           title="Diferença de andamento para a faixa que entra"
         >
           {@reading.bpm_delta |> signed() |> String.trim_trailing(".0")} BPM
         </span>
         <span
-          :if={@reading.harmony}
+          :if={@reading.harmony && @open?}
           class={["font-sans", @reading.harmony != :far && "text-green"]}
           title="Relação de tom entre as duas faixas (Camelot)"
         >
           {harmony_label(@reading.harmony)}
         </span>
         <span
-          :if={@reading.loudness_delta}
+          :if={@reading.loudness_delta && (@open? or :loudness_jump in @risks)}
           class={:loudness_jump in @risks && "text-amber"}
           title="Diferença de volume medido para a faixa que entra"
         >
@@ -638,7 +640,17 @@ defmodule BeatgridWeb.SetPassages do
   defp transition_on?(_entry), do: false
 
   defp pair_summary(timing) do
-    "#{exit_label(timing)} · #{entry_label(timing[:entry_source])} #{format_ms(timing.to_ms)}"
+    entry =
+      if timing.to_ms > 0 or timing[:entry_source],
+        do: "#{entry_label(timing[:entry_source])} #{format_ms(timing.to_ms)}"
+
+    # Respiro is already named beside it.
+    exit = if timing.source != :breather, do: exit_label(timing)
+
+    case Enum.reject([exit, entry], &is_nil/1) do
+      [] -> nil
+      parts -> Enum.join(parts, " · ")
+    end
   end
 
   # The open passage shows both moments on its waves; only a reason still needs words.
@@ -646,7 +658,6 @@ defmodule BeatgridWeb.SetPassages do
     do: timing.source not in [:fallback, :learned] and is_nil(timing[:entry_source])
 
   defp exit_label(%{source: :record_end}), do: "toca até o fim"
-  defp exit_label(%{source: :breather}), do: "fim com respiro"
   defp exit_label(%{source: :fallback}), do: "sai perto do fim"
   defp exit_label(%{source: :learned, from_ms: ms}), do: "sai #{format_ms(ms)} (ponto aprendido)"
   defp exit_label(%{from_ms: nil}), do: "sai no fim"
