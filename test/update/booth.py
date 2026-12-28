@@ -40,12 +40,16 @@ def update(root):
         sys.exit(str(error))
 
 
-def way_back(old, folder):
-    """The command of the guide, with the two values the update showed."""
+def way_back():
+    """The command of the guide, as the DJ copies it."""
     guide = (ROOT / "docs/atualizacao-cabine.md").read_text(encoding="utf8")
-    steps = re.search(r"### Voltar depois.*?```sh\n(.*?)```", guide, re.S)[1]
-    assert steps.count("=00000000 ") == steps.count("/0000000000000000\n") == 1, steps
-    return steps.replace("=00000000 ", f"={old} ").replace("/0000000000000000\n", f"/{folder}\n")
+    return re.search(r"### Voltar depois.*?```sh\n(.*?)```", guide, re.S)[1]
+
+
+def refuses_to_go_back(root):
+    head = command("git", "rev-parse", "HEAD", cwd=root)
+    assert subprocess.run(["sh", "-c", way_back()], cwd=root, env=CLEAN).returncode == 1
+    assert command("git", "rev-parse", "HEAD", cwd=root) == head
 
 
 class Terminal:
@@ -128,6 +132,7 @@ def main():
             for queue in ("youtube", "imports", "analysis"):
                 terminal.type(f'IO.puts("QUEUE {queue} " <> inspect(Oban.check_queue(queue: :{queue}).paused))')
                 assert re.search(f"QUEUE {queue} false", terminal.until(f"QUEUE {queue} (true|false)", 60))
+            refuses_to_go_back(root)  # The booth is still open.
             terminal.type("System.stop()")
             os.waitpid(terminal.pid, 0)
         except BaseException:
@@ -148,15 +153,15 @@ def main():
         psql("UPDATE tracks SET cue_points = '{}' WHERE rel_path = 'MPB/Faixa 1.mp3'")
         used = psql(library)
         assert used != before
-        old = re.search(r"Versão ([0-9a-f]{8}) ", asked)[1]
-        folder = re.search(r"station-updates/([0-9a-f]{16})/biblioteca.dump", shown)[1]
-        # Two migrations came after 537fd635: the command must stop before it touches anything.
-        refused = subprocess.run(["sh", "-c", way_back("537fd635", folder)], cwd=root, env=CLEAN)
-        assert refused.returncode != 0 and command("git", "rev-parse", "HEAD", cwd=root) == new
-        assert (root / ".git/station-updates" / folder / "deps").is_dir()
+        journal = next((root / ".git/station-updates").glob("*/closed.json"))
+        written = journal.read_text()
+        # Migrations came after 537fd635.
+        journal.write_text(written.replace(INSTALLED, command("git", "rev-parse", "537fd635")))
+        refuses_to_go_back(root)
+        journal.write_text(written)
         if not re.search(r"Migrações: 0\s", asked):
             return print("NO WAY BACK this update migrates the library", flush=True)
-        terminal = Terminal("back", str(root), way_back(old, folder))
+        terminal = Terminal("back", str(root), way_back())
         try:
             terminal.until(r"iex\(\d+\)>", 600)
             page = urllib.request.urlopen("http://localhost:4003/", timeout=60)
@@ -168,7 +173,7 @@ def main():
             raise
         assert command("git", "rev-parse", "HEAD", cwd=root) == INSTALLED
         assert psql(library) == used
-        print("WAY BACK OK", old, "open again with the library in use", flush=True)
+        print("WAY BACK OK", INSTALLED[:8], "open again with the library in use", flush=True)
 
 
 if __name__ == "__main__":

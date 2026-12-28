@@ -37,26 +37,31 @@ O registro fica em `.git/station-updates/pending.json`. Não edite o projeto dur
 
 ### Voltar depois de Atualização concluída
 
-Depois dessa mensagem o comando não volta mais sozinho. Estes passos abrem a versão de antes com a biblioteca de agora. O que você fez depois da atualização continua lá. Eles só servem quando a atualização anunciou **Migrações: 0**. Se houver migração entre as duas versões, a segunda linha do comando mostra qual é e nada muda. Nesse caso, peça ajuda.
+Depois dessa mensagem o comando não volta mais sozinho. Estes passos abrem a versão de antes com a biblioteca de agora. O que você fez depois da atualização continua lá. Eles só servem quando a atualização anunciou **Migrações: 0**.
 
 1. Termine a música, feche as abas de reprodução e pare a cabine com `System.stop()`.
-2. Anote dois valores que a atualização mostrou no Terminal. `versao` é o primeiro código da linha **Versão**. `pasta` termina com os 16 caracteres que vêm depois de `station-updates/` na linha **Cópia de segurança**. Se o Terminal já foi fechado, a pasta é a mais nova dentro de `.git/station-updates`, e `versao` é o valor `old` do arquivo `closed.json` que está nela.
-3. No mesmo Terminal, na pasta do Beatgrid, troque os zeros pelos seus valores e execute tudo de uma vez.
+2. No Terminal, na pasta do Beatgrid, copie e execute tudo de uma vez.
 
    ```sh
-   versao=00000000 pasta=.git/station-updates/0000000000000000
-   git diff --exit-code --stat "$versao" HEAD -- priv/repo/migrations &&
+   atual=$(git rev-parse HEAD)
+   registro=$(command ls -t .git/station-updates/*/closed.json | xargs grep -l "\"phase\": \"committed\".*\"new\": \"$atual\"" | head -1)
+   pasta=$(dirname "$registro")
+   versao=$(sed -E 's/.*"old": "([0-9a-f]{40})".*/\1/' "$registro")
+   test -n "$registro" && ! curl -s -o /dev/null http://localhost:4003/ &&
+     git diff --exit-code --stat "$versao" HEAD -- priv/repo/migrations &&
      ls -d "$pasta/deps" "$pasta/_build" "$pasta/assets" &&
      git reset --keep "$versao" &&
      mv deps "$pasta/failed-deps" && mv "$pasta/deps" deps &&
      mv _build "$pasta/failed-_build" && mv "$pasta/_build" _build &&
      mv priv/static/assets "$pasta/failed-assets" && mv "$pasta/assets" priv/static/assets &&
-     bin/dev
+     echo "Versão anterior de volta" && bin/dev
    ```
 
-4. Quando a cabine responder em `http://localhost:4003/`, confira os totais na Biblioteca.
+3. Espere **Versão anterior de volta** e a cabine responder em `http://localhost:4003/`. Confira os totais na Biblioteca.
 
-O GitHub ensaia este comando em Linux, a partir da versão `e6e3e108`. Ele nunca rodou em um Mac.
+Antes de trocar qualquer arquivo, o comando confere se a cabine está parada, se não houve migração e se as três pastas guardadas existem. Se ele parar sem mostrar **Versão anterior de volta**, nada mudou e `bin/dev` abre a versão nova. Se essa linha apareceu e a cabine não abriu, use só `bin/dev`.
+
+Este comando foi ensaiado no GitHub, em Linux, voltando para a versão `e6e3e108`. Nenhuma cabine em Mac voltou por ele ainda.
 
 ### Apagar cópias antigas
 
