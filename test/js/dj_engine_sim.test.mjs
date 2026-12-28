@@ -439,6 +439,146 @@ test("revoking a brake partway through a two-record blend preserves both levels"
   assert.equal(engine.snapshot().xfadePos, mix)
 })
 
+// Where a passage can leave a record: level, dry, bass, the filters, the echo.
+const mixOf = ({gain, dry, bass, hpf, lpf, echoSend, feedback}) => [gain.gain, dry.gain, bass.gain, hpf.frequency, lpf.frequency, echoSend.gain, feedback.gain]
+  .map(param => +param.value.toFixed(2))
+
+// Two records with their decoded copies, the first one on air for 9 s.
+async function scratchable(t, name) {
+  globalThis.AudioWorkletNode = class extends SimNode {
+    constructor(context) { super(context, "worklet"); this.port = {close() {}, postMessage() {}} }
+  }
+  t.after(() => { delete globalThis.AudioWorkletNode })
+  const rig = await engineRig(t), {engine, a, b, ctx, run} = rig
+  decode(t, ctx)
+  a.duration = b.duration = 30
+  for (const [id, src] of [["a", "r1"], ["b", "r2"]]) {
+    const record = {id: `${name} ${id}`, src, duration_ms: 30_000, bpm: 100}
+    engine.loadDeck(id, record)
+    await loadPeaks(record.id, src, ctx)
+  }
+  engine.setCrossfader(0)
+  engine.playPause("a")
+  await Promise.resolve()
+  run(9_000)
+  return rig
+}
+
+const CALLED_OFF = {
+  X: engine => engine.cancelTransition(),
+  "a hot cue on the record it lands on": (engine, into) => engine.cueTo(into, 2_000),
+}
+// Past its middle, a passage has handed the room over: the scratch goes back to the record it was leaving.
+for (const [passage, playedMs, from] of [["fade", 900, "a"], ["echo", 1_000, "a"], ["echo", 5_500, "b"], ["filter", 900, "a"], ["filter", 3_600, "b"], ["lowpass", 3_600, "b"], ["bass_swap", 900, "a"], ["bass_swap", 5_000, "b"]]) {
+  for (const [gesture, callOff] of Object.entries(CALLED_OFF)) {
+    test(`a scratch ${playedMs} ms into a ${passage} and called off by ${gesture} leaves both records as their controls say`, async t => {
+      const {engine, run} = await scratchable(t, `${passage} ${playedMs} ${gesture}`), {a, b} = engine.decks, whole = mixOf(a)
+      engine.setDeckLevel("b", .4) // the passage opens it whole, and the booth shows it at the top
+      run(100)
+      assert.ok(engine.fireManual(passage).ok)
+      await Promise.resolve()
+      run(playedMs)
+      const scratch = engine.fireManual("scratch_cut")
+      assert.deepEqual([scratch.ok, scratch.from], [true, from])
+      await Promise.resolve()
+      run(100)
+      callOff(engine, scratch.to)
+      await Promise.resolve()
+      run(500)
+      assert.deepEqual([a.audible(), b.audible(), a.controls.level, b.controls.level], [true, true, 1, 1])
+      assert.deepEqual([mixOf(a), mixOf(b)], [whole, whole])
+    })
+  }
+}
+
+for (const type of ["scratch_cut", "brake"]) {
+  test(`${type} over a passage and called off: the incoming record comes up over the same 200 ms`, async t => {
+    const {engine, run} = await scratchable(t, `rise ${type}`), {gain} = engine.decks.b.gain
+    assert.ok(engine.fireManual("fade").ok)
+    await Promise.resolve()
+    run(900)
+    const from = gain.value
+    assert.ok(engine.fireManual(type).ok)
+    await Promise.resolve()
+    if (type === "scratch_cut") assert.ok(engine.cancelTransition().ok) // a brake opens it as it fires
+    for (const part of [.25, .5, .75, 1]) {
+      run(50)
+      assert.ok(Math.abs(gain.value - (from + (1 - from) * part)) < .02, `${gain.value} at ${part * 200} ms`)
+    }
+  })
+}
+
+for (const [hand, move, heard] of [
+  ["level before the scratch", {before: engine => engine.setDeckLevel("b", .3)}, [.3, "a"]],
+  ["level while it is on its way", {during: engine => engine.setDeckLevel("b", .3)}, [.3, "a"]],
+  ["level to the bottom", {during: engine => engine.setDeckLevel("b", 0)}, [0, "a"]],
+  ["crossfader away from it", {during: engine => engine.setCrossfader(0)}, [1, "a"]],
+]) {
+  for (const passage of ["fade", "echo"]) {
+    test(`the DJ's hand took the incoming record down (${hand}) in a ${passage}: a scratch called off leaves it down`, async t => {
+      const {engine, run} = await scratchable(t, `${hand} ${passage}`), {b} = engine.decks
+      assert.ok(engine.fireManual(passage).ok)
+      await Promise.resolve()
+      run(900)
+      move.before?.(engine)
+      run(50)
+      assert.ok(engine.fireManual("scratch_cut").ok)
+      await Promise.resolve()
+      run(100)
+      move.during?.(engine) // moving the crossfader calls the scratch off by itself
+      engine.cancelTransition()
+      run(500)
+      assert.deepEqual([b.controls.level, +b.gain.gain.value.toFixed(2), engine.programDeck()], [heard[0], heard[0], heard[1]])
+      if (hand.startsWith("crossfader")) assert.equal(engine.snapshot().xfadePos, 0)
+    })
+  }
+}
+
+test("a scratch called off while the incoming record still rises, after the other one stopped and came back, leaves it whole", async t => {
+  const {engine, run} = await scratchable(t, "second half"), {a, b} = engine.decks
+  assert.ok(engine.fireManual("fade").ok)
+  await Promise.resolve()
+  run(2_500)
+  assert.equal(a.audible(), false)
+  engine.playPause("a")
+  await Promise.resolve()
+  engine.setCrossfader(.3)
+  run(100)
+  assert.equal(engine.fireManual("scratch_cut").to, "b")
+  await Promise.resolve()
+  run(100)
+  assert.ok(engine.cancelTransition().ok)
+  run(500)
+  assert.deepEqual([a, b].map(deck => [deck.audible(), deck.controls.level, +deck.gain.gain.value.toFixed(2)]), [[true, 1, 1], [true, 1, 1]])
+})
+
+test("a scratch lands on a record whose level was low before it: it opens whole", async t => {
+  const {engine, run} = await scratchable(t, "low before"), {b} = engine.decks
+  engine.setDeckLevel("b", .4)
+  run(100)
+  assert.ok(engine.fireManual("scratch_cut").ok)
+  await Promise.resolve()
+  run(3_000)
+  assert.deepEqual([engine.programDeck(), b.controls.level, +b.gain.gain.value.toFixed(2)], ["b", 1, 1])
+})
+
+test("a scratch over two records mixed by hand and called off leaves the level the DJ gave the other one", async t => {
+  const {engine, run} = await scratchable(t, "by hand"), {a, b} = engine.decks
+  const scratch = async () => { assert.equal(engine.fireManual("scratch_cut").from, "a"); await Promise.resolve(); run(300) }
+  const byHand = async (deck, pos) => { engine.playPause(deck); await Promise.resolve(); engine.setCrossfader(pos); run(500) }
+  await byHand("b", .3)
+  await scratch()
+  engine.setDeckLevel("b", .4) // the landing does not open it over the DJ's hand
+  run(3_000)
+  assert.deepEqual([a.audible(), engine.programDeck(), b.controls.level], [false, "b", .4])
+  await byHand("a", .3)
+  await scratch()
+  assert.ok(engine.cancelTransition().ok)
+  run(500)
+  assert.deepEqual([a, b].map(deck => [deck.audible(), +deck.gain.gain.value.toFixed(2)]), [[true, 1], [true, .4]])
+  assert.equal(engine.snapshot().xfadePos, .3)
+})
+
 test("changing the crossfader curve during a blend lets the blend finish", async t => {
   const cancelled = []
   const {engine, run, a, b} = await onAir(t, 9, {transitionCancelled: e => cancelled.push(e)})

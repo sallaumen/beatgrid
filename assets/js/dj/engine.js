@@ -1760,6 +1760,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // A revoked drop can also give back TWO already-playing decks. In
       // that case keep their blend instead of finishing it on the spot.
       const position = wasPlaying ? xfade.pos : returnPosition()
+      const {level} = to.controls
       let receiver, landing
       if (delayed) {
         state.pendingEntry = to.id
@@ -1817,7 +1818,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         state.cancelEntry = state.landDrop = null
         state.pendingEntry = null
         if (landing != null) {
-          to.controls.level = 1
+          if (to.controls.level === level) to.controls.level = 1 // a level the DJ moved meanwhile stays
           if (receiver) {
             receiver.commit()
             to.dropCue = null
@@ -2132,6 +2133,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     from.dry.gain.linearRampToValueAtTime(0, now + dryStart + dryDown)
 
     // Incoming: silent until inStart, then rises out of the tail.
+    to.controls.level = 1
     if (!wasPlaying) {
       to.gain.gain.setValueAtTime(0, now)
       to.gain.gain.setValueAtTime(0, now + inStart)
@@ -3368,9 +3370,16 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     settleTransitionParams(rescued)
     settleTransitionParams(dropped)
     const now = ctx.currentTime
-    restoreDeckMix(rescued, now)
-    rescued.dry.gain.linearRampToValueAtTime(1, now + (recording ? 0.02 : 0.25))
-    rescued.bass.gain.linearRampToValueAtTime(0, now + 0.25)
+    // When both records stay, a blend may have been moving either of them when the drop stopped it.
+    for (const deck of keepIncoming && dropped.audible() ? [rescued, dropped] : [rescued]) {
+      restoreDeckMix(deck, now)
+      deck.dry.gain.linearRampToValueAtTime(1, now + (recording && deck === rescued ? 0.02 : 0.25))
+      deck.bass.gain.linearRampToValueAtTime(0, now + 0.25)
+    }
+    if (keepIncoming && dropped.audible()) { // it comes up as a brake brings it, not at once
+      dropped.settleGain(dropped.gain)
+      dropped.gain.gain.linearRampToValueAtTime(dropped.controls.level, now + 0.2)
+    }
     // A brake mid-flight left the rate collapsed — restore the deck's own.
     rescued.el.preservesPitch = !rescued.vinylMode
     rescued.el.playbackRate = rescued.baseRate
