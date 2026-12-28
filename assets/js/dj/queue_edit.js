@@ -147,8 +147,12 @@ export function mountQueueEdit(booth, push, say = () => {}) {
         return
       }
       if (result?.error) return fail(result.error)
+      if (!result?.position) return fail(changed)
+      // What the server committed. A page that shows anything else has another hand's edit in it.
+      const committed = before.filter(id => id !== result.id)
+      committed.splice(result.position - 1, 0, result.id)
       const current = order()
-      if (!result?.position || current[result.position - 1] !== result.id ||
+      if (current.join() !== committed.join() ||
           booth.querySelector("#dj-console")?.dataset.setId !== set_id) return fail(changed)
       const position = before.indexOf(result.id) + 1
       answer({...result, undo: {set: set_id, id: result.id, seat: result.seat, order: current, before, position}})

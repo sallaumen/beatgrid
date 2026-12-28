@@ -398,11 +398,13 @@ test("a request answered before its row is drawn waits for the row, and so does 
 
 test("another tab's order drawn with the edit still refuses the request and its Undo", async t => {
   const {request, draw} = heldBooth(t)
-  const refused = await request({quiet: true})
-  await draw(["other", "air", "song", "later"])
-  assert.deepEqual(refused, [{error: "A fila mudou. Confira a ordem."}])
-
-  await draw(["air", "later"])
+  // Below the song too: an Undo built on that order would act on the other tab's edit.
+  for (const drawn of [["other", "air", "song", "later"], ["air", "song", "later", "other"], ["air", "song"]]) {
+    const refused = await request({quiet: true})
+    await draw(drawn)
+    assert.deepEqual(refused, [{error: "A fila mudou. Confira a ordem."}])
+    await draw(["air", "later"])
+  }
   const added = await request({quiet: true})
   await draw(["air", "song", "later"])
   const undone = await request({quiet: true, undo: added[0].undo})
