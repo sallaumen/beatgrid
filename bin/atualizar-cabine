@@ -347,9 +347,12 @@ class Station:
 
     def idle(self):
         self.stopped()
+        # The booth asks for its daily copy each time it opens, and closing it too soon leaves
+        # that request behind. This command makes and checks its own copy, so it need not wait.
         jobs = self.query(self.database, """
           SELECT DISTINCT split_part(worker, '.', -1) || ' (' || state || ')' FROM oban_jobs
-          WHERE state IN ('available','scheduled','executing','retryable') ORDER BY 1""")
+          WHERE state IN ('available','scheduled','executing','retryable')
+            AND worker <> 'Beatgrid.Workers.DbBackupWorker' ORDER BY 1""")
         # A closed booth runs nothing, so waiting here would never empty the queue.
         require(not jobs, "Há um download ou tarefa pendente: " + ", ".join(jobs.splitlines()) +
                 ". Abra a cabine e, em Fila de tarefas, espere ou cancele.")
