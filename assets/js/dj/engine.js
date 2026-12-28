@@ -552,6 +552,8 @@ class Deck {
 
   seek(seconds, positionAfter, {loopWrap = false} = {}) {
     const recording = this.entry
+    // Its decoded copy ended before its media element, and this jump keeps the record playing.
+    if (!recording && !this.wantsPlayback && this.audible()) this.recordReturned()
     if (recording || seconds !== this.el.currentTime) this.seekVersion++
     if (recording) {
       recording.seek(seconds, positionAfter)
@@ -1356,6 +1358,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       }
     }
     listen("pause", deck.recordStopped)
+    // It had been given up as over (stopAtEnd). It will end again, and what follows it must happen.
+    deck.recordReturned = () => {
+      deck.wantsPlayback = true
+      if (deck.id === state.activeDeck) state.firedForTrack = null
+    }
     // A rejected play() may leave paused=true throughout. No pause event will free the queues.
     deck.playRefused = () => {
       deck.pause()
