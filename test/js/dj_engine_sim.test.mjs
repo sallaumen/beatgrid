@@ -509,6 +509,16 @@ test("a scratch called off while the incoming record still rises, after the othe
   assert.deepEqual([a, b].map(deck => [deck.audible(), deck.controls.level, +deck.gain.gain.value.toFixed(2)]), [[true, 1, 1], [true, 1, 1]])
 })
 
+test("a scratch lands on a record whose level was low before it: it opens whole", async t => {
+  const {engine, run} = await scratchable(t, "low before"), {b} = engine.decks
+  engine.setDeckLevel("b", .4)
+  run(100)
+  assert.ok(engine.fireManual("scratch_cut").ok)
+  await Promise.resolve()
+  run(3_000)
+  assert.deepEqual([engine.programDeck(), b.controls.level, +b.gain.gain.value.toFixed(2)], ["b", 1, 1])
+})
+
 test("a scratch over two records mixed by hand and called off leaves the level the DJ gave the other one", async t => {
   const {engine, run} = await scratchable(t, "by hand"), {a, b} = engine.decks
   const scratch = async () => { assert.equal(engine.fireManual("scratch_cut").from, "a"); await Promise.resolve(); run(300) }
