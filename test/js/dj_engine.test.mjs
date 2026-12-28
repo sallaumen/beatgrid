@@ -315,8 +315,8 @@ test("autoplay from a saved position follows the cached recording when the media
   assert.equal(b.plays, 1)
 })
 
-function coldStart(t, id) {
-  const {engine, b} = booth(t)
+function coldStart(t, id, callbacks) {
+  const {engine, b} = booth(t, callbacks)
   const response = Promise.withResolvers()
   const clip = new Float32Array(8 * engine.ctx.sampleRate)
   t.mock.method(globalThis, "fetch", () => response.promise)
@@ -350,6 +350,18 @@ for (const gesture of ["autoplay", "preloaded PLAY", "held CUE", "armed PLAY"]) 
     assert.equal(b.plays, 1, "the native backup follows the recording")
   })
 }
+
+test("a record stopped before it could sound says its deck is free", t => {
+  const freed = []
+  const {engine, b, track} = coldStart(t, "stopped-while-opening", {deckFreed: e => freed.push(e.deck)})
+  engine.loadDeck("b", track, {atMs: 2750, autoplay: true})
+  assert.equal(engine.decks.b.playPending, true)
+  freed.length = 0
+  engine.playPause("b")
+  t.mock.timers.tick(1)
+  assert.equal(b.plays, 0, "its media never started, so it has no pause to report")
+  assert.deepEqual(freed, ["b"])
+})
 
 test("releasing a cold CUE prevents its late decode from playing a replacement", async t => {
   const {engine, b, track, finish} = coldStart(t, "release-cold-cue")

@@ -1258,6 +1258,62 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     refute has_element?(view, "#dj-queue-list [data-queue-state=next]")
   end
 
+  test "starting over is offered only while nothing plays", %{conn: conn} do
+    {set, [one, two]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+    view = open_console(conn, set)
+    start = "button[phx-click=play_set]:not(.invisible):not([disabled])"
+    assert has_element?(view, start)
+
+    # The second click of a double click leaves before the page hears of the first.
+    render_click(view, "play_set")
+    assert_push_event(view, "dj_load", %{deck: "a", autoplay: true})
+    refute has_element?(view, start)
+    render_click(view, "play_set")
+    refute_push_event(view, "dj_load", %{autoplay: true}, 50)
+
+    render_hook(view, "deck_started", %{"deck" => "a", "track_id" => one.id})
+
+    render_hook(view, "transition_started", %{
+      "from_track_id" => one.id,
+      "to_track_id" => two.id,
+      "deck" => "b"
+    })
+
+    refute has_element?(view, start)
+    render_click(view, "play_set")
+    assert has_element?(view, "#dj-queue-track-#{two.id} [data-queue-state=current]")
+
+    render_hook(view, "console_idle", %{})
+    assert has_element?(view, start)
+    render_hook(view, "deck_started", %{"deck" => "b", "track_id" => two.id})
+    refute has_element?(view, start)
+
+    # A record from outside the set is music all the same.
+    loose = insert(:track, status: :present, duration_ms: 90_000)
+    render_hook(view, "deck_started", %{"deck" => "a", "track_id" => loose.id})
+    refute has_element?(view, start)
+
+    render_hook(view, "track_ended", %{"track_id" => loose.id})
+    assert has_element?(view, start)
+    render_click(view, "play_set")
+    assert_push_event(view, "dj_load", %{deck: "a", autoplay: true})
+  end
+
+  test "a booth that reconnects with music on does not offer to start over", %{conn: conn} do
+    {set, [one, _two]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+    view = open_console(conn, set)
+
+    render_hook(view, "console_resync", %{
+      "playing_track_id" => one.id,
+      "deck" => "a",
+      "decks" => %{"a" => one.id, "b" => nil},
+      "auto" => true,
+      "set_id" => set.id
+    })
+
+    assert has_element?(view, "button[phx-click=play_set].invisible[disabled]")
+  end
+
   test "a missing room preserves the set pointer across restart clicks and reconnects", %{
     conn: conn
   } do
@@ -1266,7 +1322,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     render_click(view, "play_set")
     render_hook(view, "deck_started", %{"deck" => "b", "track_id" => two.id})
     render_hook(view, "room_output", %{"available" => false})
-    assert has_element?(view, "button[phx-click=play_set][disabled]")
+    assert has_element?(view, "button[phx-click=play_set].invisible[disabled]")
     render_click(view, "play_set")
     assert has_element?(view, "#dj-queue-track-#{two.id} [data-queue-state=current]")
 
