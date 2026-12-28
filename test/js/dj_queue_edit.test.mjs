@@ -346,3 +346,86 @@ for (const existing of [true, false]) {
     editor.destroy()
   })
 }
+
+// LiveView answers an edit while a later push of the booth still keeps the new rows out of the page.
+function heldBooth(t) {
+  globalThis.MutationObserver = class { observe() {} disconnect() {} }
+  const booth = new EventTarget(), sent = [], said = [], announce = {textContent: ""}
+  let rows = ["air", "later"], unlock
+  booth.querySelector = selector => ({
+    "#dj-console": {dataset: {setId: "dance"}}, "#dj-queue-announce": announce,
+    "#dj-queue-list": {querySelectorAll: () => rows.map(trackId => ({dataset: {trackId}}))},
+  })[selector] ?? null
+  const editor = mountQueueEdit(booth, async (event, payload) => {
+    sent.push([event, payload.order])
+    const lockComplete = new Promise(resolve => { unlock = resolve })
+    booth.dispatchEvent(new CustomEvent(`phx:push:${event}`, {detail: {lockComplete}}))
+    return {id: "song", position: 2, seat: "new"}
+  }, text => said.push(text))
+  t.after(() => { editor.destroy(); delete globalThis.MutationObserver })
+  const settle = () => new Promise(setImmediate)
+  return {
+    sent, said, settle,
+    async request(detail) {
+      const answers = []
+      booth.dispatchEvent(new CustomEvent("beatgrid:queue", {detail: {track: "song", at: "next", ...detail, answer: result => answers.push(result)}}))
+      await settle()
+      return answers
+    },
+    async draw(order, text = "") {
+      rows = order
+      announce.textContent = text
+      unlock()
+      await settle()
+    },
+  }
+}
+
+test("a request answered before its row is drawn waits for the row, and so does its Undo", async t => {
+  const {sent, request, draw} = heldBooth(t)
+  const added = await request({quiet: true})
+  assert.deepEqual(added, [], "nothing is said before the queue shows the edit")
+  await draw(["air", "song", "later"])
+  assert.equal(added[0].error, undefined)
+  assert.deepEqual([added.length, added[0].undo.order], [1, ["air", "song", "later"]])
+
+  const undone = await request({quiet: true, undo: added[0].undo})
+  assert.deepEqual(undone, [])
+  await draw(["air", "later"])
+  assert.deepEqual(undone, [{restored: true}])
+  assert.deepEqual(sent, [["queue_add", ["air", "later"]], ["queue_remove", ["air", "song", "later"]]])
+})
+
+test("another tab's order drawn with the edit still refuses the request and its Undo", async t => {
+  const {request, draw} = heldBooth(t)
+  const refused = await request({quiet: true})
+  await draw(["other", "air", "song", "later"])
+  assert.deepEqual(refused, [{error: "A fila mudou. Confira a ordem."}])
+
+  await draw(["air", "later"])
+  const added = await request({quiet: true})
+  await draw(["air", "song", "later"])
+  const undone = await request({quiet: true, undo: added[0].undo})
+  await draw(["other", "air", "later"])
+  assert.deepEqual(undone, [{error: "A fila mudou. Confira a ordem."}])
+})
+
+test("a page that never draws the edit still gets an answer", async t => {
+  t.mock.timers.enable({apis: ["setTimeout"]})
+  const {request, settle} = heldBooth(t)
+  const refused = await request({quiet: true})
+  t.mock.timers.tick(1_999)
+  await settle()
+  assert.deepEqual(refused, [])
+  t.mock.timers.tick(1)
+  await settle()
+  assert.deepEqual(refused, [{error: "A fila mudou. Confira a ordem."}])
+})
+
+test("a song found over the booth is announced once the queue shows it", async t => {
+  const {said, request, draw} = heldBooth(t)
+  await request({})
+  assert.deepEqual(said, [])
+  await draw(["air", "song", "later"], " Xote é a Próxima, nº 2 ")
+  assert.deepEqual(said, ["Xote é a Próxima, nº 2"])
+})
