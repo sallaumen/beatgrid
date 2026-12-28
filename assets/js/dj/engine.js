@@ -1650,6 +1650,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function fireTransition(from, to, transition, mode, origin, setId, paddedEnd = false) {
     const gesture = show.cancel()
+    const overBlend = transitioning() // its ramps stop here, wherever they have got to
     const token = interruptTransition()
     const type = transition["type"] || "cut"
     const breather = transition["breather"] === true
@@ -1763,7 +1764,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           }
           if (resume) {
             const onAir = state.activeDeck
-            restoreOutgoing(from, to, position, wasPlaying)
+            restoreOutgoing(from, to, position, wasPlaying, {overBlend})
             // A blend before this drop had already given the floor to the other record.
             if (onAir !== from.id) {
               if (from.el.error) takeFloor(onAir)
@@ -2121,6 +2122,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     from.dry.gain.linearRampToValueAtTime(0, now + dryStart + dryDown)
 
     // Incoming: silent until inStart, then rises out of the tail.
+    to.controls.level = 1
     if (!wasPlaying) {
       to.gain.gain.setValueAtTime(0, now)
       to.gain.gain.setValueAtTime(0, now + inStart)
@@ -3350,15 +3352,15 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     else deck.clearEcho(0.2)
   }
 
-  function restoreOutgoing(rescued, dropped, position, keepIncoming, {keepVoice = false} = {}) {
+  function restoreOutgoing(rescued, dropped, position, keepIncoming, {keepVoice = false, overBlend = false} = {}) {
     const head = state.stopScratchDrop ? scratchPosSec(rescued.id) : null
     const recording = head === null ? null : getDeckAudio(rescued.trackId)
     interruptTransition() // cancels every scheduled pause/ramp of the fired run
     settleTransitionParams(rescued)
     settleTransitionParams(dropped)
     const now = ctx.currentTime
-    // The interrupted blend was still opening an incoming record that stays: it lands on its faders too.
-    for (const deck of keepIncoming ? [rescued, dropped] : [rescued]) {
+    // Both records stay when the drop was fired over a blend, which was still moving each of them.
+    for (const deck of keepIncoming && overBlend ? [rescued, dropped] : [rescued]) {
       restoreDeckMix(deck, now)
       deck.dry.gain.linearRampToValueAtTime(1, now + (recording && deck === rescued ? 0.02 : 0.25))
       deck.bass.gain.linearRampToValueAtTime(0, now + 0.25)

@@ -439,59 +439,73 @@ test("revoking a brake partway through a two-record blend preserves both levels"
   assert.equal(engine.snapshot().xfadePos, mix)
 })
 
-for (const [passage, playedMs, knob] of [["fade", 900], ["fade", 900, .6], ["echo", 3_000], ["filter", 900], ["bass_swap", 900]]) {
-  test(`revoking a brake partway through a ${passage} leaves both records at the level on their faders${knob ? ", even one the DJ moved" : ""}`, async t => {
-    const {engine, run} = await onAir(t)
-    assert.ok(engine.fireManual(passage).ok)
-    await Promise.resolve()
-    run(playedMs)
-    assert.ok(engine.fireManual("brake").ok)
-    await Promise.resolve()
-    if (knob) engine.setDeckLevel("b", knob)
-    run(100)
-    assert.ok(engine.cancelTransition().ok)
-    run(500)
-    for (const deck of Object.values(engine.decks)) {
-      const {controls, gain, dry, bass} = deck
-      assert.ok(deck.audible())
-      assert.deepEqual([gain, dry, bass].map(node => +node.gain.value.toFixed(3)), [controls.level, 1, 0])
-    }
-    assert.equal(engine.decks.b.controls.level, knob ?? 1)
-  })
+// Where a passage can leave a record: level, dry, bass, the filters, the echo.
+const mixOf = ({gain, dry, bass, hpf, lpf, echoSend, feedback}) => [gain.gain, dry.gain, bass.gain, hpf.frequency, lpf.frequency, echoSend.gain, feedback.gain]
+  .map(param => +param.value.toFixed(2))
+
+// Two records with their decoded copies, the first one on air for 9 s.
+async function scratchable(t, name) {
+  globalThis.AudioWorkletNode = class extends SimNode {
+    constructor(context) { super(context, "worklet"); this.port = {close() {}, postMessage() {}} }
+  }
+  t.after(() => { delete globalThis.AudioWorkletNode })
+  const rig = await engineRig(t), {engine, a, b, ctx, run} = rig
+  decode(t, ctx)
+  a.duration = b.duration = 30
+  for (const [id, src] of [["a", "r1"], ["b", "r2"]]) {
+    const record = {id: `${name} ${id}`, src, duration_ms: 30_000, bpm: 100}
+    engine.loadDeck(id, record)
+    await loadPeaks(record.id, src, ctx)
+  }
+  engine.setCrossfader(0)
+  engine.playPause("a")
+  await Promise.resolve()
+  run(9_000)
+  return rig
 }
 
-for (const [gesture, callOff] of [["a hot cue on it", engine => engine.cueTo("b", 2_000)], ["X", engine => engine.cancelTransition()]]) {
-  test(`a scratch over a passage called off by ${gesture} gives the incoming record its level back`, async t => {
-    globalThis.AudioWorkletNode = class extends SimNode {
-      constructor(context) { super(context, "worklet"); this.port = {close() {}, postMessage() {}} }
-    }
-    t.after(() => { delete globalThis.AudioWorkletNode })
-    const {engine, a, b, ctx, run} = await engineRig(t)
-    decode(t, ctx)
-    a.duration = b.duration = 30
-    for (const [id, src] of [["a", "r1"], ["b", "r2"]]) {
-      const record = {id: `scratch then ${gesture} ${id}`, src, duration_ms: 30_000, bpm: 100}
-      engine.loadDeck(id, record)
-      await loadPeaks(record.id, src, ctx)
-    }
-    engine.setCrossfader(0)
-    engine.playPause("a")
-    await Promise.resolve()
-    run(9_000)
-    assert.ok(engine.fireManual("fade").ok)
-    await Promise.resolve()
-    run(900)
-    assert.ok(engine.fireManual("scratch_cut").ok)
-    await Promise.resolve()
-    run(300)
-    callOff(engine)
-    await Promise.resolve()
-    run(500)
-    const {a: out, b: into} = engine.decks
-    assert.deepEqual([out.audible(), into.audible(), into.controls.level], [true, true, 1])
-    assert.deepEqual([out, into].map(deck => +deck.gain.gain.value.toFixed(3)), [1, 1])
-  })
+const CALLED_OFF = {
+  X: engine => engine.cancelTransition(),
+  "a hot cue on the record it lands on": (engine, into) => engine.cueTo(into, 2_000),
 }
+// Past its middle, a passage has handed the room over: the scratch goes back to the record it was leaving.
+for (const [passage, playedMs, from] of [["fade", 900, "a"], ["echo", 1_000, "a"], ["echo", 5_500, "b"], ["filter", 900, "a"], ["filter", 3_600, "b"], ["lowpass", 3_600, "b"], ["bass_swap", 900, "a"], ["bass_swap", 5_000, "b"]]) {
+  for (const [gesture, callOff] of Object.entries(CALLED_OFF)) {
+    test(`a scratch ${playedMs} ms into a ${passage} and called off by ${gesture} leaves both records as their controls say`, async t => {
+      const {engine, run} = await scratchable(t, `${passage} ${playedMs} ${gesture}`), {a, b} = engine.decks, whole = mixOf(a)
+      engine.setDeckLevel("b", .4) // the passage opens it whole, and the booth shows it at the top
+      run(100)
+      assert.ok(engine.fireManual(passage).ok)
+      await Promise.resolve()
+      run(playedMs)
+      const scratch = engine.fireManual("scratch_cut")
+      assert.deepEqual([scratch.ok, scratch.from], [true, from])
+      await Promise.resolve()
+      run(100)
+      callOff(engine, scratch.to)
+      await Promise.resolve()
+      run(500)
+      assert.deepEqual([a.audible(), b.audible(), a.controls.level, b.controls.level], [true, true, 1, 1])
+      assert.deepEqual([mixOf(a), mixOf(b)], [whole, whole])
+    })
+  }
+}
+
+test("a scratch over two records mixed by hand and called off keeps the level the DJ gave each", async t => {
+  const {engine, run} = await scratchable(t, "by hand"), {a, b} = engine.decks
+  engine.setDeckLevel("b", .4)
+  engine.playPause("b")
+  await Promise.resolve()
+  engine.setCrossfader(.3)
+  run(500)
+  assert.ok(engine.fireManual("scratch_cut").ok)
+  await Promise.resolve()
+  run(300)
+  assert.ok(engine.cancelTransition().ok)
+  run(500)
+  assert.deepEqual([a, b].map(deck => [deck.controls.level, +deck.gain.gain.value.toFixed(2)]), [[1, 1], [.4, .4]])
+  assert.equal(engine.snapshot().xfadePos, .3)
+})
 
 test("changing the crossfader curve during a blend lets the blend finish", async t => {
   const cancelled = []
