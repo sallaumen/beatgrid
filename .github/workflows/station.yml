@@ -6,6 +6,7 @@ on:
       - 'bin/atualizar-cabine'
       - 'bin/dev'
       - 'test/update/**'
+      - 'docs/atualizacao-cabine.md'
       - '.github/workflows/station.yml'
       - 'priv/repo/migrations/**'
       - 'config/**'

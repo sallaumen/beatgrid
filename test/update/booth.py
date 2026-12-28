@@ -15,7 +15,7 @@ from pathlib import Path
 
 assert os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
 ROOT = Path.cwd()
-INSTALLED = "4022e1ad67a0c2469f5e3a06a6517091dd1ddad9"
+INSTALLED = "e6e3e1088f68bf98f0212ab79ecbba6bdb193efd"
 CLEAN = {k: os.environ[k] for k in ("HOME", "PATH")} | {"LANG": "en_US.UTF-8", "TERM": "dumb",
                                                           "PGPASSWORD": "postgres"}
 
@@ -38,6 +38,14 @@ def update(root):
         sys.exit(module["main"]())
     except module["Refusal"] as error:
         sys.exit(str(error))
+
+
+def way_back(old, folder):
+    """The command of the guide, with the two values the update showed."""
+    guide = (ROOT / "docs/atualizacao-cabine.md").read_text(encoding="utf8")
+    steps = re.search(r"### Voltar depois.*?```sh\n(.*?)```", guide, re.S)[1]
+    assert steps.count("=00000000 ") == steps.count("/0000000000000000\n") == 1, steps
+    return steps.replace("=00000000 ", f"={old} ").replace("/0000000000000000\n", f"/{folder}\n")
 
 
 class Terminal:
@@ -86,6 +94,14 @@ def main():
         dev = CLEAN | {"MIX_ENV": "dev"}
         for task in (["deps.get", "--check-locked"], ["ecto.create"], ["ecto.migrate"]):
             subprocess.run(["mix", *task], cwd=root, env=dev, check=True)
+        # This version can no longer download Tailwind (fba3351a). The DJ's folder already has it.
+        tailwind = Path(command("mix", "run", "--no-start", "-e", "IO.puts(Tailwind.bin_path())", cwd=root).splitlines()[-1])
+        target, version = re.fullmatch(r"tailwind-(.+)-([0-9.]+)", tailwind.name).groups()
+        urllib.request.urlretrieve("https://github.com/tailwindlabs/tailwindcss/releases/download/"
+                                   f"v{version}/tailwindcss-{target}", tailwind)
+        tailwind.chmod(0o755)
+        for task in ("assets.setup", "assets.build"):
+            subprocess.run(["mix", task], cwd=root, env=dev, check=True)
         psql("""
           INSERT INTO tracks(id, filename, rel_path, format, content_sha256, cue_points, inserted_at, updated_at)
             SELECT gen_random_uuid(), 'Faixa ' || n || '.mp3', 'MPB/Faixa ' || n || '.mp3', 'mp3', md5(n::text),
@@ -101,8 +117,8 @@ def main():
 
         terminal = Terminal("update", str(root))
         try:
-            shown = terminal.until("Digite PARADA", 120)
-            assert "900 músicas, 30 sets e 900 marcas" in shown, shown
+            asked = terminal.until("Digite PARADA", 120)
+            assert "900 músicas, 30 sets e 900 marcas" in asked, asked
             terminal.type("PARADA")
             shown = terminal.until(r"iex\(\d+\)>", 1500)
             assert "Atualização concluída" in shown, shown
@@ -128,8 +144,37 @@ def main():
         os.waitpid(again.pid, 0)
         print("BOOTH OK 900 songs, 30 sets, development mode, queues running", flush=True)
 
+        # The way back keeps what the DJ did after the update.
+        psql("UPDATE tracks SET cue_points = '{}' WHERE rel_path = 'MPB/Faixa 1.mp3'")
+        used = psql(library)
+        assert used != before
+        old = re.search(r"Versão ([0-9a-f]{8}) ", asked)[1]
+        folder = re.search(r"station-updates/([0-9a-f]{16})/biblioteca.dump", shown)[1]
+        # Two migrations came after 537fd635: the command must stop before it touches anything.
+        refused = subprocess.run(["sh", "-c", way_back("537fd635", folder)], cwd=root, env=CLEAN)
+        assert refused.returncode != 0 and command("git", "rev-parse", "HEAD", cwd=root) == new
+        assert (root / ".git/station-updates" / folder / "deps").is_dir()
+        if not re.search(r"Migrações: 0\s", asked):
+            return print("NO WAY BACK this update migrates the library", flush=True)
+        terminal = Terminal("back", str(root), way_back(old, folder))
+        try:
+            terminal.until(r"iex\(\d+\)>", 600)
+            page = urllib.request.urlopen("http://localhost:4003/", timeout=60)
+            assert page.status == 200 and b"phx-" in page.read()
+            terminal.type("System.stop()")
+            os.waitpid(terminal.pid, 0)
+        except BaseException:
+            terminal.end()
+            raise
+        assert command("git", "rev-parse", "HEAD", cwd=root) == INSTALLED
+        assert psql(library) == used
+        print("WAY BACK OK", old, "open again with the library in use", flush=True)
+
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["update"]:
         update(sys.argv[2])
+    if sys.argv[1:2] == ["back"]:
+        os.chdir(sys.argv[2])
+        os.execvp("sh", ["sh", "-c", sys.argv[3]])
     main()

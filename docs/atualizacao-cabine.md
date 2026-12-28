@@ -35,6 +35,29 @@ A cópia é um arquivo `biblioteca.dump` na pasta indicada no Terminal. O comand
 
 O registro fica em `.git/station-updates/pending.json`. Não edite o projeto durante a recuperação. A identidade do servidor e dos dois bancos protege contra uma troca indevida. Um Git com alterações incompletas ou uma identidade desconhecida exige conferência manual. O programa guarda os bancos e pastas de cada tentativa. Quando um programa falha, o motivo vai para `.git/station-updates/programas.log`, que só o seu usuário lê.
 
+### Voltar depois de Atualização concluída
+
+Depois dessa mensagem o comando não volta mais sozinho. Estes passos abrem a versão de antes com a biblioteca de agora. O que você fez depois da atualização continua lá. Eles só servem quando a atualização anunciou **Migrações: 0**. Se houver migração entre as duas versões, a segunda linha do comando mostra qual é e nada muda. Nesse caso, peça ajuda.
+
+1. Termine a música, feche as abas de reprodução e pare a cabine com `System.stop()`.
+2. Anote dois valores que a atualização mostrou no Terminal. `versao` é o primeiro código da linha **Versão**. `pasta` termina com os 16 caracteres que vêm depois de `station-updates/` na linha **Cópia de segurança**. Se o Terminal já foi fechado, a pasta é a mais nova dentro de `.git/station-updates`, e `versao` é o valor `old` do arquivo `closed.json` que está nela.
+3. No mesmo Terminal, na pasta do Beatgrid, troque os zeros pelos seus valores e execute tudo de uma vez.
+
+   ```sh
+   versao=00000000 pasta=.git/station-updates/0000000000000000
+   git diff --exit-code --stat "$versao" HEAD -- priv/repo/migrations &&
+     ls -d "$pasta/deps" "$pasta/_build" "$pasta/assets" &&
+     git reset --keep "$versao" &&
+     mv deps "$pasta/failed-deps" && mv "$pasta/deps" deps &&
+     mv _build "$pasta/failed-_build" && mv "$pasta/_build" _build &&
+     mv priv/static/assets "$pasta/failed-assets" && mv "$pasta/assets" priv/static/assets &&
+     bin/dev
+   ```
+
+4. Quando a cabine responder em `http://localhost:4003/`, confira os totais na Biblioteca.
+
+O GitHub ensaia este comando em Linux, a partir da versão `e6e3e108`. Ele nunca rodou em um Mac.
+
 ### Apagar cópias antigas
 
 Cada atualização guarda o banco anterior e a compilação anterior, perto de meio gigabyte. Nada disso sai sozinho. Com a cabine parada, use
