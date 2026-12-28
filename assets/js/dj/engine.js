@@ -3357,9 +3357,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     settleTransitionParams(rescued)
     settleTransitionParams(dropped)
     const now = ctx.currentTime
-    restoreDeckMix(rescued, now)
-    rescued.dry.gain.linearRampToValueAtTime(1, now + (recording ? 0.02 : 0.25))
-    rescued.bass.gain.linearRampToValueAtTime(0, now + 0.25)
+    // The interrupted blend was still opening an incoming record that stays: it lands on its faders too.
+    for (const deck of keepIncoming ? [rescued, dropped] : [rescued]) {
+      restoreDeckMix(deck, now)
+      deck.dry.gain.linearRampToValueAtTime(1, now + (recording && deck === rescued ? 0.02 : 0.25))
+      deck.bass.gain.linearRampToValueAtTime(0, now + 0.25)
+    }
     // A brake mid-flight left the rate collapsed — restore the deck's own.
     rescued.el.preservesPitch = !rescued.vinylMode
     rescued.el.playbackRate = rescued.baseRate

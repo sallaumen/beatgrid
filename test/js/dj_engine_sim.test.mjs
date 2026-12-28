@@ -439,6 +439,27 @@ test("revoking a brake partway through a two-record blend preserves both levels"
   assert.equal(engine.snapshot().xfadePos, mix)
 })
 
+for (const [passage, playedMs, knob] of [["fade", 900], ["fade", 900, .6], ["echo", 3_000], ["filter", 900], ["bass_swap", 900]]) {
+  test(`revoking a brake partway through a ${passage} leaves both records at the level on their faders${knob ? ", even one the DJ moved" : ""}`, async t => {
+    const {engine, run} = await onAir(t)
+    assert.ok(engine.fireManual(passage).ok)
+    await Promise.resolve()
+    run(playedMs)
+    assert.ok(engine.fireManual("brake").ok)
+    await Promise.resolve()
+    if (knob) engine.setDeckLevel("b", knob)
+    run(100)
+    assert.ok(engine.cancelTransition().ok)
+    run(500)
+    for (const deck of Object.values(engine.decks)) {
+      const {controls, gain, dry, bass} = deck
+      assert.ok(deck.audible())
+      assert.deepEqual([gain, dry, bass].map(node => +node.gain.value.toFixed(3)), [controls.level, 1, 0])
+    }
+    assert.equal(engine.decks.b.controls.level, knob ?? 1)
+  })
+}
+
 test("changing the crossfader curve during a blend lets the blend finish", async t => {
   const cancelled = []
   const {engine, run, a, b} = await onAir(t, 9, {transitionCancelled: e => cancelled.push(e)})
