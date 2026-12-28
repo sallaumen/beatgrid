@@ -35,6 +35,34 @@ A cópia é um arquivo `biblioteca.dump` na pasta indicada no Terminal. O comand
 
 O registro fica em `.git/station-updates/pending.json`. Não edite o projeto durante a recuperação. A identidade do servidor e dos dois bancos protege contra uma troca indevida. Um Git com alterações incompletas ou uma identidade desconhecida exige conferência manual. O programa guarda os bancos e pastas de cada tentativa. Quando um programa falha, o motivo vai para `.git/station-updates/programas.log`, que só o seu usuário lê.
 
+### Voltar depois de Atualização concluída
+
+Depois dessa mensagem o comando não volta mais sozinho. Estes passos abrem a versão de antes com a biblioteca de agora. O que você fez depois da atualização continua lá. Eles só servem quando a atualização anunciou **Migrações: 0**.
+
+1. Termine a música, feche as abas de reprodução e pare a cabine com `System.stop()`.
+2. No Terminal, na pasta do Beatgrid, copie e execute tudo de uma vez, uma vez só. Cada execução volta uma versão.
+
+   ```sh
+   atual=$(git rev-parse HEAD)
+   registro=$(command ls -t .git/station-updates/*/closed.json | xargs grep -l "\"phase\": \"committed\".*\"new\": \"$atual\"" | head -1)
+   pasta=$(dirname "$registro")
+   versao=$(sed -E 's/.*"old": "([0-9a-f]{40})".*/\1/' "$registro")
+   test -n "$registro" && ! curl -s -o /dev/null http://localhost:4003/ &&
+     git diff --exit-code --stat "$versao" HEAD -- priv/repo/migrations &&
+     ls -d deps _build priv/static/assets "$pasta/deps" "$pasta/_build" "$pasta/assets" &&
+     git reset --keep "$versao" &&
+     mv deps "$pasta/failed-deps" && mv "$pasta/deps" deps &&
+     mv _build "$pasta/failed-_build" && mv "$pasta/_build" _build &&
+     mv priv/static/assets "$pasta/failed-assets" && mv "$pasta/assets" priv/static/assets &&
+     echo "Versão anterior de volta" && bin/dev
+   ```
+
+3. Espere **Versão anterior de volta** e a cabine responder em `http://localhost:4003/`. Confira os totais na Biblioteca.
+
+Antes de trocar qualquer arquivo, o comando confere se a cabine está parada, se não houve migração e se as pastas atuais e as guardadas existem. Se ele parar sem mostrar **Versão anterior de volta**, nada mudou. Se parar sem escrever nada, confira se a cabine foi mesmo fechada. Se a linha apareceu e a cabine não abriu, use só `bin/dev`.
+
+Este comando foi ensaiado no GitHub, em Linux, voltando para a versão `e6e3e108`. Nenhuma cabine em Mac voltou por ele ainda.
+
 ### Apagar cópias antigas
 
 Cada atualização guarda o banco anterior e a compilação anterior, perto de meio gigabyte. Nada disso sai sozinho. Com a cabine parada, use
