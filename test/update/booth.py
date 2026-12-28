@@ -48,8 +48,9 @@ def way_back():
 
 def refuses_to_go_back(root):
     head = command("git", "rev-parse", "HEAD", cwd=root)
-    assert subprocess.run(["sh", "-c", way_back()], cwd=root, env=CLEAN).returncode == 1
-    assert command("git", "rev-parse", "HEAD", cwd=root) == head
+    tried = subprocess.run(["sh", "-c", way_back()], cwd=root, env=CLEAN, text=True, stdout=subprocess.PIPE)
+    assert tried.returncode == 1 and command("git", "rev-parse", "HEAD", cwd=root) == head
+    return tried.stdout
 
 
 class Terminal:
@@ -157,7 +158,7 @@ def main():
         written = journal.read_text()
         # Migrations came after 537fd635.
         journal.write_text(written.replace(INSTALLED, command("git", "rev-parse", "537fd635")))
-        refuses_to_go_back(root)
+        assert "files changed" in refuses_to_go_back(root)
         journal.write_text(written)
         if not re.search(r"Migrações: 0\s", asked):
             return print("NO WAY BACK this update migrates the library", flush=True)

@@ -40,7 +40,7 @@ O registro fica em `.git/station-updates/pending.json`. Não edite o projeto dur
 Depois dessa mensagem o comando não volta mais sozinho. Estes passos abrem a versão de antes com a biblioteca de agora. O que você fez depois da atualização continua lá. Eles só servem quando a atualização anunciou **Migrações: 0**.
 
 1. Termine a música, feche as abas de reprodução e pare a cabine com `System.stop()`.
-2. No Terminal, na pasta do Beatgrid, copie e execute tudo de uma vez.
+2. No Terminal, na pasta do Beatgrid, copie e execute tudo de uma vez, uma vez só. Cada execução volta uma versão.
 
    ```sh
    atual=$(git rev-parse HEAD)
@@ -49,7 +49,7 @@ Depois dessa mensagem o comando não volta mais sozinho. Estes passos abrem a ve
    versao=$(sed -E 's/.*"old": "([0-9a-f]{40})".*/\1/' "$registro")
    test -n "$registro" && ! curl -s -o /dev/null http://localhost:4003/ &&
      git diff --exit-code --stat "$versao" HEAD -- priv/repo/migrations &&
-     ls -d "$pasta/deps" "$pasta/_build" "$pasta/assets" &&
+     ls -d deps _build priv/static/assets "$pasta/deps" "$pasta/_build" "$pasta/assets" &&
      git reset --keep "$versao" &&
      mv deps "$pasta/failed-deps" && mv "$pasta/deps" deps &&
      mv _build "$pasta/failed-_build" && mv "$pasta/_build" _build &&
@@ -59,7 +59,7 @@ Depois dessa mensagem o comando não volta mais sozinho. Estes passos abrem a ve
 
 3. Espere **Versão anterior de volta** e a cabine responder em `http://localhost:4003/`. Confira os totais na Biblioteca.
 
-Antes de trocar qualquer arquivo, o comando confere se a cabine está parada, se não houve migração e se as três pastas guardadas existem. Se ele parar sem mostrar **Versão anterior de volta**, nada mudou e `bin/dev` abre a versão nova. Se essa linha apareceu e a cabine não abriu, use só `bin/dev`.
+Antes de trocar qualquer arquivo, o comando confere se a cabine está parada, se não houve migração e se as pastas atuais e as guardadas existem. Se ele parar sem mostrar **Versão anterior de volta**, nada mudou. Se parar sem escrever nada, confira se a cabine foi mesmo fechada. Se a linha apareceu e a cabine não abriu, use só `bin/dev`.
 
 Este comando foi ensaiado no GitHub, em Linux, voltando para a versão `e6e3e108`. Nenhuma cabine em Mac voltou por ele ainda.
 
