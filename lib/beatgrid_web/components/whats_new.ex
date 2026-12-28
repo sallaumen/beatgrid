@@ -72,15 +72,6 @@ defmodule BeatgridWeb.WhatsNew do
             </div>
             <kbd>?</kbd>
           </li>
-          <li>
-            <div>
-              <strong>Sem próxima armada</strong>
-              <p>
-                O número só carrega a sugestão. Espere o foco em Corte. Enter faz a troca seca.
-              </p>
-            </div>
-            <kbd>1, 2 ou 3</kbd>
-          </li>
         </ul>
       </section>
     </aside>
