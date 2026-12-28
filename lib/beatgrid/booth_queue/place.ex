@@ -43,7 +43,7 @@ defmodule Beatgrid.BoothQueue.Place do
           on_air: key() | nil,
           order: [key()],
           last: key() | nil,
-          unseated: %{key() => MapSet.t(key())},
+          unseated: %{key() => %{key() => boolean()}},
           failed: MapSet.t(key()),
           loop: boolean(),
           armed: armed() | nil
@@ -51,7 +51,8 @@ defmodule Beatgrid.BoothQueue.Place do
 
   # `last` is the last record on the floor, kept through a silence: the queue goes on from
   # there. `unseated` says where each record without a seat stands, as the ones the queue had
-  # played by then. One that lost its seat is among them. One from outside the queue is not.
+  # played by then: true, or false once the DJ wants one again. One that lost its seat is
+  # among them. One from outside the queue is not.
   defstruct on_air: nil,
             order: [],
             last: nil,
@@ -64,7 +65,7 @@ defmodule Beatgrid.BoothQueue.Place do
   @spec choose(t(), [Sets.entry()], [key()] | nil) :: t()
   def choose(place, entries, predecessors \\ nil) do
     unseated =
-      if predecessors, do: %{place.on_air => MapSet.new([place.on_air | predecessors])}, else: %{}
+      if predecessors, do: %{place.on_air => played([place.on_air | predecessors])}, else: %{}
 
     %{place | order: order(entries), last: place.on_air, unseated: unseated}
   end
@@ -93,30 +94,67 @@ defmodule Beatgrid.BoothQueue.Place do
       for {key, index} <- Enum.with_index(place.order),
           key not in order,
           into: %{},
-          do: {key, place.order |> Enum.take(index + 1) |> MapSet.new()}
+          do: {key, place.order |> Enum.take(index + 1) |> played()}
 
     unseated =
       place.unseated
       |> Map.merge(left)
       |> Map.drop(order)
-      |> Map.replace_lazy(place.last, &behind(&1, place.order, order, requested))
+      |> Map.replace_lazy(place.last, &follow(&1, place.order, order, requested))
 
     %{place | order: order, unseated: unseated}
   end
 
-  # A record asked for again is still to come. A seat that went to another recording of the
-  # same song, by a swap in the set editor or its copy in Duplicatas, has played.
-  defp behind(played, before, order, requested) do
-    {gone, heir} = swap(before, order)
-    played = if gone in played, do: MapSet.put(played, heir), else: played
-    MapSet.delete(played, requested)
+  # A record without a seat keeps its place while the queue moves around it, one edit at a
+  # time. What lands behind that place counts as played, and a played record that lands
+  # ahead of it plays again. Several edits at once: the first not played yet comes next.
+  defp follow(played, before, order, requested) do
+    played =
+      case {before -- order, order -- before} do
+        {[gone], [added]} when is_map_key(played, gone) ->
+          # Another recording of the same song took the seat, by a swap in the set editor or
+          # its copy in Duplicatas.
+          if {gone, added} in Enum.zip(before, order),
+            do: Map.put(played, added, played[gone]),
+            else: land(played, added, before, order)
+
+        {_gone, [added]} ->
+          land(played, added, before, order)
+
+        {[], []} ->
+          land(played, moved(played, before, order), before, order)
+
+        _several ->
+          played
+      end
+
+    Map.delete(played, requested)
   end
 
-  # Only that seat changed: in a queue written again, whatever stands there is still to come.
-  defp swap(before, order) do
-    case Enum.reject(Enum.zip(before, order), fn {old, new} -> old == new end) do
-      [pair] when length(before) == length(order) -> pair
-      _ -> {nil, nil}
+  # The record whose move explains the new order. When two neighbours changed places, the
+  # played one: taking the other for it would skip a record still to come.
+  defp moved(played, before, order) do
+    {old, new} =
+      before |> Enum.zip(order) |> Enum.find({nil, nil}, fn {old, new} -> old != new end)
+
+    [old, new]
+    |> Enum.filter(&(List.delete(before, &1) == List.delete(order, &1)))
+    |> Enum.min_by(&if(is_map_key(played, &1), do: 0, else: 1), fn -> nil end)
+  end
+
+  defp land(played, nil, _before, _order), do: played
+
+  defp land(played, key, before, order) do
+    place = order |> List.delete(key) |> Enum.take_while(&played[&1]) |> length()
+    index = Enum.find_index(order, &(&1 == key))
+    known? = is_map_key(played, key)
+    # Back where it was, by a second drag or by Desfazer.
+    back? = index == place and known? and (key not in before or not played[key])
+
+    cond do
+      index < place or back? -> Map.put(played, key, true)
+      known? -> Map.put(played, key, false)
+      true -> played
     end
   end
 
@@ -135,23 +173,13 @@ defmodule Beatgrid.BoothQueue.Place do
 
   defp before(place) do
     case Enum.split_while(place.order, &(&1 != place.last)) do
-      {_, []} -> if played = place.unseated[place.last], do: stands_after(place.order, played)
-      {before, _} -> Enum.reverse(before)
+      {before, [_ | _]} ->
+        Enum.reverse(before)
+
+      _ ->
+        if played = place.unseated[place.last],
+          do: place.order |> Enum.take_while(&played[&1]) |> Enum.reverse()
     end
-  end
-
-  # The queue may have moved around a record without a seat. It stands where the fewest
-  # records are on the wrong side, played ahead or to come behind: the first such point, so
-  # none still to come is skipped.
-  defp stands_after(order, played) do
-    {_sum, _least, at} =
-      for {key, index} <- Enum.with_index(order, 1), reduce: {0, 0, 0} do
-        {sum, least, at} ->
-          sum = if key in played, do: sum - 1, else: sum + 1
-          if sum < least, do: {sum, sum, index}, else: {sum, least, at}
-      end
-
-    order |> Enum.take(at) |> Enum.reverse()
   end
 
   @doc """
@@ -166,7 +194,7 @@ defmodule Beatgrid.BoothQueue.Place do
     unseated =
       if seated?,
         do: place.unseated,
-        else: Map.put(place.unseated, key, MapSet.delete(played(place), key))
+        else: Map.put(place.unseated, key, Map.delete(played_by(place), key))
 
     %{place | on_air: key, last: key, unseated: unseated}
   end
@@ -174,13 +202,15 @@ defmodule Beatgrid.BoothQueue.Place do
   @doc "Whether the record on air came from outside the queue."
   @spec outside?(t()) :: boolean()
   def outside?(%{on_air: key} = place),
-    do: key not in place.order and key not in Map.get(place.unseated, key, [])
+    do: key not in place.order and not is_map_key(place.unseated[key] || %{}, key)
 
-  defp played(%{last: last} = place) do
+  defp played_by(%{last: last} = place) do
     if last in place.order,
-      do: MapSet.new([last | before(place)]),
-      else: place.unseated[last] || MapSet.new()
+      do: played([last | before(place)]),
+      else: place.unseated[last] || %{}
   end
+
+  defp played(keys), do: Map.new(keys, &{&1, true})
 
   @doc """
   A new process does not know where a record without a seat stood. The browser still
@@ -189,7 +219,7 @@ defmodule Beatgrid.BoothQueue.Place do
   @spec recall(t(), key(), key()) :: t()
   def recall(place, key, armed) do
     if armed in place.order and key not in place.order do
-      put_in(place.unseated[key], place.order |> Enum.take_while(&(&1 != armed)) |> MapSet.new())
+      put_in(place.unseated[key], place.order |> Enum.take_while(&(&1 != armed)) |> played())
     else
       place
     end

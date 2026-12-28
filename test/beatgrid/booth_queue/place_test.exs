@@ -158,11 +158,11 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
       for {names, expected} <- [
             # The last one played leaves, moves back, or moves ahead to play again.
             {~w(a c)a, :c},
-            {~w(b a c)a, :c},
+            {~w(b a c)a, :a},
             {~w(a c b)a, :c},
             # Its seat goes to another recording of the same song.
             {~w(a e c)a, :c},
-            {~w(a e b c)a, :e},
+            {~w(a e b c)a, :c},
             {~w(c a b)a, :c},
             {~w(a b e c)a, :e},
             {~w(e a b c)a, :c}
@@ -180,6 +180,22 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
         back = place |> Place.edited(queue(t, away)) |> Place.edited(queue(t, ~w(a b c)a))
         assert next(back, t, :d, ~w(a b c)a) == :c
       end
+
+      # Played ones dragged to the end stretch the night, whatever is left to come.
+      for {drags, names, expected} <- [
+            {[~w(a c b)a], ~w(c b a)a, :c},
+            {[], ~w(a c b)a, :c}
+          ] do
+        long = Enum.reduce(drags ++ [names], place, &Place.edited(&2, queue(t, &1)))
+        assert next(%{long | loop: false}, t, :d, names) == expected
+      end
+
+      over = %{(playing(t, :c, ~w(a b c)a) |> start(t, :d)) | loop: false}
+      assert over |> Place.edited(queue(t, ~w(a c b)a)) |> next(t, :d, ~w(a c b)a) == :b
+
+      # One still to come that lands before the last played is skipped, as after any record.
+      five = playing(t, :b, ~w(a b c e)a) |> start(t, :d)
+      assert five |> Place.edited(queue(t, ~w(a e b c)a)) |> next(t, :d, ~w(a e b c)a) == :c
 
       # Taken out and added at the end, it plays there.
       names = ~w(a c e b)a
