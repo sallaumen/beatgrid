@@ -93,6 +93,8 @@ def main():
             FROM generate_series(1, 900) n;
           INSERT INTO rec_sets(id, name, inserted_at, updated_at)
             SELECT gen_random_uuid(), 'Set ' || n, now(), now() FROM generate_series(1, 30) n;
+          INSERT INTO oban_jobs(queue, worker, state, args)
+            VALUES ('default', 'Beatgrid.Workers.DbBackupWorker', 'available', '{}');
         """)
         library = "SELECT md5(string_agg(t::text, '' ORDER BY id)) FROM (SELECT id, rel_path, cue_points FROM tracks) t"
         before = psql(library)
