@@ -150,12 +150,14 @@ defmodule BeatgridWeb.WholeBoothTest do
     assert booth.heard["follows"] == booth.heard["on_air"]
   end
 
-  for {auto, does} <- [{true, "leads back into the queue"}, {false, "ends in silence"}] do
-    test "a record from outside the set #{does} with Auto #{auto}", %{conn: conn} do
+  for auto <- [true, false], {gesture, value} <- [{"cueAt", 59_000}, {"breakOnAir", nil}] do
+    test "after a record from outside the set, #{gesture}: the queue goes on only with Auto (#{auto})",
+         %{conn: conn} do
       :rand.seed(:exsss, {1, 0, 0})
       on_exit(&Playback.deactivate_quiet_mode/0)
 
-      booth = conn |> open_booth(1) |> server("play_set", %{}) |> play(1_000)
+      booth = conn |> open_booth(1) |> hand("noCopies", nil) |> server("play_set", %{})
+      booth = play(booth, 1_000)
       booth = if unquote(auto), do: booth, else: hand(booth, "click", "auto")
       assert booth.heard["auto"] == unquote(auto)
       next = booth.heard["next"]
@@ -171,9 +173,9 @@ defmodule BeatgridWeb.WholeBoothTest do
       assert booth.heard["on_air"] == outside
       assert booth.heard["next"] == next
 
-      booth = booth |> hand("handsOff", nil) |> hand("cueAt", 59_000) |> play(5_000)
+      booth = booth |> hand(unquote(gesture), unquote(value)) |> play(5_000)
       assert booth.heard["on_air"] == if(unquote(auto), do: next)
-      agree(booth, "the record from outside ended")
+      agree(booth, "the record from outside is over")
     end
   end
 

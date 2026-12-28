@@ -29,7 +29,8 @@ defmodule Beatgrid.BoothQueue do
   def handoff(%Session{}, [%{track: %{id: id} = first} | _], %{id: id}),
     do: [Track.playback_id(first)]
 
-  def handoff(_queue, _, _), do: []
+  def handoff(%Session{}, _, _), do: []
+  def handoff(%RecSet{}, _, _), do: nil
 
   @doc "A library load takes the next matching occurrence. A load from the queue is already exact."
   def load_key(entries, pointer, id) do

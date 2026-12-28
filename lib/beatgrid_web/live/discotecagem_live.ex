@@ -84,6 +84,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
        active_deck: nil,
        playing?: false,
        auto?: true,
+       # What the DJ loaded by hand on each deck and has not played yet.
+       prepared: %{},
        # A faixa no ar e o lugar dela na fila. `loop`: ao fim da última faixa o set
        # recomeça pela primeira. O navegador guarda a escolha (localStorage) e a
        # reporta no mount e na reconexão.
@@ -497,7 +499,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
         {:noreply, socket}
 
       track ->
-        socket = socket |> release_replaced_pause(deck, id) |> assign_deck(deck, track)
+        socket =
+          socket
+          |> release_replaced_pause(deck, id)
+          |> assign_deck(deck, track)
+          |> update(:prepared, &Map.put(&1, deck, id))
+
         previous = params["replaced_hint_id"]
 
         case socket.assigns.place.armed do
@@ -856,12 +863,15 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp failed_active_deck(socket, deck, id, true) do
     socket = put_flash(socket, :error, "Erro ao tocar a faixa.")
 
-    if next = next_after_failed(socket, id) do
+    if next = goes_alone?(socket, socket.assigns.place) && next_after_failed(socket, id) do
       start_on_free_deck(socket, deck, next)
     else
-      go_silent(socket, id)
+      socket |> disarm() |> go_silent(id)
     end
   end
+
+  # With Auto off, only a record of the set that breaks on air is covered.
+  defp goes_alone?(socket, place), do: socket.assigns.auto? or not Place.outside?(place)
 
   defp failed_preload(%{assigns: %{place: %{armed: %{delivery_id: id} = armed}}} = socket, id) do
     if armed.planned_track_id == id do
@@ -897,6 +907,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
     with %{} = ended <- get_track(id),
          place = Place.start(socket.assigns.place, id, :resumes),
+         true <- goes_alone?(socket, place),
          %{} = next <- Place.next(place, entries, ended) do
       socket |> assign(place: place) |> start_on_free_deck(deck, next)
     else
@@ -970,7 +981,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
         predecessors = BoothQueue.handoff(set, entries, track)
 
         socket
-        |> update(:place, &Place.choose(&1, entries, predecessors))
+        |> update(:place, fn place ->
+          place |> Place.choose(entries, predecessors) |> Place.start(place.on_air, :resumes)
+        end)
         |> arm_next(entries, track)
       else
         update(socket, :place, &Place.choose(&1, entries))
@@ -1347,6 +1360,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       socket
       |> assign(active_deck: deck, playing?: true, place: %{place | on_air: id})
       |> assign_deck_by_id(deck, id)
+      |> update(:prepared, &Map.delete(&1, deck))
       |> mark_played(id)
 
     set_id = in_set_entry(socket, id) && set.id
@@ -1538,7 +1552,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     ready = if deck == "a", do: assigns.deck_b, else: assigns.deck_a
     id = playback_id(ready)
 
-    if ready && place.on_air not in place.order && id not in assigns.played &&
+    if ready && assigns.prepared[other_deck(deck)] == id && Place.outside?(place) &&
          id not in place.failed do
       %{
         planned_track_id: playback_id(planned),

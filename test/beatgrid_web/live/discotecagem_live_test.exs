@@ -1633,6 +1633,69 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     refute_push_event(view, "dj_hint", %{})
   end
 
+  test "only what the DJ left on the other deck comes before the queue", %{conn: conn} do
+    {set, [a, _b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+    [x, y] = for title <- ~w(Avulsa Outra), do: insert(:track, status: :present, tag_title: title)
+    view = open_console(conn, set)
+    render_change(view, "select_set", %{"set_id" => ""})
+
+    # Two records mixed by hand with no set open: the first one has played.
+    for {track, deck} <- [{x, "a"}, {y, "b"}] do
+      render_hook(view, "deck_loaded", %{"deck" => deck, "track_id" => track.id})
+      render_hook(view, "deck_started", %{"deck" => deck, "track_id" => track.id})
+    end
+
+    {on_air, first, again} = {y.id, a.id, x.id}
+    render_change(view, "select_set", %{"set_id" => set.id})
+    assert_push_event(view, "dj_hint", %{track: %{id: ^first}, source_track_id: ^on_air})
+
+    # Loaded again by hand, it is what the DJ wants next, though it played before.
+    render_click(view, "stop_all", %{})
+
+    for {track, deck} <- [{x, "a"}, {y, "b"}],
+        do: render_hook(view, "deck_loaded", %{"deck" => deck, "track_id" => track.id})
+
+    render_hook(view, "deck_started", %{"deck" => "b", "track_id" => y.id})
+    assert_push_event(view, "dj_hint", %{track: %{id: ^again}, planned_track_id: ^first})
+  end
+
+  test "a record from outside the set that breaks on air is followed only with Auto", %{
+    conn: conn
+  } do
+    {set, [_a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+    outside = insert(:track, status: :present, tag_title: "Avulsa")
+    next = b.id
+
+    for auto? <- [false, true] do
+      view = open_console(conn, set)
+      render_click(view, "play_set", %{})
+      assert_push_event(view, "dj_load", %{autoplay: true})
+      render_hook(view, "set_auto", %{"on" => auto?})
+      render_hook(view, "deck_started", %{"deck" => "b", "track_id" => outside.id})
+      broken = %{"deck" => "b", "track_id" => outside.id, "was_playing" => true}
+      render_hook(view, "deck_error", broken)
+
+      if auto?,
+        do: assert_push_event(view, "dj_load", %{track: %{id: ^next}, autoplay: true}),
+        else: refute_push_event(view, "dj_load", %{autoplay: true})
+
+      # It broke while there was no server, and the browser reports it on return.
+      {:ok, back, _} = live(conn, ~p"/discotecagem?set=#{set.id}")
+
+      render_hook(back, "console_resync", %{
+        "decks" => %{"a" => nil, "b" => outside.id},
+        "set_id" => set.id,
+        "auto" => auto?,
+        "played" => [hd(Sets.entries(set)).track.id],
+        "ended" => %{"deck" => "b", "track_id" => outside.id}
+      })
+
+      if auto?,
+        do: assert_push_event(back, "dj_load", %{track: %{id: ^next}, autoplay: true}),
+        else: refute_push_event(back, "dj_load", %{autoplay: true})
+    end
+  end
+
   test "a record removed earlier and loaded by hand takes no turn", %{conn: conn} do
     {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
     view = open_console(conn, set)
