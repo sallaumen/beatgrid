@@ -370,7 +370,7 @@ defmodule BeatgridWeb.BoothTraceTest do
       room: a.room_available?,
       lyrics: {length(a.lyrics_a), length(a.lyrics_b)},
       failed: Enum.sort(a.place.failed),
-      seat: {a.place.order, Beatgrid.BoothQueue.Place.predecessors(a.place)},
+      seat: {a.place.order, a.place.predecessors, a.place.unseated},
       announce: a.queue_announce,
       undo: a.queue_undo != nil,
       flash: a.flash,
