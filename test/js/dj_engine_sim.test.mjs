@@ -491,6 +491,49 @@ for (const [passage, playedMs, from] of [["fade", 900, "a"], ["echo", 1_000, "a"
   }
 }
 
+for (const type of ["scratch_cut", "brake"]) {
+  test(`${type} over a passage and called off: the incoming record comes up over the same 200 ms`, async t => {
+    const {engine, run} = await scratchable(t, `rise ${type}`), {gain} = engine.decks.b.gain
+    assert.ok(engine.fireManual("fade").ok)
+    await Promise.resolve()
+    run(900)
+    const from = gain.value
+    assert.ok(engine.fireManual(type).ok)
+    await Promise.resolve()
+    if (type === "scratch_cut") assert.ok(engine.cancelTransition().ok) // a brake opens it as it fires
+    for (const part of [.25, .5, .75, 1]) {
+      run(50)
+      assert.ok(Math.abs(gain.value - (from + (1 - from) * part)) < .02, `${gain.value} at ${part * 200} ms`)
+    }
+  })
+}
+
+for (const [hand, move, heard] of [
+  ["level before the scratch", {before: engine => engine.setDeckLevel("b", .3)}, [.3, "a"]],
+  ["level while it is on its way", {during: engine => engine.setDeckLevel("b", .3)}, [.3, "a"]],
+  ["level to the bottom", {during: engine => engine.setDeckLevel("b", 0)}, [0, "a"]],
+  ["crossfader away from it", {during: engine => engine.setCrossfader(0)}, [1, "a"]],
+]) {
+  for (const passage of ["fade", "echo"]) {
+    test(`the DJ's hand took the incoming record down (${hand}) in a ${passage}: a scratch called off leaves it down`, async t => {
+      const {engine, run} = await scratchable(t, `${hand} ${passage}`), {b} = engine.decks
+      assert.ok(engine.fireManual(passage).ok)
+      await Promise.resolve()
+      run(900)
+      move.before?.(engine)
+      run(50)
+      assert.ok(engine.fireManual("scratch_cut").ok)
+      await Promise.resolve()
+      run(100)
+      move.during?.(engine) // moving the crossfader calls the scratch off by itself
+      engine.cancelTransition()
+      run(500)
+      assert.deepEqual([b.controls.level, +b.gain.gain.value.toFixed(2), engine.programDeck()], [heard[0], heard[0], heard[1]])
+      if (hand.startsWith("crossfader")) assert.equal(engine.snapshot().xfadePos, 0)
+    })
+  }
+}
+
 test("a scratch called off while the incoming record still rises, after the other one stopped and came back, leaves it whole", async t => {
   const {engine, run} = await scratchable(t, "second half"), {a, b} = engine.decks
   assert.ok(engine.fireManual("fade").ok)

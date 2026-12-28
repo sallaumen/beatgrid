@@ -3376,6 +3376,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       deck.dry.gain.linearRampToValueAtTime(1, now + (recording && deck === rescued ? 0.02 : 0.25))
       deck.bass.gain.linearRampToValueAtTime(0, now + 0.25)
     }
+    if (keepIncoming && dropped.audible()) { // it comes up as a brake brings it, not at once
+      dropped.settleGain(dropped.gain)
+      dropped.gain.gain.linearRampToValueAtTime(dropped.controls.level, now + 0.2)
+    }
     // A brake mid-flight left the rate collapsed — restore the deck's own.
     rescued.el.preservesPitch = !rescued.vinylMode
     rescued.el.playbackRate = rescued.baseRate
