@@ -355,7 +355,8 @@ class UpdateTest(unittest.TestCase):
         # a job still waiting, must not strand an installation that is already finished.
         app.query(app.database, """
           INSERT INTO oban_jobs(queue,worker,state,args,scheduled_at)
-          VALUES ('youtube','Download','scheduled','{}', now() + interval '1 day');
+          VALUES ('youtube','Download','scheduled','{}', now() + interval '1 day'),
+                 ('default','Beatgrid.Workers.DbBackupWorker','available','{}', now());
           UPDATE tracks SET personal_note='ontem';
         """)
         self.assertTrue(app.update())
@@ -367,6 +368,8 @@ class UpdateTest(unittest.TestCase):
         with self.assertRaisesRegex(Exception, r"pendente: Download \(scheduled\)"):
             app.idle()
         app.query(app.database, "UPDATE tracks SET personal_note=NULL; DELETE FROM oban_jobs WHERE worker='Download'")
+        app.idle()
+        app.query(app.database, "DELETE FROM oban_jobs")
         print("REENTRY OK commit, with work done since", flush=True)
 
     def test_e_opened_before_the_swap(self):
