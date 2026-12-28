@@ -1650,7 +1650,6 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function fireTransition(from, to, transition, mode, origin, setId, paddedEnd = false) {
     const gesture = show.cancel()
-    const overBlend = transitioning() // its ramps stop here, wherever they have got to
     const token = interruptTransition()
     const type = transition["type"] || "cut"
     const breather = transition["breather"] === true
@@ -1750,6 +1749,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // A revoked drop can also give back TWO already-playing decks. In
       // that case keep their blend instead of finishing it on the spot.
       const position = wasPlaying ? xfade.pos : returnPosition()
+      const {level} = to.controls
       let receiver, landing
       if (delayed) {
         state.pendingEntry = to.id
@@ -1764,7 +1764,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           }
           if (resume) {
             const onAir = state.activeDeck
-            restoreOutgoing(from, to, position, wasPlaying, {overBlend})
+            restoreOutgoing(from, to, position, wasPlaying)
             // A blend before this drop had already given the floor to the other record.
             if (onAir !== from.id) {
               if (from.el.error) takeFloor(onAir)
@@ -1807,7 +1807,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         state.cancelEntry = state.landDrop = null
         state.pendingEntry = null
         if (landing != null) {
-          to.controls.level = 1
+          if (to.controls.level === level) to.controls.level = 1 // a level the DJ moved meanwhile stays
           if (receiver) {
             receiver.commit()
             to.dropCue = null
@@ -3352,15 +3352,15 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     else deck.clearEcho(0.2)
   }
 
-  function restoreOutgoing(rescued, dropped, position, keepIncoming, {keepVoice = false, overBlend = false} = {}) {
+  function restoreOutgoing(rescued, dropped, position, keepIncoming, {keepVoice = false} = {}) {
     const head = state.stopScratchDrop ? scratchPosSec(rescued.id) : null
     const recording = head === null ? null : getDeckAudio(rescued.trackId)
     interruptTransition() // cancels every scheduled pause/ramp of the fired run
     settleTransitionParams(rescued)
     settleTransitionParams(dropped)
     const now = ctx.currentTime
-    // Both records stay when the drop was fired over a blend, which was still moving each of them.
-    for (const deck of keepIncoming && overBlend ? [rescued, dropped] : [rescued]) {
+    // When both records stay, a blend may have been moving either of them when the drop stopped it.
+    for (const deck of keepIncoming && dropped.audible() ? [rescued, dropped] : [rescued]) {
       restoreDeckMix(deck, now)
       deck.dry.gain.linearRampToValueAtTime(1, now + (recording && deck === rescued ? 0.02 : 0.25))
       deck.bass.gain.linearRampToValueAtTime(0, now + 0.25)
