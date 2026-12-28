@@ -1948,9 +1948,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     return true
   }
 
-  // X brings the record back.
+  // X brings the record back as PLAY does. One that stopped on its decoded copy goes on from it:
+  // WebKit may not have its file ready again.
   function replay(deck) {
-    if (!deck.el.error || !playCopy(deck)) deck.play()
+    if (!(deck.el.error || deck.resumeFromRecording) || !playCopy(deck)) deck.play()
   }
 
   function resumePlatter(deck, fromRecording, {atMs = null, softenStart = false} = {}) {
