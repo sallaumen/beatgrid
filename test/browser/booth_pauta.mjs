@@ -28,12 +28,8 @@ async function booth(viewport, deviceScaleFactor = 1, seed = 5) {
     localStorage.setItem("beatgrid:fx-auto-settings", JSON.stringify({level: "media", effects: {salao: {on: false}}}))
   }, seed)
   diagnose = watchPage(page)
-  // The app's own origin, plus its web fonts: chips are measured in the real typeface.
-  const fonts = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]
-  await page.route(/^https?:/, route => {
-    const origin = new URL(route.request().url()).origin
-    return origin === new URL(base).origin || fonts.includes(origin) ? route.continue() : route.abort()
-  })
+  await page.route(/^https?:/, route =>
+    new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
   const errors = []
   page.on("pageerror", error => errors.push(error.message))
   await page.goto(new URL("/discotecagem", base).href)

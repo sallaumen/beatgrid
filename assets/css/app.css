@@ -38,6 +38,7 @@
 [data-phx-session], [data-phx-teleported-src] { display: contents }
 
 /* ── Beatgrid design tokens (from the Claude Design handoff) ───────────────── */
+@import "./fonts.css";
 @import "./tokens.css";
 @import "./whats_new.css";
 @import "./set_running_order.css";

@@ -10,23 +10,23 @@ const painted = page => page.locator('#night-land').evaluate(canvas => {
   return data.some((value, index) => index % 4 === 3 && value > 0);
 });
 try {
-  // A network that takes the request for the fonts and never answers holds no page back.
+  // With no internet the pages open in the app's own typefaces and ask nobody outside.
   {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
-    let asked = 0;
-    await page.route(/fonts\.(googleapis|gstatic)\.com/, () => { asked++; });
+    const outside = [];
+    await page.route(url => url.origin !== new URL(base).origin, route => { outside.push(route.request().url()); });
     for (const path of ['/discotecagem', `/set/${set}/retrato`]) {
       await page.goto(base + path, { waitUntil: 'commit' });
       await page.locator('[data-phx-main].phx-connected').waitFor();
+      await page.waitForFunction(() => ['Space Grotesk', 'IBM Plex Mono'].every(family =>
+        [...document.fonts].some(face => face.family.includes(family) && face.status === 'loaded')));
+      assert.deepEqual(await page.evaluate(() => [...document.fonts].filter(face => face.status === 'error').map(face => face.family)), []);
     }
-    await page.waitForFunction(() => document.querySelector('#night-name')?.textContent && !document.querySelector('#night-reading').textContent);
-    await page.waitForTimeout(500);
-    assert(await painted(page), 'the portrait draws without the fonts');
-    assert(asked > 0, 'the fonts were asked for');
+    assert.deepEqual(outside, []);
     await context.close();
-    console.log('webkit booth and portrait open while the fonts hang');
+    console.log('webkit booth and portrait open in their own typefaces with no internet');
   }
   for (const [width, height] of [[1280, 720], [1280, 800], [3440, 1300]]) {
     const context = await browser.newContext({ viewport: { width, height } });
