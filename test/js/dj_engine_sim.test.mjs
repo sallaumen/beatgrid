@@ -1913,20 +1913,26 @@ for (const [when, ms] of [["during the passage", 1_000], ["after the passage", 1
   })
 }
 
-test("X after the passage brings back a good record that WebKit has not buffered again", async t => {
-  const {engine, a, on, said, wait} = await brokenOnAir(t, "x-stalled")
-  engine.cueTo("a", 9_000) // a positioned start plays from the decoded copy
-  await wait(1_000)
-  assert.ok(engine.fireManual("crossfade").ok)
-  await wait(12_000)
-  a.readyState = 2 // the media waits for a canplay that does not come
-  const left = engine.decks.a.positionMs()
-  assert.ok(engine.cancelTransition().ok)
-  await wait(1_000)
-  assert.equal(engine.programDeck(), "a")
-  assert.ok(Math.abs(engine.decks.a.positionMs() - left - 1_000) < 200, `A went from ${left} to ${engine.decks.a.positionMs()} ms`)
-  assert.deepEqual(said, [["cancelled", on.id]])
-})
+for (const [playing, type] of [["copy", "crossfade"], ["file", "crossfade"], ["copy", "spinback"]]) {
+  test(`X after a ${type} brings back a good record, playing from its ${playing}, that WebKit has not buffered again`, async t => {
+    globalThis.AudioWorkletNode = class extends SimNode { port = {postMessage() {}, close() {}} }
+    t.after(() => { delete globalThis.AudioWorkletNode })
+    const {engine, a, on, said, wait} = await brokenOnAir(t, `x-stalled-${playing}-${type}`)
+    if (playing === "copy") engine.cueTo("a", 9_000) // a positioned start plays from the decoded copy
+    await wait(1_000)
+    assert.equal(!!engine.decks.a.entry, playing === "copy")
+    assert.ok(engine.fireManual(type).ok)
+    await wait(12_000)
+    assert.equal(engine.programDeck(), "b")
+    a.readyState = 2 // the media waits for a canplay that does not come
+    const left = engine.decks.a.platterTime() * 1000
+    assert.ok(engine.cancelTransition().ok)
+    await wait(1_000)
+    assert.equal(engine.programDeck(), "a")
+    assert.ok(Math.abs(engine.decks.a.positionMs() - left - 1_000) < 200, `A went from ${left} to ${engine.decks.a.positionMs()} ms`)
+    assert.deepEqual(said, [["cancelled", on.id]])
+  })
+}
 
 test("X on a broken record with no copy says that it cannot play", async t => {
   const {engine, on, said, breaks, wait} = await brokenOnAir(t, "x-none", {copy: false})
