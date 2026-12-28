@@ -460,6 +460,39 @@ for (const [passage, playedMs, knob] of [["fade", 900], ["fade", 900, .6], ["ech
   })
 }
 
+for (const [gesture, callOff] of [["a hot cue on it", engine => engine.cueTo("b", 2_000)], ["X", engine => engine.cancelTransition()]]) {
+  test(`a scratch over a passage called off by ${gesture} gives the incoming record its level back`, async t => {
+    globalThis.AudioWorkletNode = class extends SimNode {
+      constructor(context) { super(context, "worklet"); this.port = {close() {}, postMessage() {}} }
+    }
+    t.after(() => { delete globalThis.AudioWorkletNode })
+    const {engine, a, b, ctx, run} = await engineRig(t)
+    decode(t, ctx)
+    a.duration = b.duration = 30
+    for (const [id, src] of [["a", "r1"], ["b", "r2"]]) {
+      const record = {id: `scratch then ${gesture} ${id}`, src, duration_ms: 30_000, bpm: 100}
+      engine.loadDeck(id, record)
+      await loadPeaks(record.id, src, ctx)
+    }
+    engine.setCrossfader(0)
+    engine.playPause("a")
+    await Promise.resolve()
+    run(9_000)
+    assert.ok(engine.fireManual("fade").ok)
+    await Promise.resolve()
+    run(900)
+    assert.ok(engine.fireManual("scratch_cut").ok)
+    await Promise.resolve()
+    run(300)
+    callOff(engine)
+    await Promise.resolve()
+    run(500)
+    const {a: out, b: into} = engine.decks
+    assert.deepEqual([out.audible(), into.audible(), into.controls.level], [true, true, 1])
+    assert.deepEqual([out, into].map(deck => +deck.gain.gain.value.toFixed(3)), [1, 1])
+  })
+}
+
 test("changing the crossfader curve during a blend lets the blend finish", async t => {
   const cancelled = []
   const {engine, run, a, b} = await onAir(t, 9, {transitionCancelled: e => cancelled.push(e)})
