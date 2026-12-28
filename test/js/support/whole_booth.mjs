@@ -191,7 +191,7 @@ function heard() {
   return {
     on_air: onAir, follows: next?.source_track_id ?? null, reserve: hook.reserve.after(onAir)?.track.id ?? null,
     playing: !!deck, active: snap.activeDeck, a: snap.a.trackId, b: snap.b.trackId,
-    sounding: ["a", "b"].filter(id => hook.engine.decks[id].audible()).map(id => snap[id].trackId),
+    sounding: ["a", "b"].filter(id => hook.engine.decks[id].audible()).length,
     next: next?.track.id ?? null, auto: snap.auto, loop: hook.storedLoop(),
     passing: !!snap.transitioning, longest_silence_ms: longestSilenceMs,
   }

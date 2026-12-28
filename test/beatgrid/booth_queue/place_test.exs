@@ -20,18 +20,10 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
   end
 
   defp playing(tracks, name, names) do
-    %Place{} |> Place.choose(queue(tracks, names)) |> start(tracks, name, nil, names)
+    %Place{} |> Place.choose(queue(tracks, names)) |> start(tracks, name)
   end
 
-  defp start(place, tracks, name, link, names),
-    do:
-      Place.start(
-        place,
-        tracks[name].id,
-        link || {:from, nil},
-        queue(tracks, names),
-        tracks[name]
-      )
+  defp start(place, tracks, name, link \\ :starts), do: Place.start(place, tracks[name].id, link)
 
   defp next(place, tracks, name, names),
     do: place |> Place.next(queue(tracks, names), tracks[name]) |> name()
@@ -68,10 +60,14 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
       assert next(place, t, on_air, rest) == following
 
       # The next record came in, and the DJ gave the floor back.
-      place = start(place, t, following, {:from, t[on_air].id}, rest)
-      place = start(place, t, on_air, {:back_from, t[following].id}, rest)
+      place = place |> start(t, following) |> start(t, on_air, :resumes)
       assert next(place, t, on_air, rest) == following
     end
+  end
+
+  test "two seats that change recording at once have both played", %{tracks: t} do
+    place = t |> playing(:b, ~w(a b c)a) |> Place.edited(queue(t, ~w(d e c)a))
+    assert next(place, t, :b, ~w(d e c)a) == :c
   end
 
   test "a queue written again plays from its start, even at the same length", %{tracks: t} do
@@ -108,30 +104,143 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
     end
 
     test "after its predecessor, the set goes on from its old place", %{tracks: t, place: place} do
-      place = start(place, t, :c, {:from, t.b.id}, ~w(a b d)a)
+      place = start(place, t, :c)
       assert next(place, t, :c, ~w(a b d)a) == :d
     end
 
     test "taking the floor back from its successor, too", %{tracks: t, place: place} do
-      place = place |> start(t, :d, {:from, t.c.id}, ~w(a b d)a)
-      place = start(place, t, :c, {:back_from, t.d.id}, ~w(a b d)a)
+      place = place |> start(t, :c) |> start(t, :d) |> start(t, :c, :resumes)
       assert next(place, t, :c, ~w(a b d)a) == :d
     end
 
-    test "loaded by hand from anywhere else, it stays outside the set", %{tracks: t, place: place} do
-      place = start(place, t, :c, {:from, t.a.id}, ~w(a b d)a)
-      assert next(place, t, :c, ~w(a b d)a) == nil
+    test "loaded by hand from anywhere else, it takes no turn", %{tracks: t, place: place} do
+      place = place |> start(t, :a) |> start(t, :c)
+      assert next(place, t, :c, ~w(a b d)a) == :b
+    end
+  end
+
+  describe "a record from outside the queue" do
+    setup %{tracks: t}, do: %{place: playing(t, :b, ~w(a b c)a)}
+
+    test "takes no turn, nor does another after it", %{tracks: t, place: place} do
+      place = start(place, t, :d)
+      assert next(place, t, :d, ~w(a b c)a) == :c
+      assert next(start(place, t, :e), t, :e, ~w(a b c)a) == :c
+    end
+
+    test "goes on from the same place when the next one gives the floor back", %{
+      tracks: t,
+      place: place
+    } do
+      place = start(place, t, :d)
+
+      for cancelled <- ~w(c a e)a do
+        back = place |> start(t, cancelled) |> start(t, :d, :resumes)
+        assert next(back, t, :d, ~w(a b c)a) == :c
+      end
+    end
+
+    test "leads to the start of a queue nobody played, and past its end only on repeat", %{
+      tracks: t
+    } do
+      names = ~w(a b)a
+      unplayed = %Place{} |> Place.choose(queue(t, names)) |> start(t, :d)
+      assert next(unplayed, t, :d, names) == :a
+
+      over = t |> playing(:b, names) |> start(t, :d)
+      assert next(over, t, :d, names) == :a
+      assert next(%{over | loop: false}, t, :d, names) == nil
+    end
+
+    test "after a silence, goes on from the last record played", %{tracks: t, place: place} do
+      place = place |> Place.silent() |> start(t, :d)
+      assert next(place, t, :d, ~w(a b c)a) == :c
+    end
+
+    test "follows the queue edited meanwhile", %{tracks: t, place: place} do
+      place = start(place, t, :d)
+
+      for {names, expected} <- [
+            # The last one played leaves, moves back, or moves ahead to play again.
+            {~w(a c)a, :c},
+            {~w(b a c)a, :a},
+            {~w(a c b)a, :c},
+            # Its seat goes to another recording of the same song.
+            {~w(a e c)a, :c},
+            {~w(a e b c)a, :c},
+            {~w(c a b)a, :c},
+            {~w(a b e c)a, :e},
+            {~w(e a b c)a, :c}
+          ] do
+        assert {names, place |> Place.edited(queue(t, names)) |> next(t, :d, names)} ==
+                 {names, expected}
+      end
+
+      # The last one played, asked for again.
+      again = Place.edited(place, queue(t, ~w(a b c)a), t.b.id)
+      assert next(again, t, :d, ~w(a b c)a) == :b
+
+      # Dragged away or taken out, and put back where it was, it has still played.
+      for away <- [~w(a c b)a, ~w(a c)a] do
+        back = place |> Place.edited(queue(t, away)) |> Place.edited(queue(t, ~w(a b c)a))
+        assert next(back, t, :d, ~w(a b c)a) == :c
+      end
+
+      # Played ones dragged to the end stretch the night, whatever is left to come.
+      for {drags, names, expected} <- [
+            {[~w(a c b)a], ~w(c b a)a, :c},
+            {[], ~w(a c b)a, :c}
+          ] do
+        long = Enum.reduce(drags ++ [names], place, &Place.edited(&2, queue(t, &1)))
+        assert next(%{long | loop: false}, t, :d, names) == expected
+      end
+
+      over = %{(playing(t, :c, ~w(a b c)a) |> start(t, :d)) | loop: false}
+      assert over |> Place.edited(queue(t, ~w(a c b)a)) |> next(t, :d, ~w(a c b)a) == :b
+
+      # One still to come that lands before the last played is skipped, as after any record.
+      five = playing(t, :b, ~w(a b c e)a) |> start(t, :d)
+      assert five |> Place.edited(queue(t, ~w(a e b c)a)) |> next(t, :d, ~w(a e b c)a) == :c
+
+      # Taken out and added at the end, it plays there.
+      names = ~w(a c e b)a
+      again = place |> Place.edited(queue(t, ~w(a c e)a)) |> Place.edited(queue(t, names))
+      assert next(again, t, :d, names) == :c
+    end
+
+    test "is not one that lost its seat while it played", %{tracks: t, place: place} do
+      refute Place.outside?(place)
+      refute Place.outside?(Place.edited(place, queue(t, ~w(a c)a)))
+      assert Place.outside?(start(place, t, :d))
+      # Loaded again after it left the queue, it comes from outside.
+      assert place
+             |> Place.edited(queue(t, ~w(a c)a))
+             |> start(t, :d)
+             |> start(t, :b)
+             |> Place.outside?()
+    end
+
+    test "that breaks on air gives way to the queue", %{tracks: t, place: place} do
+      place = place |> start(t, :d) |> Place.failed(t.d.id)
+      assert place |> Place.instead_of(t.d.id, queue(t, ~w(a b c)a), t.d) |> name() == :c
+    end
+
+    test "is placed by what the browser played when the process is new", %{tracks: t} do
+      new = Place.choose(%Place{}, queue(t, ~w(a b c)a))
+      place = new |> Place.stand_after([t.a.id, t.d.id, t.b.id]) |> start(t, :d, :resumes)
+      assert next(place, t, :d, ~w(a b c)a) == :c
+      assert next(start(new, t, :d, :resumes), t, :d, ~w(a b c)a) == :a
+      assert Place.stand_after(place, [t.a.id]) == place
     end
   end
 
   test "a new process learns the lost place from the record the browser holds armed", %{tracks: t} do
     place = Place.choose(%Place{}, queue(t, ~w(a b d)a))
-    assert {:ok, place} = Place.recall(place, t.c.id, t.d.id)
-    place = start(place, t, :c, {:back_from, t.d.id}, ~w(a b d)a)
-    assert next(place, t, :c, ~w(a b d)a) == :d
+    assert Place.recall(place, t.a.id, t.d.id) == place
+    assert Place.recall(place, t.c.id, t.e.id) == place
 
-    assert Place.recall(place, t.a.id, t.d.id) == :unknown
-    assert Place.recall(place, t.c.id, t.e.id) == :unknown
+    place = place |> Place.recall(t.c.id, t.d.id) |> start(t, :c, :resumes)
+    assert next(place, t, :c, ~w(a b d)a) == :d
   end
 
   test "a broken record is skipped until a passage goes through", %{tracks: t} do
@@ -147,17 +256,13 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
     assert place |> Place.failed(t.c.id) |> instead.(:c) == nil
     assert place |> Place.failed(t.c.id) |> Place.passed() |> instead.(:c) == nil
     assert place |> Place.passed() |> instead.(:a) == :b
+    assert place |> Place.open(queue(t, names)) |> instead.(:a) == :b
   end
 
-  test "silence keeps the place of a record that may resume; an emptied deck does not", %{
-    tracks: t
-  } do
+  test "silence keeps the place of a record that may resume", %{tracks: t} do
     place = t |> playing(:c, ~w(a b c d)a) |> Place.edited(queue(t, ~w(a b d)a))
     resumed = %{Place.silent(place) | on_air: t.c.id}
     assert next(resumed, t, :c, ~w(a b d)a) == :d
-
-    vacated = %{Place.vacate(place) | on_air: t.c.id}
-    assert next(vacated, t, :c, ~w(a b d)a) == nil
   end
 
   test "another queue forgets every place of the last one", %{tracks: t} do
@@ -208,7 +313,6 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
 
     test "a stopped or restarted booth holds nothing", %{tracks: t, place: place} do
       assert Place.silent(place).armed == nil
-      assert Place.vacate(place).armed == nil
       assert Place.open(place, queue(t, ~w(a b c)a)).armed == nil
     end
 

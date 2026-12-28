@@ -37,6 +37,8 @@ Num **respiro**, a música termina, a sala fica em silêncio por alguns segundos
 
 Se o DJ carrega outra música por cima da que estava armada, a escolha dele fica enquanto a passagem for a mesma.
 
+Uma música de fora do set não gasta a vez de ninguém: depois dela, a fila segue de onde parou, e uma fila que ainda não começou segue da primeira. Se o DJ já tinha deixado outra música pronta no outro deck, ela vem antes da fila. Quem toca a próxima sozinho é o AUTO. Com ele desligado, a próxima fica armada e espera a mão do DJ.
+
 ## Quando a conexão cai
 
 O som não para: o motor e a música no ar estão no navegador. Ele guarda também uma **reserva**, as próximas seis passagens com o áudio já baixado (`assets/js/dj/reserve.js`, planejada por `Place.reserve`), e toca por ela enquanto o servidor não volta.
