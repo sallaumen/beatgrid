@@ -1627,6 +1627,13 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     render_hook(view, "deck_started", %{"deck" => "a", "track_id" => x.id})
     assert_push_event(view, "dj_hint", %{track: %{id: ^waiting}, source_track_id: ^first})
 
+    # The connection fell between LOAD and PLAY.
+    {:ok, back, _} = live(conn, ~p"/discotecagem?set=#{set.id}")
+    decks = %{"a" => x.id, "b" => y.id}
+    render_hook(back, "console_resync", %{"decks" => decks, "set_id" => set.id, "auto" => true})
+    render_hook(back, "deck_started", %{"deck" => "a", "track_id" => x.id})
+    assert_push_event(back, "dj_hint", %{track: %{id: ^waiting}, source_track_id: ^first})
+
     # Its file does not open: the queue takes the deck, once.
     render_hook(view, "deck_error", %{"deck" => "b", "track_id" => y.id, "was_playing" => false})
     assert_push_event(view, "dj_hint", %{track: %{id: ^planned}, source_track_id: ^first})

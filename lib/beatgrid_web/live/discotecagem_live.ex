@@ -732,8 +732,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
           Map.get(params, "room_available", socket.assigns.room_available?) != false
       )
 
-    socket = update(socket, :place, &Place.stand_after(&1, socket.assigns.played))
     decks = params["decks"]
+
+    socket =
+      socket
+      |> assign(prepared: unplayed(decks, socket.assigns.played, params["armed"]))
+      |> update(:place, &Place.stand_after(&1, socket.assigns.played))
 
     case params do
       %{"playing_track_id" => id, "deck" => deck} when is_binary(id) and deck in ["a", "b"] ->
@@ -1384,6 +1388,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
     do: update(socket, :place, &Place.recall(&1, id, armed))
 
   defp recall_armed(socket, _id, _armed), do: socket
+
+  # After a reconnect: what neither played nor was armed by the queue, the DJ put there.
+  defp unplayed(%{"a" => a, "b" => b}, played, armed) do
+    for {deck, id} <- [{"a", a}, {"b", b}],
+        id && id not in played && id != armed["planned_track_id"],
+        into: %{},
+        do: {deck, id}
+  end
+
+  defp unplayed(_decks, _played, _armed), do: %{}
 
   defp restore_loaded_decks(socket, %{"a" => a, "b" => b}) do
     a = get_track(a)

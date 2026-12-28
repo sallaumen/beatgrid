@@ -162,9 +162,10 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
             {~w(a c b)a, :c},
             # Its seat goes to another recording of the same song.
             {~w(a e c)a, :c},
-            {~w(a e b c)a, :c},
+            {~w(a e b c)a, :e},
             {~w(c a b)a, :c},
-            {~w(a b e c)a, :e}
+            {~w(a b e c)a, :e},
+            {~w(e a b c)a, :c}
           ] do
         assert {names, place |> Place.edited(queue(t, names)) |> next(t, :d, names)} ==
                  {names, expected}
@@ -174,17 +175,28 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
       again = Place.edited(place, queue(t, ~w(a b c)a), t.b.id)
       assert next(again, t, :d, ~w(a b c)a) == :b
 
-      # Taken out and put back where it was, it has still played.
-      back =
-        place |> Place.edited(queue(t, ~w(a c)a)) |> Place.edited(queue(t, ~w(a b c)a))
+      # Dragged away or taken out, and put back where it was, it has still played.
+      for away <- [~w(a c b)a, ~w(a c)a] do
+        back = place |> Place.edited(queue(t, away)) |> Place.edited(queue(t, ~w(a b c)a))
+        assert next(back, t, :d, ~w(a b c)a) == :c
+      end
 
-      assert next(back, t, :d, ~w(a b c)a) == :c
+      # Taken out and added at the end, it plays there.
+      names = ~w(a c e b)a
+      again = place |> Place.edited(queue(t, ~w(a c e)a)) |> Place.edited(queue(t, names))
+      assert next(again, t, :d, names) == :c
     end
 
     test "is not one that lost its seat while it played", %{tracks: t, place: place} do
       refute Place.outside?(place)
       refute Place.outside?(Place.edited(place, queue(t, ~w(a c)a)))
       assert Place.outside?(start(place, t, :d))
+      # Loaded again after it left the queue, it comes from outside.
+      assert place
+             |> Place.edited(queue(t, ~w(a c)a))
+             |> start(t, :d)
+             |> start(t, :b)
+             |> Place.outside?()
     end
 
     test "that breaks on air gives way to the queue", %{tracks: t, place: place} do
