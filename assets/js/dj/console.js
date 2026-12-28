@@ -366,6 +366,12 @@ export const DjConsole = {
     this.onTransportClick = event => {
       if (event.target.closest?.("[data-dj-auto]")) return this.actAuto(true)
       if (event.target.closest?.("#dj-set-loop")) return this.actLoop()
+      // The server hides this button with music on, but it can be a step behind the sound.
+      if (event.target.closest?.('[phx-click="play_set"]') && this.engine.sessionDeck()) {
+        event.preventDefault()
+        event.stopPropagation()
+        return this.notice("Há música no ar. Use Parar antes de recomeçar.")
+      }
       if (this.online || !event.target.closest?.('[phx-click="stop_all"]')) return
       event.preventDefault()
       event.stopPropagation()
