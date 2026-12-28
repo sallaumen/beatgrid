@@ -412,16 +412,21 @@ defmodule BeatgridWeb.WholeBoothTest do
   defp facts(%{view: nil}), do: []
 
   defp facts(%{heard: %{"playing" => false}} = booth) do
-    armed = assigns(booth).place.armed
+    %{place: %{armed: armed}, playing?: playing?} = assigns(booth)
     # A dead process keeps its quiet claim for a minute, but never an extra hint.
     quiet = if booth.cut?, do: [], else: [{"quiet mode", Playback.quiet_mode_active?(), false}]
-    [{"next", armed && armed.delivery_id, booth.heard["next"]} | quiet] ++ decks(booth)
+
+    [
+      {"playing", playing?, false},
+      {"next", armed && armed.delivery_id, booth.heard["next"]} | quiet
+    ] ++ decks(booth)
   end
 
   defp facts(%{heard: heard} = booth) do
-    %{place: place, auto?: auto?} = assigns(booth)
+    %{place: place, auto?: auto?, playing?: playing?} = assigns(booth)
 
     [
+      {"playing", playing?, true},
       {"on air", place.on_air, heard["on_air"]},
       {"next", place.armed && place.armed.delivery_id, heard["next"]},
       {"auto", auto?, heard["auto"]},

@@ -132,9 +132,41 @@ try {
   const loop = page.locator("#dj-set-loop")
   assert.equal(await loop.getAttribute("aria-pressed"), "true", "on by default")
 
-  await page.getByRole("button", {name: "Tocar set do início"}).click()
+  // Starting over is offered only in silence, and hiding it moves nothing in the booth.
+  const start = page.getByRole("button", {name: "Tocar set do início"})
+  const seats = () => page.evaluate(() => ["#dj-fxauto", "[data-dj-auto]", "#dj-waves", "#dj-play-a"].map(at => {
+    const {x, y} = document.querySelector(at).getBoundingClientRect()
+    return [at, Math.round(x), Math.round(y)]
+  }))
+  const before = await seats()
+  await start.focus()
+  await page.keyboard.press("Enter")
+  await page.keyboard.press("Enter")
   const opening = await playing(page, first)
   assert.equal(opening.deck, "a")
+  assert.equal(await start.count(), 0, "no way to start over with music on")
+  assert.deepEqual(await seats(), before)
+  // The keys that used to press the focused button belong to the booth now.
+  const load = () => page.evaluate(() => window.__djEngine.decks.a.loadToken)
+  const loaded = await load()
+  await page.keyboard.press("Enter")
+  await page.keyboard.press("Space")
+  const auto = pressed => page.locator(`[data-dj-auto][aria-pressed=${pressed}]`).waitFor()
+  await page.keyboard.press("a")
+  await auto(false)
+  await page.keyboard.press("a")
+  await auto(true)
+  // It comes back with the silence, and a click that finds music on does nothing.
+  await page.locator("#dj-play-a").click()
+  await start.waitFor()
+  await page.evaluate(() => {
+    window.__djEngine.playPause("a")
+    document.querySelector('[phx-click="play_set"]').click()
+  })
+  await page.getByText("Há música no ar. Use Parar antes de recomeçar.").first().waitFor({state: "attached"})
+  await start.waitFor({state: "hidden"})
+  assert.equal(await load(), loaded, "the record on air was never loaded again")
+  await page.evaluate(() => window.__djEngine.decks.a.seek(1))
 
   const paints = deck => page.locator(`#dj-wave-${deck}`).evaluate(async canvas => {
     const ctx = canvas.getContext("2d")
