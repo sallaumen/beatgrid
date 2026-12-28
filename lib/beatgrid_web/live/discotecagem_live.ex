@@ -190,8 +190,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   def handle_event("copy_session", _, socket), do: {:noreply, socket}
 
-  def handle_event("play_set", _params, %{assigns: %{room_available?: false}} = socket),
-    do: {:noreply, socket}
+  # Starting over cannot be undone, and a click can leave before the page hides the button.
+  def handle_event(
+        "play_set",
+        _params,
+        %{assigns: %{playing?: playing?, room_available?: room?}} = socket
+      )
+      when playing? or not room?,
+      do: {:noreply, socket}
 
   def handle_event("play_set", _params, %{assigns: %{set: %{} = set}} = socket) do
     case BoothQueue.entries(set) do
@@ -1948,15 +1954,20 @@ defmodule BeatgridWeb.DiscotecagemLive do
               aria-label="Transporte"
               class="dj-session-transport flex flex-wrap items-center gap-1.5"
             >
+              <%!-- Hidden with music on, but its seat stays: at 1440 px the header would lose a row
+                   and the whole booth would jump on PLAY. --%>
               <button
                 :if={@set}
                 type="button"
                 phx-click="play_set"
                 aria-label={@start_label}
                 title={@start_label}
-                disabled={@entries == [] or !@room_available?}
+                disabled={@entries == [] or !@room_available? or @playing?}
                 aria-describedby={!@room_available? && "dj-out-recovery"}
-                class="booth-press booth-feedback inline-flex h-9 items-center gap-1.5 rounded-md border border-white/10 bg-input px-3 text-body font-semibold text-ink hover:border-primary/50 hover:text-primary-soft disabled:cursor-not-allowed disabled:opacity-40"
+                class={[
+                  "booth-press booth-feedback inline-flex h-9 items-center gap-1.5 rounded-md border border-white/10 bg-input px-3 text-body font-semibold text-ink hover:border-primary/50 hover:text-primary-soft disabled:cursor-not-allowed disabled:opacity-40",
+                  @playing? && "invisible"
+                ]}
               >
                 <.icon name="hero-play-solid" class="size-3.5" />
                 <span class="dj-play-full-label">{@start_label}</span>

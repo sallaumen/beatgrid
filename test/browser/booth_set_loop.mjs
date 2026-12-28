@@ -132,9 +132,34 @@ try {
   const loop = page.locator("#dj-set-loop")
   assert.equal(await loop.getAttribute("aria-pressed"), "true", "on by default")
 
-  await page.getByRole("button", {name: "Tocar set do início"}).click()
-  const opening = await playing(page, first)
+  // Starting over is offered only in silence, and hiding it moves nothing in the booth.
+  const start = page.getByRole("button", {name: "Tocar set do início"})
+  const seats = () => page.evaluate(() => ["#dj-fxauto", "[data-dj-auto]", "#dj-waves", "#dj-play-a"].map(at => {
+    const {x, y} = document.querySelector(at).getBoundingClientRect()
+    return [at, Math.round(x), Math.round(y)]
+  }))
+  const before = await seats()
+  await start.focus()
+  await page.keyboard.press("Enter")
+  await page.keyboard.press("Enter")
+  const opening = await playing(page, first, 1)
   assert.equal(opening.deck, "a")
+  assert.equal(await start.count(), 0, "no way to start over with music on")
+  assert.deepEqual(await seats(), before)
+  // The keys that used to press the focused button belong to the booth now.
+  await page.keyboard.press("Enter")
+  await page.keyboard.press("Space")
+  const auto = page.locator("[data-dj-auto]")
+  const wasAuto = await auto.getAttribute("aria-pressed")
+  await page.keyboard.press("a")
+  await page.waitForFunction(was => document.querySelector("[data-dj-auto]").getAttribute("aria-pressed") !== was, wasAuto)
+  await page.keyboard.press("a")
+  await page.waitForFunction(was => document.querySelector("[data-dj-auto]").getAttribute("aria-pressed") === was, wasAuto)
+  assert.ok((await playing(page, first, opening.at)).at > opening.at, "the opener was not rewound")
+  await page.locator("#dj-play-a").click()
+  await start.waitFor()
+  await page.locator("#dj-play-a").click()
+  await start.waitFor({state: "hidden"})
 
   const paints = deck => page.locator(`#dj-wave-${deck}`).evaluate(async canvas => {
     const ctx = canvas.getContext("2d")
