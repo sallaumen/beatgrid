@@ -19,13 +19,8 @@ try {
   page = await browser.newPage({viewport: {width: 1440, height: 900}})
   await page.addInitScript(muteSpeakers)
   diagnose = watchPage(page)
-  // The app's own origin, plus its web fonts: the FX row is measured in the real typeface
-  // (a wider fallback font on Linux clips labels the booth never clips).
-  const fonts = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]
-  await page.route(/^https?:/, route => {
-    const origin = new URL(route.request().url()).origin
-    return origin === new URL(base).origin || fonts.includes(origin) ? route.continue() : route.abort()
-  })
+  await page.route(/^https?:/, route =>
+    new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
   const errors = []
   page.on("pageerror", error => errors.push(error.message))
   await page.goto(new URL("/discotecagem", base).href)

@@ -27,7 +27,7 @@
 .arrival-title {
   color: var(--text-primary);
   font-size: var(--text-body-lg);
-  font-weight: 650;
+  font-weight: 700;
   line-height: 1.35;
   display: -webkit-box;
   -webkit-line-clamp: 3;
