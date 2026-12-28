@@ -19,8 +19,8 @@ defmodule Beatgrid.BoothQueue.Place do
   alias Beatgrid.Sets
 
   @type key :: String.t()
-  @typedoc "How a record came to the floor: after `key`, or taking it back from `key`."
-  @type link :: {:from, key() | nil} | {:back_from, key() | nil}
+  @typedoc "How a record came to the floor: it starts there, or it had it already."
+  @type link :: :starts | :resumes
 
   @typedoc """
   The record the browser holds for the next passage: the hint from `Beatgrid.Sets`
@@ -42,19 +42,19 @@ defmodule Beatgrid.BoothQueue.Place do
   @type t :: %__MODULE__{
           on_air: key() | nil,
           order: [key()],
-          predecessors: [key()] | nil,
+          last: key() | nil,
           unseated: %{key() => [key()]},
           failed: MapSet.t(key()),
           loop: boolean(),
           armed: armed() | nil
         }
 
-  # `predecessors` runs from the nearest record backwards and is nil when the record
-  # on air never had a seat. `unseated` keeps the same list for each record that
-  # lost its seat, since it can still reach the floor.
+  # `last` is the last record on the floor, kept through a silence: the queue goes on from
+  # there. `unseated` says where each record without a seat stands, as the ones before it
+  # from the nearest backwards: it lost its seat, or came from outside the queue.
   defstruct on_air: nil,
             order: [],
-            predecessors: nil,
+            last: nil,
             unseated: %{},
             failed: MapSet.new(),
             loop: true,
@@ -64,7 +64,7 @@ defmodule Beatgrid.BoothQueue.Place do
   @spec choose(t(), [Sets.entry()], [key()] | nil) :: t()
   def choose(place, entries, predecessors \\ nil) do
     unseated = if predecessors, do: %{place.on_air => predecessors}, else: %{}
-    %{place | order: order(entries), predecessors: predecessors, unseated: unseated}
+    %{place | order: order(entries), last: place.on_air, unseated: unseated}
   end
 
   @doc "The seat a queue starts from: the first record still in the library."
@@ -72,11 +72,14 @@ defmodule Beatgrid.BoothQueue.Place do
   def opener([first | _] = entries),
     do: Enum.find(entries, first, &(&1.track.status == :present))
 
-  @doc "The queue starts from its `opener/1`. The browser starts over, with nothing armed."
+  @doc """
+  The queue starts from its `opener/1`. The browser starts over, with nothing armed, and a
+  record that failed before gets another chance.
+  """
   @spec open(t(), [Sets.entry()]) :: t()
   def open(place, entries) do
     on_air = playback_id(opener(entries).track)
-    spent(%{place | order: order(entries), on_air: on_air, predecessors: nil})
+    spent(%{place | order: order(entries), on_air: on_air, last: on_air, failed: MapSet.new()})
   end
 
   @doc "The same queue in a new order."
@@ -88,21 +91,16 @@ defmodule Beatgrid.BoothQueue.Place do
       for {key, index} <- Enum.with_index(place.order), key not in order, into: %{} do
         before = place.order |> Enum.take(index) |> Enum.reverse()
 
-        {key,
-         if(key == place.on_air, do: heir(place.order, order, index) ++ before, else: before)}
+        {key, if(key == place.last, do: heir(place.order, order, index) ++ before, else: before)}
       end
 
-    %{
-      place
-      | order: order,
-        predecessors:
-          cond do
-            before = left[place.on_air] -> List.delete(before, requested)
-            place.on_air -> predecessors(place, requested)
-            true -> place.predecessors
-          end,
-        unseated: place.unseated |> Map.merge(left) |> Map.drop(order)
-    }
+    unseated =
+      place.unseated
+      |> Map.merge(left)
+      |> Map.drop(order)
+      |> Map.replace_lazy(place.last, &List.delete(&1, requested))
+
+    %{place | order: order, unseated: unseated}
   end
 
   # The seat of the record on air went to another recording of the same song: a swap in the
@@ -122,66 +120,56 @@ defmodule Beatgrid.BoothQueue.Place do
   def predecessors(%{on_air: nil}, _requested), do: nil
 
   def predecessors(place, requested) do
-    before =
-      case Enum.split_while(place.order, &(&1 != place.on_air)) do
-        {_, []} -> place.predecessors
-        {before, _} -> Enum.reverse(before)
-      end
-
+    before = before(place)
     if requested && before, do: List.delete(before, requested), else: before
   end
 
-  @doc """
-  A record reached the floor. One that lost its seat goes on from where it stood
-  only when this start is part of the set: it follows its predecessor, or takes the
-  floor back from its successor. Removed earlier and loaded by hand, it stays outside.
-  """
-  @spec start(t(), key(), link(), [Sets.entry()], Track.t() | nil) :: t()
-  def start(place, key, link, entries, outgoing) do
-    place = %{place | on_air: key, predecessors: nil}
-
-    if key in place.order do
-      place
-    else
-      resumed = %{place | predecessors: place.unseated[key]}
-
-      if resumed.predecessors && follows?(resumed, link, entries, outgoing),
-        do: resumed,
-        else: place
+  defp before(place) do
+    case Enum.split_while(place.order, &(&1 != place.last)) do
+      {_, []} -> place.unseated[place.last]
+      {before, _} -> Enum.reverse(before)
     end
   end
 
-  defp follows?(_place, {_direction, nil}, _entries, _outgoing), do: false
+  @doc """
+  A record reached the floor. One without a seat takes no turn: the queue goes on after it
+  from where it stood. That place is the record's own, so it still holds when the DJ gives
+  the floor back.
+  """
+  @spec start(t(), key(), link()) :: t()
+  def start(place, key, link) do
+    seated? = key in place.order or (link == :resumes and is_map_key(place.unseated, key))
+    unseated = if seated?, do: place.unseated, else: Map.put(place.unseated, key, stood(place))
+    %{place | on_air: key, last: key, unseated: unseated}
+  end
 
-  defp follows?(place, {:from, neighbour}, _entries, _outgoing),
-    do: List.first(place.predecessors) == neighbour
-
-  defp follows?(place, {:back_from, neighbour}, entries, outgoing) do
-    hint = next(place, entries, outgoing)
-    hint != nil and playback_id(hint.track) == neighbour
+  defp stood(place) do
+    before = before(place) || []
+    if place.last in place.order, do: [place.last | before], else: before
   end
 
   @doc """
   A new process does not know where a record without a seat stood. The browser still
   holds the next one, `armed` from that place.
   """
-  @spec recall(t(), key(), key()) :: {:ok, t()} | :unknown
+  @spec recall(t(), key(), key()) :: t()
   def recall(place, key, armed) do
     if armed in place.order and key not in place.order do
       before = place.order |> Enum.take_while(&(&1 != armed)) |> Enum.reverse()
-      {:ok, put_in(place.unseated[key], before)}
+      put_in(place.unseated[key], before)
     else
-      :unknown
+      place
     end
   end
 
-  @doc "The booth went quiet. The record may still be resumed, so its place is kept."
+  @doc "A new process: the queue stands at the last of its records that the browser played."
+  @spec stand_after(t(), Enumerable.t(key())) :: t()
+  def stand_after(place, played),
+    do: %{place | last: place.last || Enum.find(Enum.reverse(place.order), &(&1 in played))}
+
+  @doc "The booth went quiet, or the paused record left its deck. The queue keeps its place."
   @spec silent(t()) :: t()
   def silent(place), do: spent(%{place | on_air: nil})
-
-  @doc "The paused record left its deck: nothing can resume it."
-  @spec vacate(t()) :: t()
-  def vacate(place), do: spent(%{place | on_air: nil, predecessors: nil})
 
   @doc "A record could not be played. It is skipped until a passage goes through."
   @spec failed(t(), key()) :: t()
@@ -196,7 +184,7 @@ defmodule Beatgrid.BoothQueue.Place do
   def next(_place, _entries, nil), do: nil
 
   def next(place, entries, outgoing),
-    do: Sets.live_hint(playable(entries, place), outgoing, place.predecessors, loop: place.loop)
+    do: Sets.live_hint(playable(entries, place), outgoing, before(place), loop: place.loop)
 
   # A record out of the library keeps its seat and never reaches the floor by itself: the DJ
   # took it out. The one on air still marks where the queue stands.
@@ -219,7 +207,7 @@ defmodule Beatgrid.BoothQueue.Place do
         []
 
       %{track: track} = hint ->
-        arrived = start(place, playback_id(track), {:from, source}, entries, outgoing)
+        arrived = start(place, playback_id(track), :starts)
         hint = Map.put(hint, :source_track_id, source)
         [hint | ahead(arrived, entries, track, count - 1)]
     end
@@ -227,18 +215,13 @@ defmodule Beatgrid.BoothQueue.Place do
 
   @doc """
   What the booth can play alone if nobody answers it: the armed record and the ones
-  after it, at most `count`, each ready to be sent. A record from outside the queue
-  takes no turn, so the planned one follows it.
+  after it, at most `count`, each ready to be sent.
   """
   @spec reserve(t(), [Sets.entry()], pos_integer()) :: [armed()]
   def reserve(%{armed: nil}, _entries, _count), do: []
 
   def reserve(%{armed: %{delivery_id: key} = armed} = place, entries, count) do
-    predecessors =
-      if key not in place.order, do: [place.on_air | place.predecessors || []]
-
-    arrived = %{place | on_air: key, predecessors: predecessors}
-    following = ahead(arrived, entries, armed.track, count - 1)
+    following = place |> start(key, :starts) |> ahead(entries, armed.track, count - 1)
     [armed | Enum.map(following, &identify(&1, &1.source_track_id, armed.set_id))]
   end
 
@@ -249,7 +232,7 @@ defmodule Beatgrid.BoothQueue.Place do
   """
   @spec instead_of(t(), key(), [Sets.entry()], Track.t() | nil) :: map() | nil
   def instead_of(place, key, entries, outgoing) do
-    if key == place.on_air and is_list(place.predecessors) and key not in place.order,
+    if key == place.on_air and key not in place.order,
       do: next(place, entries, outgoing),
       else: skip(place, key, entries, outgoing)
   end

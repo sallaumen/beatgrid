@@ -247,11 +247,11 @@ defmodule BeatgridWeb.BoothSessionsTest do
     )
   end
 
-  # The next record that opens, when the one on air has a seat.
+  # The next record that opens. After one without a seat, any of a queue on repeat.
   defp follower(console, server, on_air) do
     case Enum.split_while(server.queue, &(&1 != on_air)) do
-      {_queue, []} ->
-        nil
+      {queue, []} ->
+        if server.loop?, do: Enum.find(queue, &SimulatedConsole.opens?(console, &1))
 
       {before, [_on_air | rest]} ->
         candidates = if server.loop?, do: rest ++ before, else: rest

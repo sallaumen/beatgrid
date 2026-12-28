@@ -175,7 +175,7 @@ defmodule BeatgridWeb.PlayerLive do
 
         {:noreply,
          socket
-         |> assign(now_playing: next, place: %{place | on_air: next.id, predecessors: nil})
+         |> assign(now_playing: next, place: Place.start(place, next.id, :starts))
          |> push_event("play_track", %{
            src: ~p"/audio/#{next.id}",
            id: next.id,

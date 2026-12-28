@@ -1282,19 +1282,52 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert has_element?(view, "#dj-queue-track-#{one.id} [data-queue-state=current]")
   end
 
-  test "an empty selected queue and playback outside the set do not claim the last track is playing",
-       %{conn: conn} do
+  test "an empty selected queue does not claim the last track is playing", %{conn: conn} do
     {:ok, empty} = Sets.create("Vazio")
     view = open_console(conn, empty)
     assert has_element?(view, "button[phx-click=play_set][disabled]")
     assert has_element?(view, "#dj-queue-panel", "Este set não tem faixas.")
 
-    {set, [_]} = set_with_tracks([{"Única", 120.0}])
-    render_change(view, "select_set", %{"set_id" => set.id})
-    track = insert(:track, status: :present, tag_title: "Avulsa", duration_ms: 90_000)
-    render_hook(view, "deck_started", %{"deck" => "a", "track_id" => track.id})
-    assert has_element?(view, "#dj-next-empty", "Faixa fora do set — sem próxima armada")
     refute has_element?(view, "#dj-next-empty", "Última faixa do set")
+  end
+
+  test "a record from outside the set is followed by the queue, from where it stood", %{
+    conn: conn
+  } do
+    {set, [_a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
+    [x, y] = for title <- ~w(Avulsa Outra), do: insert(:track, status: :present, tag_title: title)
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+
+    for {track, deck} <- [{x, "b"}, {y, "a"}] do
+      render_hook(view, "deck_started", %{"deck" => deck, "track_id" => track.id})
+      {source, next} = {track.id, b.id}
+      assert_push_event(view, "dj_hint", %{source_track_id: ^source, planned_track_id: ^next})
+      refute has_element?(view, "#dj-next-empty")
+    end
+
+    # The last of the set played, and the DJ does not want it again.
+    render_hook(view, "set_loop", %{"on" => false})
+    render_hook(view, "deck_started", %{"deck" => "b", "track_id" => c.id})
+    assert has_element?(view, "#dj-next-empty", "Última faixa do set")
+    render_hook(view, "deck_started", %{"deck" => "a", "track_id" => x.id})
+    assert has_element?(view, "#dj-next-empty", "O set já acabou")
+
+    # A process that lost everything does not start the set over.
+    {:ok, back, _} = live(conn, ~p"/discotecagem?set=#{set.id}")
+
+    render_hook(back, "console_resync", %{
+      "deck" => "a",
+      "decks" => %{"a" => x.id, "b" => c.id},
+      "playing_track_id" => x.id,
+      "set_id" => set.id,
+      "auto" => true,
+      "loop" => false,
+      "played" => [b.id, c.id, x.id]
+    })
+
+    refute_push_event(back, "dj_hint", %{})
+    assert has_element?(back, "#dj-next-empty", "O set já acabou")
   end
 
   test "transition_started advances the pointer and re-arms the following hint", %{conn: conn} do
@@ -1520,6 +1553,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     {b_id, c_id} = {b.id, c.id}
     view = open_console(conn, set)
     render_click(view, "play_set", %{})
+    render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
     render_hook(view, "queue_remove", %{"set_id" => set.id, "track_id" => b.id})
 
     render_hook(view, "transition_started", %{
@@ -1581,7 +1615,25 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert render_hook(again, "transition_started", postponed) =~ "Ponto aprendido"
   end
 
-  test "a record removed earlier and loaded by hand stays outside the set", %{conn: conn} do
+  test "a record the DJ left on the other deck comes before the queue", %{conn: conn} do
+    {set, [a, _b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+    [x, y] = for title <- ~w(Avulsa Outra), do: insert(:track, status: :present, tag_title: title)
+    view = open_console(conn, set)
+
+    for {track, deck} <- [{x, "a"}, {y, "b"}],
+        do: render_hook(view, "deck_loaded", %{"deck" => deck, "track_id" => track.id})
+
+    {first, waiting, planned} = {x.id, y.id, a.id}
+    render_hook(view, "deck_started", %{"deck" => "a", "track_id" => x.id})
+    assert_push_event(view, "dj_hint", %{track: %{id: ^waiting}, source_track_id: ^first})
+
+    # Its file does not open: the queue takes the deck, once.
+    render_hook(view, "deck_error", %{"deck" => "b", "track_id" => y.id, "was_playing" => false})
+    assert_push_event(view, "dj_hint", %{track: %{id: ^planned}, source_track_id: ^first})
+    refute_push_event(view, "dj_hint", %{})
+  end
+
+  test "a record removed earlier and loaded by hand takes no turn", %{conn: conn} do
     {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
     view = open_console(conn, set)
     render_click(view, "play_set", %{})
@@ -1596,7 +1648,8 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       })
     end
 
-    assert has_element?(view, "#dj-next-empty", "Faixa fora do set — sem próxima armada")
+    {source, first} = {b.id, a.id}
+    assert_push_event(view, "dj_hint", %{source_track_id: ^source, planned_track_id: ^first})
   end
 
   test "turning the loop on keeps the exit the DJ has just moved", %{conn: conn} do
@@ -1710,17 +1763,17 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert id == c.id
   end
 
-  test "manual library playback releases the old set hint across later queue edits", %{conn: conn} do
-    {set, [_a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+  test "manual library playback follows the queue across later edits", %{conn: conn} do
+    {set, [_a, _b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
     view = open_console(conn, set)
     render_click(view, "play_set", %{})
     assert_push_event(view, "dj_hint", %{track: %{title: "Dois"}})
     lib = insert(:track, status: :present, tag_title: "Avulsa")
     render_hook(view, "deck_started", %{"deck" => "b", "track_id" => lib.id})
-    assert_push_event(view, "dj_hint_clear", %{})
-    Sets.move(set, b, :top)
-    render(view)
-    refute_push_event(view, "dj_hint", %{})
+    source = lib.id
+    assert_push_event(view, "dj_hint", %{track: %{title: "Dois"}, source_track_id: ^source})
+    Sets.move(set, c, :up)
+    assert_push_event(view, "dj_hint", %{track: %{title: "Tres"}, source_track_id: ^source})
   end
 
   test "a paused set follows the saved order and rejects acknowledgements for a superseded version",
@@ -2074,8 +2127,8 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     _ = b
   end
 
-  test "switching sets mid-play replaces the armed hint (or clears it)", %{conn: conn} do
-    {set, [a, _b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+  test "switching sets mid-play arms the first of a set without the record on air", %{conn: conn} do
+    {set, _tracks} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
     view = open_console(conn, set)
     render_click(view, "play_set", %{})
     assert_push_event(view, "dj_hint", %{track: %{title: "Dois"}})
@@ -2086,9 +2139,8 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     {:ok, _} = Sets.append(other, extra)
 
     render_change(view, "select_set", %{"set_id" => other.id})
-    # the old set's hint cannot stay armed — playing track isn't in "Outro"
-    assert_push_event(view, "dj_hint_clear", %{})
-    _ = a
+    {next, set_id} = {extra.id, other.id}
+    assert_push_event(view, "dj_hint", %{planned_track_id: ^next, set_id: ^set_id})
   end
 
   test "a transition into a non-set track never stamps the set on now-playing", %{conn: conn} do
@@ -2104,8 +2156,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       "deck" => "b"
     })
 
-    # the hint chain stops (library track has no successor in the set)
-    assert_push_event(view, "dj_hint_clear", %{})
+    assert Playback.now_playing() == %{track_id: avulsa.id, set_id: nil}
   end
 
   test "deck_error on the last playing track releases the idle state", %{conn: conn} do
