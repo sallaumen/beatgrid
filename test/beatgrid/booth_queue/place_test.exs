@@ -65,6 +65,11 @@ defmodule Beatgrid.BoothQueue.PlaceTest do
     end
   end
 
+  test "two seats that change recording at once have both played", %{tracks: t} do
+    place = t |> playing(:b, ~w(a b c)a) |> Place.edited(queue(t, ~w(d e c)a))
+    assert next(place, t, :b, ~w(d e c)a) == :c
+  end
+
   test "a queue written again plays from its start, even at the same length", %{tracks: t} do
     place = t |> playing(:a, ~w(a b)a) |> Place.edited(queue(t, ~w(c d)a))
     assert next(place, t, :a, ~w(c d)a) == :c

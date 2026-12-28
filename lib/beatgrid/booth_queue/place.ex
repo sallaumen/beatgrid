@@ -109,27 +109,31 @@ defmodule Beatgrid.BoothQueue.Place do
   # time. What lands behind that place counts as played, and a played record that lands
   # ahead of it plays again. Several edits at once: the first not played yet comes next.
   defp follow(played, before, order, requested) do
+    {gone, added} = {before -- order, order -- before}
+    changed = before |> Enum.zip(order) |> Enum.filter(fn {old, new} -> old != new end)
+
     played =
-      case {before -- order, order -- before} do
-        {[gone], [added]} when is_map_key(played, gone) ->
-          # Another recording of the same song took the seat, by a swap in the set editor or
-          # its copy in Duplicatas.
-          if {gone, added} in Enum.zip(before, order),
-            do: Map.put(played, added, played[gone]),
-            else: land(played, added, before, order)
+      cond do
+        swapped?(changed, gone, added, before) ->
+          for {old, new} <- changed, is_map_key(played, old), into: played, do: {new, played[old]}
 
-        {_gone, [added]} ->
-          land(played, added, before, order)
+        match?([_], added) ->
+          land(played, hd(added), before, order)
 
-        {[], []} ->
+        gone == [] and added == [] ->
           land(played, moved(played, before, order), before, order)
 
-        _several ->
+        true ->
           played
       end
 
     Map.delete(played, requested)
   end
+
+  # Another recording of the same song took the seat, by a swap in the set editor or its copy
+  # in Duplicatas, which may hold two seats of a group. A queue written again is not that.
+  defp swapped?(changed, gone, added, before),
+    do: Enum.unzip(changed) == {gone, added} and (match?([_], gone) or gone not in [[], before])
 
   # The record whose move explains the new order. When two neighbours changed places, the
   # played one: taking the other for it would skip a record still to come.
