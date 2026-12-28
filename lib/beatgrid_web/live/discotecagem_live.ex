@@ -1095,16 +1095,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # The chips are static markup: one query when the Fila or the library result
   # changes, never on a deck tick. The booth shows what stops or spoils a record.
   defp refresh_health(%{assigns: %{entries: entries, crate: %{tracks: lib_tracks}}} = socket) do
-    latest = if connected?(socket), do: Tracks.latest_present(1), else: []
-
     health =
-      (Enum.map(entries, & &1.track) ++ lib_tracks ++ latest)
+      (Enum.map(entries, & &1.track) ++ lib_tracks)
       |> Health.for_tracks()
       |> Map.new(fn {id, problems} ->
         {id, Enum.filter(problems, &(Health.severity(&1) in [:blocking, :preparation]))}
       end)
 
-    assign(socket, health: health, latest: latest)
+    assign(socket, health: health)
   end
 
   # A confirmation is valid only for the recording and ordinal the DJ chose.
@@ -1770,33 +1768,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
     TrackIdentity.ambiguous_ids(tracks)
   end
 
-  # Mirror the latest arrival and the visible crate. LOAD still checks the
-  # file, and the engine owns the final decision to accept a stopped deck.
-  defp standby(
-         %{playing?: true, active_deck: deck, room_available?: true, place: %{armed: nil}} = a
-       )
-       when deck in ["a", "b"] do
-    free = other_deck(deck)
-    vacant = if free == "b", do: is_nil(a.deck_b), else: is_nil(a.deck_a)
-
-    if vacant do
-      excluded = MapSet.new([a.place.on_air | MapSet.to_list(a.played)], &Session.recording_id/1)
-
-      rows =
-        (a.latest ++ a.crate.tracks)
-        |> Enum.uniq_by(& &1.id)
-        |> Enum.reject(fn track ->
-          MapSet.member?(excluded, track.id) or
-            Enum.any?(Map.get(a.health, track.id, []), &(Health.severity(&1) == :blocking))
-        end)
-        |> Enum.take(3)
-
-      if rows != [], do: %{deck: free, rows: rows}
-    end
-  end
-
-  defp standby(_), do: nil
-
   defp empty_hint_label(%{set: nil}), do: "Sem próxima armada"
   defp empty_hint_label(%{set: %Session{}, entries: []}), do: "Fila vazia"
   defp empty_hint_label(%{entries: []}), do: "Set sem faixas"
@@ -1840,7 +1811,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
         ],
         hint_position: hint_position(assigns),
         empty_hint_label: empty_hint_label(assigns),
-        standby: standby(assigns),
         swap: assigns.swapping
       )
 
@@ -2296,7 +2266,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 hint_deck={@place.armed[:deck]}
                 hint_position={@hint_position}
                 empty_hint_label={@empty_hint_label}
-                standby={@standby}
               />
               <section
                 id="dj-tools"
