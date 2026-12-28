@@ -491,19 +491,20 @@ for (const [passage, playedMs, from] of [["fade", 900, "a"], ["echo", 1_000, "a"
   }
 }
 
-test("a scratch over two records mixed by hand and called off keeps the level the DJ gave each", async t => {
+test("a scratch over two records mixed by hand and called off leaves the level the DJ gave the other one", async t => {
   const {engine, run} = await scratchable(t, "by hand"), {a, b} = engine.decks
-  engine.setDeckLevel("b", .4)
-  engine.playPause("b")
-  await Promise.resolve()
-  engine.setCrossfader(.3)
-  run(500)
-  assert.ok(engine.fireManual("scratch_cut").ok)
-  await Promise.resolve()
-  run(300)
+  const scratch = async () => { assert.equal(engine.fireManual("scratch_cut").from, "a"); await Promise.resolve(); run(300) }
+  const byHand = async (deck, pos) => { engine.playPause(deck); await Promise.resolve(); engine.setCrossfader(pos); run(500) }
+  await byHand("b", .3)
+  await scratch()
+  engine.setDeckLevel("b", .4) // the landing takes this for a level it opened itself
+  run(3_000)
+  assert.deepEqual([a.audible(), engine.programDeck()], [false, "b"])
+  await byHand("a", .3)
+  await scratch()
   assert.ok(engine.cancelTransition().ok)
   run(500)
-  assert.deepEqual([a, b].map(deck => [deck.controls.level, +deck.gain.gain.value.toFixed(2)]), [[1, 1], [.4, .4]])
+  assert.deepEqual([a, b].map(deck => [deck.audible(), +deck.gain.gain.value.toFixed(2)]), [[true, 1], [true, .4]])
   assert.equal(engine.snapshot().xfadePos, .3)
 })
 
