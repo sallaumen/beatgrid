@@ -805,6 +805,130 @@ for (const taken of [false, true]) {
   })
 }
 
+// The decoded copy of the record on air runs out, and its media element has not stopped yet.
+async function endedInItsCopy(t, name, {callbacks, saysEnded = false, before = () => {}} = {}) {
+  const rig = await engineRig(t, callbacks), {engine, a, b, ctx, run} = rig
+  decode(t, ctx)
+  a.duration = b.duration = 30
+  for (const [id, src] of [["a", "r1"], ["b", "r2"]]) {
+    const record = {id: `${name} ${id}`, src, duration_ms: 30_000, bpm: 100}
+    engine.loadDeck(id, record)
+    await loadPeaks(record.id, src, ctx)
+  }
+  engine.setCrossfader(0)
+  await before(rig)
+  engine.playPause("a")
+  await Promise.resolve()
+  run(300)
+  engine.cueTo("a", 27_000)
+  engine.loopControl("a", "in")
+  run(500)
+  engine.loopControl("a", "out")
+  engine.loopControl("a", "toggle")
+  const untilTheCopyEnds = async () => {
+    for (let ms = 0; engine.decks.a.entry && ms < 4_000; ms += 10) { run(10); await Promise.resolve() }
+    assert.deepEqual([engine.decks.a.entry, a.ended], [null, false])
+  }
+  await untilTheCopyEnds()
+  if (saysEnded) { // as WebKit does for some 35 ms, while it is not paused yet
+    let ended = true, at = a.currentTime
+    Object.defineProperties(a, {
+      ended: {configurable: true, get: () => ended, set: value => { ended = value }},
+      currentTime: {configurable: true, get: () => at, set: value => { at = value; ended = false }},
+    })
+  }
+  const finish = async () => {
+    await untilTheCopyEnds()
+    for (const said of ["pause", "ended"]) {
+      Object.assign(a, {currentTime: a.duration, ended: true, paused: true})
+      a.dispatchEvent(new Event(said))
+    }
+    await Promise.resolve()
+    run(300)
+  }
+  return {...rig, finish}
+}
+
+const RETURNS = [["a hot cue", ({engine}) => engine.cueTo("a", 28_000)], ["the last loop", ({engine, run}) => {
+  engine.loopControl("a", "reloop")
+  run(600) // one lap of its half second
+  engine.loopControl("a", "toggle")
+}]]
+
+for (const saysEnded of [false, true]) for (const [gesture, jump] of RETURNS) {
+  test(`${gesture} brings a record back before its media element ends${saysEnded ? ", though it says it has" : ""}: the one started behind the fader is heard when it is over`, async t => {
+    const rig = await endedInItsCopy(t, `back by ${gesture} ${saysEnded}`, {saysEnded}), {engine, run, finish} = rig
+    engine.setAuto(true)
+    jump(rig)
+    run(300)
+    assert.equal(engine.programDeck(), "a", "the room still hears it")
+    engine.playPause("b")
+    await Promise.resolve()
+    run(300)
+    assert.deepEqual([engine.snapshot().activeDeck, engine.programDeck()], ["b", "a"])
+    await finish()
+    assert.deepEqual([engine.snapshot().xfadePos, engine.programDeck()], [1, "b"])
+  })
+}
+
+for (const [gesture, jump] of RETURNS) {
+  test(`${gesture} brings a record back before its media element ends: the one the DJ took out stays out when it is over`, async t => {
+    const rig = await endedInItsCopy(t, `out, back by ${gesture}`, {before: async ({engine, run}) => {
+      engine.setAuto(true)
+      engine.playPause("b")
+      await Promise.resolve()
+      run(300)
+      for (const at of [1, 0]) { engine.setCrossfader(at); run(200) }
+    }}), {engine, run, finish} = rig
+    assert.deepEqual([engine.decks.b.takenOut, engine.snapshot().activeDeck], [true, "b"])
+    jump(rig)
+    run(300)
+    assert.equal(engine.programDeck(), "a")
+    await finish()
+    assert.deepEqual([engine.snapshot().xfadePos, engine.programDeck()], [0, null])
+  })
+}
+
+for (const broke of [false, true]) {
+  test(`the last loop asked back before the media element ends, and the ${broke ? "file broke" : "browser stops the file all the same"}: the record is over`, async t => {
+    const {engine, a, run} = await endedInItsCopy(t, `loop, broke ${broke}`, {saysEnded: !broke})
+    if (broke) a.error = {code: 3}
+    engine.loopControl("a", "reloop")
+    if (!broke) for (const said of ["pause", "ended"]) {
+      Object.assign(a, {ended: true, paused: true})
+      a.dispatchEvent(new Event(said))
+    }
+    run(600)
+    assert.deepEqual([engine.decks.a.wantsPlayback, engine.programDeck(), engine.sessionDeck()], [false, null, null])
+  })
+}
+
+test("a hot cue on a record that has ended only places it", async t => {
+  const {engine, a, run} = await endedInItsCopy(t, "over")
+  for (const said of ["pause", "ended"]) {
+    Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+    a.dispatchEvent(new Event(said))
+  }
+  engine.cueTo("a", 28_000)
+  a.ended = false // the seek took it from the end
+  run(300)
+  assert.deepEqual([engine.decks.a.wantsPlayback, engine.decks.a.audible(), engine.decks.a.positionMs()], [false, false, 28_000])
+})
+
+test("a hot cue brings a record back before its media element ends: Auto goes on to the next one when it is over", async t => {
+  const over = []
+  const {engine, ctx, run, finish} = await endedInItsCopy(t, "back with a next", {callbacks: {trackEnded: e => over.push(e.trackId)}})
+  const next = {id: "back with a next, the next", src: "r3", duration_ms: 30_000, bpm: 100}
+  engine.cueTo("a", 28_000)
+  engine.armHint({track: next, source_track_id: "back with a next a"})
+  await loadPeaks(next.id, next.src, ctx)
+  engine.setAuto(true)
+  run(300)
+  assert.equal(engine.programDeck(), "a")
+  await finish()
+  assert.deepEqual([engine.programDeck(), over], ["b", ["back with a next a"]])
+})
+
 test("the DJ mixed out of a record and left it running: it does not come back when the last one ends", async t => {
   const {engine, b, run} = await onAir(t)
   engine.setAuto(true)
