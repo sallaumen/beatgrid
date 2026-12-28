@@ -4,6 +4,7 @@ import {belowMiddle, mountOrderDrag} from "../order_drag.js"
 // or the library) to a place in the queue, Alt+↑/↓ or Delete on a queue row,
 // or + in the library (⇧ makes it the Próxima). Nothing here arms a deck.
 const QUEUE = "#dj-queue-list"
+const DRAW_LIMIT_MS = 2000
 
 // The ordinal a record takes when dropped before/after `row`. A queue record
 // moving down leaves a hole above the drop line, so it lands one place higher.
@@ -93,6 +94,20 @@ export function mountQueueEdit(booth, push, say = () => {}) {
       .finally(() => adding.delete(key))
   }
 
+  // While a later push of the booth is still out, LiveView holds the new rows back, so an edit
+  // is answered before the page shows it.
+  async function pushDrawn(event, params) {
+    let drawn, limit
+    const hear = ({detail}) => { drawn = detail.lockComplete }
+    booth.addEventListener(`phx:push:${event}`, hear)
+    const pushed = push(event, params)
+    booth.removeEventListener(`phx:push:${event}`, hear)
+    const reply = await pushed
+    await Promise.race([drawn, new Promise(resolve => { limit = setTimeout(resolve, DRAW_LIMIT_MS) })])
+    clearTimeout(limit)
+    return reply
+  }
+
   // "Achar" (⌘K) hands over a song from any corner of the booth. The queue may be behind
   // another panel, so the answer is also said where the DJ is looking.
   const order = () => Array.from(queue()?.querySelectorAll("[data-dj-entry]") || [], row => row.dataset.trackId)
@@ -107,9 +122,9 @@ export function mountQueueEdit(booth, push, say = () => {}) {
     const params = {set_id, track_id, order: current}
     if (undo.seat) params.seat = undo.seat
     const edit = undo.position
-      ? push("queue_move", {...params, to: String(undo.position)})
-      : push("queue_remove", params)
-    Promise.resolve(edit).then(() => {
+      ? pushDrawn("queue_move", {...params, to: String(undo.position)})
+      : pushDrawn("queue_remove", params)
+    edit.then(() => {
       answer(order().join() === undo.before.join() ? {restored: true} : {error: changed})
     }, () => answer({error: changed}))
   }
@@ -125,15 +140,19 @@ export function mountQueueEdit(booth, push, say = () => {}) {
     const params = {set_id, track_id, at}
     // Only offer Undo for an edit based on the same order the server locked.
     if (quiet) Object.assign(params, {quiet: true, order: before})
-    Promise.resolve(push("queue_add", params)).then(result => {
+    pushDrawn("queue_add", params).then(result => {
       if (!quiet) {
         const text = announcement?.textContent
         if (text !== before) say(text.trim())
         return
       }
       if (result?.error) return fail(result.error)
+      if (!result?.position) return fail(changed)
+      // What the server committed. A page that shows anything else has another hand's edit in it.
+      const committed = before.filter(id => id !== result.id)
+      committed.splice(result.position - 1, 0, result.id)
       const current = order()
-      if (!result?.position || current[result.position - 1] !== result.id ||
+      if (current.join() !== committed.join() ||
           booth.querySelector("#dj-console")?.dataset.setId !== set_id) return fail(changed)
       const position = before.indexOf(result.id) + 1
       answer({...result, undo: {set: set_id, id: result.id, seat: result.seat, order: current, before, position}})

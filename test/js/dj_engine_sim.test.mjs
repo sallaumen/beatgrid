@@ -444,12 +444,12 @@ const mixOf = ({gain, dry, bass, hpf, lpf, echoSend, feedback}) => [gain.gain, d
   .map(param => +param.value.toFixed(2))
 
 // Two records with their decoded copies, the first one on air for 9 s.
-async function scratchable(t, name) {
+async function scratchable(t, name, events) {
   globalThis.AudioWorkletNode = class extends SimNode {
     constructor(context) { super(context, "worklet"); this.port = {close() {}, postMessage() {}} }
   }
   t.after(() => { delete globalThis.AudioWorkletNode })
-  const rig = await engineRig(t), {engine, a, b, ctx, run} = rig
+  const rig = await engineRig(t, events), {engine, a, b, ctx, run} = rig
   decode(t, ctx)
   a.duration = b.duration = 30
   for (const [id, src] of [["a", "r1"], ["b", "r2"]]) {
@@ -577,6 +577,47 @@ test("a scratch over two records mixed by hand and called off leaves the level t
   run(500)
   assert.deepEqual([a, b].map(deck => [deck.audible(), +deck.gain.gain.value.toFixed(2)]), [[true, 1], [true, .4]])
   assert.equal(engine.snapshot().xfadePos, .3)
+})
+
+// The level each deck's face shows, painted as console.js paints it.
+const faces = () => {
+  const shown = {a: 1, b: 1}
+  return {shown, events: {fxReset: ({deck}) => { shown[deck] = 1 }, mixApplied: ({deck, mix}) => { shown[deck] = mix.level }}}
+}
+
+for (const passage of ["fade", "echo"]) {
+  test(`a scratch called off (${passage}) leaves the incoming level on the screen where the DJ put it`, async t => {
+    const {shown, events} = faces()
+    const {engine, run} = await scratchable(t, `screen ${passage}`, events), {b} = engine.decks
+    assert.ok(engine.fireManual(passage).ok)
+    await Promise.resolve()
+    run(900)
+    engine.setDeckLevel("b", .3)
+    run(50)
+    assert.ok(engine.fireManual("scratch_cut").ok)
+    await Promise.resolve()
+    run(100)
+    assert.ok(engine.cancelTransition().ok)
+    run(500)
+    assert.deepEqual([b.audible(), b.controls.level, shown], [true, .3, {a: 1, b: .3}])
+  })
+}
+
+test("a scratch called off over a stopped record leaves its level on the screen, and PLAY sounds at it", async t => {
+  const {shown, events} = faces()
+  const {engine, run} = await scratchable(t, "screen stopped", events), {b} = engine.decks
+  engine.setDeckLevel("b", .4)
+  run(100)
+  assert.ok(engine.fireManual("scratch_cut").ok)
+  await Promise.resolve()
+  run(100)
+  assert.ok(engine.cancelTransition().ok)
+  run(500)
+  assert.deepEqual([b.audible(), shown], [false, {a: 1, b: .4}])
+  engine.playPause("b")
+  await Promise.resolve()
+  run(500)
+  assert.deepEqual([b.audible(), +b.gain.gain.value.toFixed(2), shown.b], [true, .4, .4])
 })
 
 test("changing the crossfader curve during a blend lets the blend finish", async t => {

@@ -3404,7 +3404,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     takeFloor(rescued.id)
     state.postponeMs = 0
     state.lastFireAt = null
-    emit("mixApplied", {deck: rescued.id, mix: deckMix(rescued.id)})
+    // The gesture called off had put the incoming face back at the top, whatever its level.
+    for (const {id} of [rescued, dropped]) emit("mixApplied", {deck: id, mix: deckMix(id)})
   }
 
   // A breather's last phrase fades to the end of the record. A jump back before it means
