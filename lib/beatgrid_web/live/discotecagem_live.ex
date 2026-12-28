@@ -863,11 +863,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp failed_active_deck(socket, deck, id, true) do
     socket = put_flash(socket, :error, "Erro ao tocar a faixa.")
 
-    if next = goes_alone?(socket, socket.assigns.place) && next_after_failed(socket, id) do
-      start_on_free_deck(socket, deck, next)
-    else
-      socket |> disarm() |> go_silent(id)
-    end
+    next = goes_alone?(socket, socket.assigns.place) && next_after_failed(socket, id)
+
+    if next,
+      do: start_on_free_deck(socket, deck, next),
+      else: socket |> disarm() |> go_silent(id)
   end
 
   # With Auto off, only a record of the set that breaks on air is covered.
@@ -981,9 +981,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
         predecessors = BoothQueue.handoff(set, entries, track)
 
         socket
-        |> update(:place, fn place ->
-          place |> Place.choose(entries, predecessors) |> Place.start(place.on_air, :resumes)
-        end)
+        |> update(:place, &Place.choose(&1, entries, predecessors))
+        |> update(:place, &Place.start(&1, &1.on_air, :resumes))
         |> arm_next(entries, track)
       else
         update(socket, :place, &Place.choose(&1, entries))
