@@ -1869,3 +1869,115 @@ for (const refused of [false, true]) {
     assert.equal(engine.programDeck(), "a")
   })
 }
+
+// The file of the record on air broke, and the room goes on hearing its decoded copy.
+// Browsers differ: the error may leave the element paused or not.
+async function brokenOnAir(t, name, {copy = true, paused = true, readyState = 4} = {}) {
+  const said = [], rig = await engineRig(t, {
+    transitionCancelled: e => said.push(["cancelled", e.trackId]),
+    deckError: e => said.push(["error", e.trackId, e.wasPlaying]),
+  })
+  const {ctx, engine, a, b, run, track} = rig
+  decode(t, ctx)
+  const [on, next] = [["r1", 95], ["r2", 100]].map(([src, bpm]) => ({...track(`${src}-${name}`), src, bpm}))
+  if (copy) for (const record of [on, next]) await loadPeaks(record.id, record.src, ctx)
+  engine.loadDeck("a", on, {autoplay: true})
+  engine.loadDeck("b", next)
+  await Promise.resolve()
+  a.currentTime = 9
+  run(1)
+  const breaks = () => {
+    a.play = () => Promise.reject(Object.assign(new Error("broken"), {name: "NotSupportedError"}))
+    Object.assign(a, {error: {code: 3}, paused, readyState})
+    a.dispatchEvent(new Event("error"))
+  }
+  const wait = async ms => { for (let at = 0; at < ms; at += 100) { await Promise.resolve(); run(100) } }
+  return {...rig, on, said, breaks, wait}
+}
+
+for (const [when, ms] of [["during the passage", 1_000], ["after the passage", 12_000]]) {
+  test(`X ${when} brings back a record whose file broke on air`, async t => {
+    const {engine, on, said, breaks, wait} = await brokenOnAir(t, `x-${ms}`)
+    breaks()
+    await wait(1_000)
+    assert.equal(engine.programDeck(), "a", "its copy plays on")
+    assert.ok(engine.fireManual("crossfade").ok)
+    await wait(ms)
+    const left = engine.decks.a.positionMs()
+    assert.ok(engine.cancelTransition().ok)
+    await wait(1_000)
+    assert.equal(engine.programDeck(), "a")
+    assert.ok(Math.abs(engine.decks.a.positionMs() - left - 1_000) < 200, `A went from ${left} to ${engine.decks.a.positionMs()} ms`)
+    assert.ok(engine.decks.a.gain.gain.value > .9)
+    assert.deepEqual(said, [["cancelled", on.id]])
+  })
+}
+
+for (const [playing, type] of [["copy", "crossfade"], ["file", "crossfade"], ["copy", "spinback"]]) {
+  test(`X after a ${type} brings back a good record, playing from its ${playing}, that WebKit has not buffered again`, async t => {
+    globalThis.AudioWorkletNode = class extends SimNode { port = {postMessage() {}, close() {}} }
+    t.after(() => { delete globalThis.AudioWorkletNode })
+    const {engine, a, on, said, wait} = await brokenOnAir(t, `x-stalled-${playing}-${type}`)
+    if (playing === "copy") engine.cueTo("a", 9_000) // a positioned start plays from the decoded copy
+    await wait(1_000)
+    assert.equal(!!engine.decks.a.entry, playing === "copy")
+    assert.ok(engine.fireManual(type).ok)
+    await wait(12_000)
+    assert.equal(engine.programDeck(), "b")
+    a.readyState = 2 // the media waits for a canplay that does not come
+    const left = engine.decks.a.platterTime() * 1000
+    assert.ok(engine.cancelTransition().ok)
+    await wait(1_000)
+    assert.equal(engine.programDeck(), "a")
+    assert.ok(Math.abs(engine.decks.a.positionMs() - left - 1_000) < 200, `A went from ${left} to ${engine.decks.a.positionMs()} ms`)
+    assert.deepEqual(said, [["cancelled", on.id]])
+  })
+}
+
+test("X on a broken record with no copy says that it cannot play", async t => {
+  const {engine, on, said, breaks, wait} = await brokenOnAir(t, "x-none", {copy: false})
+  assert.ok(engine.fireManual("crossfade").ok)
+  await wait(1_000)
+  breaks()
+  await wait(500)
+  said.length = 0
+  assert.ok(engine.cancelTransition().ok)
+  await wait(500)
+  assert.equal(engine.sessionDeck(), null)
+  assert.deepEqual(said, [["cancelled", on.id], ["error", on.id, true]])
+})
+
+for (const paused of [true, false]) {
+  test(`X in a breather starts a broken record over, ${paused ? "paused" : "not paused"} by the error`, async t => {
+    const {engine, a, on, said, track, breaks, wait} = await brokenOnAir(t, `x-gap-${paused}`, {paused})
+    engine.setAuto(true)
+    Object.assign(a, {duration: 30, currentTime: 28})
+    breaks()
+    await wait(100)
+    engine.armHint({track: {...track(`next-gap-${paused}`), src: "r2"},
+      transition: {type: "echo", breather: true, from_ms: 29_000, to_ms: 0, gap_ms: 4_000}})
+    await wait(3_000)
+    assert.equal(engine.decks.a.audible(), false, "the copy is over and the room rests")
+    assert.ok(engine.cancelTransition().ok)
+    await wait(1_000)
+    assert.equal(engine.programDeck(), "a")
+    assert.ok(Math.abs(engine.decks.a.positionMs() - 1_000) < 200, `A is at ${engine.decks.a.positionMs()} ms`)
+    assert.deepEqual(said, [["cancelled", on.id]])
+  })
+}
+
+test("X during a scratch out of a broken record leaves its playhead moving", async t => {
+  globalThis.AudioWorkletNode = class extends SimNode { port = {postMessage() {}, close() {}} }
+  t.after(() => { delete globalThis.AudioWorkletNode })
+  const {engine, breaks, wait} = await brokenOnAir(t, "x-scratch", {readyState: 1})
+  breaks()
+  await wait(1_000)
+  assert.ok(engine.fireManual("spinback").ok)
+  await wait(300)
+  assert.ok(engine.cancelTransition().ok)
+  await wait(3_000)
+  const {a} = engine.decks
+  assert.equal(engine.programDeck(), "a")
+  assert.equal(a.playPending, false)
+  assert.ok(Math.abs(a.platterTime() * 1000 - a.positionMs()) < 50, `the platter is at ${a.platterTime()} s and the sound at ${a.positionMs()} ms`)
+})

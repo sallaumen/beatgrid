@@ -1940,6 +1940,21 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
   }
 
+  // A failed file never reaches canplay: only its decoded copy can play. At the end it starts
+  // over, as a native record would (whole booth 7243).
+  function playCopy(deck) {
+    if (!playCachedCue(deck, deck.ended() ? 0 : deck.platterTime())) return false
+    deck.followRecording()
+    return true
+  }
+
+  // X brings the record back as PLAY does: from its decoded copy when it stopped on it, or when
+  // the file broke or is not buffered, as WebKit leaves a paused one.
+  function replay(deck) {
+    const file = deck.ready() && !deck.el.error && !deck.resumeFromRecording
+    if (deck.entry || file || !playCopy(deck)) deck.play()
+  }
+
   function resumePlatter(deck, fromRecording, {atMs = null, softenStart = false} = {}) {
     const head = atMs == null ? deck.platterTime() : deck.clampPosition(atMs / 1000)
     if (fromRecording && playCachedCue(deck, head, softenStart)) deck.followRecording()
@@ -3301,7 +3316,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       state.cancelEntry()
       if (activeBreatherGap()) return {ok: true} // the old phrase ended on purpose
       state.waitingForNext = false
-      if (outgoing.ended()) outgoing.play()
+      if (outgoing.ended()) replay(outgoing)
       return {ok: true} // the server still has the outgoing record
     }
     if (!state.lastFireAt || performance.now() - state.lastFireAt > 30_000) {
@@ -3321,6 +3336,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const event = {trackId: rescued.trackId, deck: rescued.id}
     if (failedTrackId) event.failedTrackId = failedTrackId
     emit("transitionCancelled", event)
+    // A broken file with no copy: nothing sounds, and nobody may believe it does.
+    if (rescued.el.error && !rescued.entry) rescued.recordError()
     return {ok: true}
   }
 
@@ -3346,14 +3363,16 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // A brake mid-flight left the rate collapsed — restore the deck's own.
     rescued.el.preservesPitch = !rescued.vinylMode
     rescued.el.playbackRate = rescued.baseRate
-    // When the incoming record failed or was refused, the working voice stays. Manual
-    // cancellation still hands a decoded play back to its receiver at the current position.
-    if (rescued.el.paused && !(keepVoice && rescued.entry)) {
+    // When the incoming record failed or was refused, the working voice stays, and so does the
+    // only one a broken file has. Manual cancellation still hands a decoded play back to its
+    // receiver at the current position.
+    if (rescued.el.error ? !rescued.entry : rescued.el.paused && !(keepVoice && rescued.entry)) {
       if (recording && head < recording.duration) {
         rescued.play(head * 1000)
         rescued.playDecoded(recording, head)
+        if (rescued.el.error) rescued.followRecording() // no canplay will come for that seek
       } else {
-        rescued.play()
+        replay(rescued)
       }
     }
     if (!keepIncoming) {
@@ -3730,15 +3749,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         deck.dry.gain.linearRampToValueAtTime(1, now + 0.2)
         deck.bass.gain.linearRampToValueAtTime(0, now + 0.15)
         if (!latchPreview || (!deck.audible() && !deck.playPending)) {
-          // The failed backup will never reach canplay. At the end, PLAY restarts
-          // the decoded record just as it would a native one (whole booth 7243).
-          if (deck.el.error) {
-            const head = deck.ended() ? 0 : deck.platterTime()
-            if (!playCachedCue(deck, head)) {
-              return emit("deckError", {deck: deckId, trackId: deck.trackId, wasPlaying: false})
-            }
-            deck.followRecording()
-          } else startPlatter(deck)
+          if (!deck.el.error) startPlatter(deck)
+          else if (!playCopy(deck)) return emit("deckError", {deck: deckId, trackId: deck.trackId, wasPlaying: false})
         }
         startOnFloor(deck)
       }
