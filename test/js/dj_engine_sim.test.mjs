@@ -806,7 +806,7 @@ for (const taken of [false, true]) {
 }
 
 // The decoded copy of the record on air runs out, and its media element has not stopped yet.
-async function endedInItsCopy(t, name, callbacks) {
+async function endedInItsCopy(t, name, {callbacks, saysEnded = false, before = () => {}} = {}) {
   const rig = await engineRig(t, callbacks), {engine, a, b, ctx, run} = rig
   decode(t, ctx)
   a.duration = b.duration = 30
@@ -816,6 +816,7 @@ async function endedInItsCopy(t, name, callbacks) {
     await loadPeaks(record.id, src, ctx)
   }
   engine.setCrossfader(0)
+  await before(rig)
   engine.playPause("a")
   await Promise.resolve()
   run(300)
@@ -829,10 +830,17 @@ async function endedInItsCopy(t, name, callbacks) {
     assert.deepEqual([engine.decks.a.entry, a.ended], [null, false])
   }
   await untilTheCopyEnds()
+  if (saysEnded) { // as WebKit does for some 35 ms, while it is not paused yet
+    let ended = true, at = a.currentTime
+    Object.defineProperties(a, {
+      ended: {configurable: true, get: () => ended, set: value => { ended = value }},
+      currentTime: {configurable: true, get: () => at, set: value => { at = value; ended = false }},
+    })
+  }
   const finish = async () => {
     await untilTheCopyEnds()
     for (const said of ["pause", "ended"]) {
-      Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+      Object.assign(a, {currentTime: a.duration, ended: true, paused: true})
       a.dispatchEvent(new Event(said))
     }
     await Promise.resolve()
@@ -841,12 +849,14 @@ async function endedInItsCopy(t, name, callbacks) {
   return {...rig, finish}
 }
 
-for (const [gesture, jump] of [["a hot cue", engine => engine.cueTo("a", 28_000)], ["the last loop", engine => {
+const RETURNS = [["a hot cue", engine => engine.cueTo("a", 28_000)], ["the last loop", engine => {
   engine.loopControl("a", "reloop")
   engine.loopControl("a", "toggle")
-}]]) {
-  test(`${gesture} brings a record back before its media element ends: the one started behind the fader is heard when it is over`, async t => {
-    const {engine, run, finish} = await endedInItsCopy(t, `back by ${gesture}`)
+}]]
+
+for (const saysEnded of [false, true]) for (const [gesture, jump] of RETURNS) {
+  test(`${gesture} brings a record back before its media element ends${saysEnded ? ", though it says it has" : ""}: the one started behind the fader is heard when it is over`, async t => {
+    const {engine, run, finish} = await endedInItsCopy(t, `back by ${gesture} ${saysEnded}`, {saysEnded})
     engine.setAuto(true)
     jump(engine)
     run(300)
@@ -860,9 +870,39 @@ for (const [gesture, jump] of [["a hot cue", engine => engine.cueTo("a", 28_000)
   })
 }
 
+for (const [gesture, jump] of RETURNS) {
+  test(`${gesture} brings a record back before its media element ends: the one the DJ took out stays out when it is over`, async t => {
+    const {engine, run, finish} = await endedInItsCopy(t, `out, back by ${gesture}`, {before: async ({engine, run}) => {
+      engine.setAuto(true)
+      engine.playPause("b")
+      await Promise.resolve()
+      run(300)
+      for (const at of [1, 0]) { engine.setCrossfader(at); run(200) }
+    }})
+    assert.deepEqual([engine.decks.b.takenOut, engine.snapshot().activeDeck], [true, "b"])
+    jump(engine)
+    run(300)
+    assert.equal(engine.programDeck(), "a")
+    await finish()
+    assert.deepEqual([engine.snapshot().xfadePos, engine.programDeck()], [0, null])
+  })
+}
+
+test("a hot cue on a record that has ended only places it", async t => {
+  const {engine, a, run} = await endedInItsCopy(t, "over")
+  for (const said of ["pause", "ended"]) {
+    Object.assign(a, {ended: true, paused: true, currentTime: a.duration})
+    a.dispatchEvent(new Event(said))
+  }
+  engine.cueTo("a", 28_000)
+  a.ended = false // the seek took it from the end
+  run(300)
+  assert.deepEqual([engine.decks.a.wantsPlayback, engine.decks.a.audible(), engine.decks.a.positionMs()], [false, false, 28_000])
+})
+
 test("a hot cue brings a record back before its media element ends: Auto goes on to the next one when it is over", async t => {
   const over = []
-  const {engine, ctx, run, finish} = await endedInItsCopy(t, "back with a next", {trackEnded: e => over.push(e.trackId)})
+  const {engine, ctx, run, finish} = await endedInItsCopy(t, "back with a next", {callbacks: {trackEnded: e => over.push(e.trackId)}})
   const next = {id: "back with a next, the next", src: "r3", duration_ms: 30_000, bpm: 100}
   engine.cueTo("a", 28_000)
   engine.armHint({track: next, source_track_id: "back with a next a"})
