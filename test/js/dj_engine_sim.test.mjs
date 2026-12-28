@@ -849,16 +849,17 @@ async function endedInItsCopy(t, name, {callbacks, saysEnded = false, before = (
   return {...rig, finish}
 }
 
-const RETURNS = [["a hot cue", engine => engine.cueTo("a", 28_000)], ["the last loop", engine => {
+const RETURNS = [["a hot cue", ({engine}) => engine.cueTo("a", 28_000)], ["the last loop", ({engine, run}) => {
   engine.loopControl("a", "reloop")
+  run(600) // one lap of its half second
   engine.loopControl("a", "toggle")
 }]]
 
 for (const saysEnded of [false, true]) for (const [gesture, jump] of RETURNS) {
   test(`${gesture} brings a record back before its media element ends${saysEnded ? ", though it says it has" : ""}: the one started behind the fader is heard when it is over`, async t => {
-    const {engine, run, finish} = await endedInItsCopy(t, `back by ${gesture} ${saysEnded}`, {saysEnded})
+    const rig = await endedInItsCopy(t, `back by ${gesture} ${saysEnded}`, {saysEnded}), {engine, run, finish} = rig
     engine.setAuto(true)
-    jump(engine)
+    jump(rig)
     run(300)
     assert.equal(engine.programDeck(), "a", "the room still hears it")
     engine.playPause("b")
@@ -872,19 +873,33 @@ for (const saysEnded of [false, true]) for (const [gesture, jump] of RETURNS) {
 
 for (const [gesture, jump] of RETURNS) {
   test(`${gesture} brings a record back before its media element ends: the one the DJ took out stays out when it is over`, async t => {
-    const {engine, run, finish} = await endedInItsCopy(t, `out, back by ${gesture}`, {before: async ({engine, run}) => {
+    const rig = await endedInItsCopy(t, `out, back by ${gesture}`, {before: async ({engine, run}) => {
       engine.setAuto(true)
       engine.playPause("b")
       await Promise.resolve()
       run(300)
       for (const at of [1, 0]) { engine.setCrossfader(at); run(200) }
-    }})
+    }}), {engine, run, finish} = rig
     assert.deepEqual([engine.decks.b.takenOut, engine.snapshot().activeDeck], [true, "b"])
-    jump(engine)
+    jump(rig)
     run(300)
     assert.equal(engine.programDeck(), "a")
     await finish()
     assert.deepEqual([engine.snapshot().xfadePos, engine.programDeck()], [0, null])
+  })
+}
+
+for (const broke of [false, true]) {
+  test(`the last loop asked back before the media element ends, and the ${broke ? "file broke" : "browser stops the file all the same"}: the record is over`, async t => {
+    const {engine, a, run} = await endedInItsCopy(t, `loop, broke ${broke}`, {saysEnded: !broke})
+    if (broke) a.error = {code: 3}
+    engine.loopControl("a", "reloop")
+    if (!broke) for (const said of ["pause", "ended"]) {
+      Object.assign(a, {ended: true, paused: true})
+      a.dispatchEvent(new Event(said))
+    }
+    run(600)
+    assert.deepEqual([engine.decks.a.wantsPlayback, engine.programDeck(), engine.sessionDeck()], [false, null, null])
   })
 }
 

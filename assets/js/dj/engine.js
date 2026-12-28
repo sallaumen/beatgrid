@@ -552,9 +552,10 @@ class Deck {
 
   seek(seconds, positionAfter, {loopWrap = false} = {}) {
     const recording = this.entry
-    // Its decoded copy ended and its media element has not stopped yet, even if it already says
-    // "ended" (WebKit): this jump keeps the record playing.
-    if (!recording && !this.wantsPlayback && !this.el.paused && !this.el.error) this.recordReturned()
+    // Its decoded copy ended and its media element still runs: a jump keeps the record playing.
+    // WebKit says "ended" before it stops, and may stop all the same: a loop counts from its next lap.
+    if (!recording && !this.wantsPlayback && !this.el.paused && !this.el.error &&
+        !(this.loop.on && this.el.ended)) this.recordReturned()
     if (recording || seconds !== this.el.currentTime) this.seekVersion++
     if (recording) {
       recording.seek(seconds, positionAfter)
