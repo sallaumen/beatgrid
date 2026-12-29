@@ -4,7 +4,7 @@ import {createRequire} from "node:module"
 import {writeFileSync, readFileSync} from "node:fs"
 const {webkit} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE)
 const [phase, folder, out] = process.argv.slice(2)
-const base = "http://localhost:4317"
+const base = process.env.BASE || "http://localhost:4317"
 const browser = await webkit.launchPersistentContext(`${out}/../.profile-${phase === "fresh" ? "fresh" : "kept"}`, {viewport: {width: 1440, height: 900}})
 const page = browser.pages()[0] ?? await browser.newPage()
 page.setDefaultTimeout(30_000)
@@ -70,18 +70,20 @@ try {
     await go(`/track/${all[0]}`)
     await page.locator('#track-note textarea').fill("Abre a pista. Não perder."); await settled()
     await page.locator('#track-add-tag input[name="tag"]').fill("Pico da Pista"); await page.locator('#track-add-tag input[name="tag"]').press("Enter"); await settled(); await shot("track")
-    await go(`/track/${all[1]}`)
-    await page.locator("#track-folder-select").selectOption("mpb"); await settled(); say("faixa movida para MPB")
+    await go("/"); await page.locator(`[data-select="${all[1]}"]`).click(); await settled()
+    await page.locator("#batch-folder").focus(); await page.locator("#batch-folder").selectOption("mpb")
+    await page.locator("#batch-folder").evaluate(el => el.form.requestSubmit()); await settled(); await shot("moved")
+    assert.equal(await (await go(`/track/${all[1]}`), page.locator("#track-folder-select").inputValue()), "mpb"); say("faixa movida para MPB")
     await go("/set"); await page.locator("#set-create").click(); await page.locator("#set-title-input").waitFor()
     await page.locator("#set-title-input").fill("Noite de sexta"); await page.locator("#set-title-input").press("Enter"); await settled()
+    const set = await page.locator('#set-name input[name="set_id"]').getAttribute("value")
     for (const id of [all[2], all[0], all[3]]) {
-      await go(`/track/${id}`); await page.locator("#track-use-in-set").click()
+      await go(`/set/${set}?track_id=${id}&library=%2F`)
       await page.locator("#set-add-proposed-track").click(); await settled()
     }
     await go("/set"); await shot("set")
     await go("/ajustes"); await page.locator("#ajuste-value-breather_gap_s").fill("7"); await page.locator("#ajuste-save-breather_gap_s").click(); await settled(); await shot("settings")
-    await go("/manutencao"); await page.getByRole("button", {name: "Fazer backup agora"}).click(); await settled()
-    const set = await (async () => { await go("/set"); return page.locator('#set-name input[name="set_id"]').getAttribute("value") })()
+    await go("/manutencao"); await page.locator("button, a, summary", {hasText: /^\s*Backup/}).first().click(); await page.getByRole("button", {name: "Fazer backup agora"}).click(); await settled(); await shot("backup")
     await go(`/discotecagem?set=${set}`); await page.locator("#dj-set-loop").click(); await settled(); await shot("booth")
     writeFileSync(`${out}/people.json`, JSON.stringify({all, set}))
     writeFileSync(`${out}/browser-before.json`, await kept())
