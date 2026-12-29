@@ -48,6 +48,7 @@ try {
     say("player da Biblioteca:", await plays("player-audio")); await shot("first-song")
     // README, "Montar o primeiro set"
     for (const id of all) await page.locator(`[data-select="${id}"]`).click()
+    await settled(); await page.locator("#batch-set select").focus()
     await page.locator("#batch-set select").selectOption({label: "Novo set"})
     await page.locator("#batch-set").getByRole("button", {name: "Pôr"}).click()
     await page.waitForURL(/\/set\//)

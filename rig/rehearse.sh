@@ -36,7 +36,7 @@ offer() { # <tag> <package>
   printf '{"tag_name":"%s","assets":[{"name":"beatgrid-%s.tar.gz","digest":"sha256:%s"}]}' "$1" "$arch" "$(shasum -a 256 "$2" | cut -d' ' -f1)" > "$dir/latest"
 }
 mkdir -p "$RUNNER_TEMP/versions"; python3 -m http.server 8099 --bind 127.0.0.1 --directory "$RUNNER_TEMP/versions" > "$out/versions.log" 2>&1 &
-today=$repo/beatgrid-$arch.tar.gz; ls -la "$today"
+today=$RUNNER_TEMP/pkg/beatgrid-$arch.tar.gz; ls -la "$today"
 
 say "O APP DE MAC DE HOJE COMPILA PARA OS DOIS CHIPS"
 bash macos/launcher.sh "$RUNNER_TEMP/Beatgrid-Mac.zip" 2>&1 | tail -3

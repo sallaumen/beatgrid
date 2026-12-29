@@ -18,11 +18,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: package
         with:
-          path: |
-            beatgrid-*.tar.gz
+          path: ${{ runner.temp }}/pkg
           key: walk-${{ matrix.runner }}-${{ hashFiles('mix.lock', 'mix.exs', 'lib/**', 'assets/**', 'macos/**', 'config/**', 'priv/**') }}
       - uses: erlef/setup-beam@v1
         if: steps.package.outputs.cache-hit != 'true'
@@ -31,7 +30,14 @@ jobs:
           version-type: strict
       - name: Build the package and run its own test
         if: steps.package.outputs.cache-hit != 'true'
-        run: bash macos/package.sh
+        run: |
+          bash macos/package.sh
+          mkdir -p "$RUNNER_TEMP/pkg"; cp beatgrid-*.tar.gz "$RUNNER_TEMP/pkg/"
+      - uses: actions/cache/save@v4
+        if: steps.package.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/pkg
+          key: ${{ steps.package.outputs.cache-primary-key }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
