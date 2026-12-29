@@ -620,6 +620,66 @@ test("a scratch called off over a stopped record leaves its level on the screen,
   assert.deepEqual([b.audible(), +b.gain.gain.value.toFixed(2), shown.b], [true, .4, .4])
 })
 
+const BEFORE_IT_STARTS = {
+  "X": ({engine}) => assert.ok(engine.cancelTransition().ok),
+  "the browser refuses the file": ({refuse}) => refuse(new Error("refused")),
+  "the DJ stops the record on air": ({engine}) => engine.playPause("a"),
+}
+for (const passage of ["cut", "crossfade", "fade", "echo", "filter", "lowpass", "bass_swap", "scratch_cut", "brake"]) {
+  for (const [way, stop] of Object.entries(BEFORE_IT_STARTS)) {
+    test(`${way} before the incoming record starts (${passage}): the screen shows the level PLAY will sound at`, async t => {
+      const {shown, events} = faces()
+      const {engine, run, b} = await scratchable(t, `not started ${passage} ${way}`, events)
+      engine.setDeckLevel("b", shown.b = .4)
+      run(100)
+      const play = b.play
+      let refuse
+      b.play = () => new Promise((_, reject) => { refuse = reject })
+      assert.ok(engine.fireManual(passage).ok)
+      await Promise.resolve()
+      run(100)
+      stop({engine, refuse})
+      b.play = play
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+      run(500)
+      assert.deepEqual([b.paused, shown.b], [true, engine.decks.b.controls.level])
+      engine.playPause("b")
+      await Promise.resolve()
+      run(500)
+      assert.deepEqual([engine.decks.b.audible(), +engine.decks.b.gain.gain.value.toFixed(2)], [true, shown.b])
+    })
+  }
+}
+
+const IN_THE_PAUSE = {
+  "X": BEFORE_IT_STARTS.X,
+  "the browser refuses the file": BEFORE_IT_STARTS["the browser refuses the file"],
+  "PLAY on the next record before its turn": null,
+}
+for (const [way, stop] of Object.entries(IN_THE_PAUSE)) {
+  test(`${way} in a breather's pause: PLAY sounds at the level on the screen`, async t => {
+    const {shown, events} = faces()
+    const {engine, run, a, b, track} = await onAir(t, 9, events)
+    engine.setAuto(true)
+    engine.armHint({track: track("two"), transition: {type: "fade", enabled: true, breather: true, from_ms: 50_000, to_ms: 0, gap_ms: stop ? 1_000 : 9_000}})
+    engine.setDeckLevel("b", shown.b = .4)
+    const play = b.play
+    let refuse
+    if (stop) b.play = () => new Promise((_, reject) => { refuse = reject })
+    a.currentTime = a.duration
+    a.ended = a.paused = true
+    a.dispatchEvent(new Event("ended"))
+    for (let i = 0; i < 20; i++) { run(100); await null }
+    assert.deepEqual([shown.b, engine.decks.b.audible()], [1, false], "the pause holds the next record")
+    stop?.({engine, refuse})
+    b.play = play
+    for (let i = 0; i < 5; i++) await null
+    engine.playPause("b")
+    for (let i = 0; i < 10; i++) { run(100); await null }
+    assert.deepEqual([engine.decks.b.audible(), +engine.decks.b.gain.gain.value.toFixed(2)], [true, shown.b])
+  })
+}
+
 test("changing the crossfader curve during a blend lets the blend finish", async t => {
   const cancelled = []
   const {engine, run, a, b} = await onAir(t, 9, {transitionCancelled: e => cancelled.push(e)})
