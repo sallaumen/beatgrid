@@ -179,6 +179,47 @@ defmodule BeatgridWeb.WholeBoothTest do
     end
   end
 
+  for {gesture, value} <- [{"cueAt", 59_000}, {"breakOnAir", nil}] do
+    test "a record from outside after the last of the set, #{gesture}: Auto stops and says so",
+         %{conn: conn} do
+      :rand.seed(:exsss, {1, 0, 0})
+      on_exit(&Playback.deactivate_quiet_mode/0)
+
+      booth = conn |> open_booth(1) |> hand("noCopies", nil) |> server("play_set", %{})
+      booth = booth |> play(1_000) |> hand("click", "loop")
+      entries = assigns(booth).entries
+      last = Track.playback_id(List.last(entries).track)
+      outside = hd(booth.tracks -- Enum.map(entries, & &1.track.id))
+
+      booth =
+        booth
+        |> server("load_deck", %{"deck" => idle(booth), "track_id" => last})
+        |> play(1_000)
+        |> hand("key", "t")
+        |> play(20_000)
+
+      assert {booth.heard["on_air"], booth.heard["next"]} == {last, nil}
+
+      booth =
+        booth
+        |> server("load_deck", %{"deck" => idle(booth), "track_id" => outside})
+        |> play(1_000)
+        |> hand("cueAt", 59_000)
+        |> hand("play", "idle")
+        |> play(20_000)
+
+      assert {booth.heard["on_air"], booth.heard["next"]} == {outside, nil}
+      assert booth.heard["auto"]
+      assert has_element?(booth.view, "#dj-next-empty", "já acabou")
+
+      booth = booth |> hand(unquote(gesture), unquote(value)) |> play(15_000)
+      refute booth.heard["playing"]
+      assert booth.heard["auto"]
+      assert has_element?(booth.view, "#dj-next-empty", "Sem próxima armada")
+      agree(booth, "nothing follows the record from outside")
+    end
+  end
+
   defp open_booth(conn, seed) do
     tracks = for n <- 1..7, do: track(n)
     sets = for name <- ["S1", "S2"], do: set(name, tracks)
