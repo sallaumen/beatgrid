@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel]
+        runner: [macos-26]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     steps:
@@ -22,7 +22,7 @@ jobs:
         id: package
         with:
           path: ${{ runner.temp }}/pkg
-          key: walk-${{ matrix.runner }}-${{ hashFiles('mix.lock', 'mix.exs', 'lib/**', 'assets/**', 'macos/**', 'config/**', 'priv/**') }}
+          key: walk-macos-15-${{ hashFiles('mix.lock', 'mix.exs', 'lib/**', 'assets/**', 'macos/**', 'config/**', 'priv/**') }}
       - uses: erlef/setup-beam@v1
         if: steps.package.outputs.cache-hit != 'true'
         with:
