@@ -61,7 +61,24 @@ mv "$state" "$RUNNER_TEMP/first-state"; mv "$music" "$RUNNER_TEMP/first-music"
 say "2. MAC-4, O QUE A PESSOA BAIXA HOJE PELO README"
 curl -fsSL --retry 3 https://github.com/sallaumen/beatgrid/releases/latest/download/Beatgrid-Mac.zip -o "$RUNNER_TEMP/published.zip"
 rm -rf /Applications/Beatgrid.app; ditto -x -k "$RUNNER_TEMP/published.zip" /Applications
-t=$(date +%s); open /Applications/Beatgrid.app; press Instalar 60; installed mac-4; up; say "mac-4 publicado instalou em $(( $(date +%s) - t ))s"
+t=$(date +%s); open /Applications/Beatgrid.app; press Instalar 60
+for _ in $(seq 900); do
+  [[ $(cat "$state/installed" 2>/dev/null) == mac-4 ]] && break
+  if said=$(osascript "$rig/press.applescript" OK 1 2>/dev/null); then
+    say "o app publicado respondeu: $said"
+    say "consulta da versão no GitHub: $(curl -sS -o /dev/null -D - https://api.github.com/repos/sallaumen/beatgrid/releases/latest | tr -d '\r' | grep -iE '^HTTP|ratelimit-(limit|remaining)' | tr '\n' ' ')"
+    # The runner shares its address and its hourly allowance with strangers. The published package
+    # comes from GitHub all the same, checked by its digest. Only the question goes to this machine.
+    pkill -x Beatgrid || true; sleep 2; ls -A "$state"
+    curl -fsSL --retry 3 "https://github.com/sallaumen/beatgrid/releases/download/mac-4/beatgrid-$arch.tar.gz" -o "$RUNNER_TEMP/mac-4.tar.gz"
+    [[ $arch == arm64 ]] && sha=1ea5f955a99957cd99d9e61eca9bd7216e3ce87e19a6af349577bd6890c9df96 || sha=d4fda72a5d0d20fa71c72092524321e3f364a7d5a5c16a9142dba9859b24e3e5
+    echo "$sha  $RUNNER_TEMP/mac-4.tar.gz" | shasum -a 256 -c -
+    app b4627ccf /Applications/Beatgrid.app; offer mac-4 "$RUNNER_TEMP/mac-4.tar.gz"
+    t=$(date +%s); open /Applications/Beatgrid.app; press Instalar 60; installed mac-4; break
+  fi
+  sleep 1
+done
+installed mac-4 5; up; say "mac-4 publicado instalou em $(( $(date +%s) - t ))s"
 drive old "$RUNNER_TEMP/four"; drained
 printf '\n# guardado\nBEATGRID_WHISPER_MODEL=/caminho/do/modelo.bin\n' >> "$state/.env"
 rows "$out/rows-before"; files > "$out/files-before.txt"; shasum -a 256 "$state/.env" "$state/database.key" "$state/session.key" > "$out/keys-before.txt"
