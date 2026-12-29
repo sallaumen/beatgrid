@@ -1,0 +1,60 @@
+name: A request and a fader in a real browser (throwaway)
+on:
+  push:
+    branches: ["claude/bg-prova-*"]
+jobs:
+  night:
+    name: ${{ matrix.browser }} ${{ matrix.rev }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        rev: [82609d43bd617f82401e8a3e7c62e3d2b50e0ae7, ab5082551b8e05411ec1c8c31a03defae598c953]
+        browser: [webkit, chromium]
+    env:
+      MIX_ENV: test
+      PLAYWRIGHT_VERSION: 1.65.1
+      PLAYWRIGHT_MODULE: ${{ github.workspace }}/../playwright/node_modules/playwright
+      BROWSER: ${{ matrix.browser }}
+      OUT: ${{ github.workspace }}/out
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: "${{ matrix.rev }}"}
+      - run: git fetch -q --depth 1 origin ${{ github.sha }} && git checkout FETCH_HEAD -- rig
+      - run: bash .github/scripts/test-postgres.sh
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - uses: erlef/setup-beam@v1
+        with: {version-file: .tool-versions, version-type: strict}
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-${{ runner.arch }}-mix-${{ hashFiles('.tool-versions') }}-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-mix-${{ hashFiles('.tool-versions') }}-
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-playwright-${{ env.PLAYWRIGHT_VERSION }}-webkit-chromium-shell
+      - run: |
+          npm install --no-save --no-package-lock --prefix "$GITHUB_WORKSPACE/../playwright" "playwright@$PLAYWRIGHT_VERSION"
+          "$GITHUB_WORKSPACE/../playwright/node_modules/.bin/playwright" install --with-deps --only-shell webkit chromium
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: mix deps.get --check-locked && mix compile
+      - run: mix ecto.create --quiet && mix ecto.migrate --quiet
+      - run: mix assets.setup && mix assets.build
+      - run: SCENE=fader mix run --no-start rig/night.exs
+
+  trace:
+    name: engine nights without the repaint event
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: sed -i 's/ "mixApplied",//' test/rigs/engine_trace.mjs && ! grep -q mixApplied test/rigs/engine_trace.mjs
+      - run: test/rigs/engine_diff.sh origin/main 293000 400
