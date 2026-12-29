@@ -97,7 +97,7 @@ try {
     assert.ok(await page.getByText("Pico da Pista").count(), "the tag is gone"); await shot("track")
     await go(`/track/${all[1]}`); assert.equal(await page.locator("#track-folder-select").inputValue(), "mpb")
     await go(`/set/${set}`); assert.equal(await page.locator("#set-title-input").inputValue(), "Noite de sexta"); await shot("set")
-    await go("/ajustes"); assert.equal(await page.locator("#ajuste-value-breather_gap_s").inputValue(), "7")
+    await go("/ajustes"); assert.equal(parseFloat((await page.locator("#ajuste-value-breather_gap_s").inputValue()).replace(",", ".")), 7)
     await go(`/discotecagem?set=${set}`); await settled()
     assert.equal(await page.locator("#dj-set-loop").getAttribute("aria-pressed"), "false", "Repetir set came back on")
     await page.locator('button[phx-click="play_set"]').click()
