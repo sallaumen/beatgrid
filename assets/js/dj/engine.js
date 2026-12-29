@@ -2023,6 +2023,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     handoff(from, to, {...event, atMs: from.positionMs()}, event.type === "cut" ? overlap : null)
   }
 
+  // The fire paints the next record's level at the top, where it goes only once it starts.
+  // When it does not start, its face goes back to the level PLAY will sound at.
+  function repaintUnheard(id) {
+    emit("mixApplied", {deck: id, mix: deckMix(id)})
+  }
+
   function receiveEntry(from, to, toMs, started) {
     const inGap = Boolean(activeBreatherGap())
     const ready = cue => {
@@ -2043,6 +2049,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         state.firedForTrack = null
         state.waitingForNext = from.ended() && state.autoOn && state.hint != null
         from._seekGuard = true
+        repaintUnheard(to.id)
       }
       if (to.playToken === playToken) to.pause()
     }
@@ -2386,6 +2393,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // Keep the outgoing track as the set pointer through its tail and the gap.
     // A set edit may replace the receiving track while the room is silent.
     const gap = {
+      into: to.id,
       naturalEnding: Boolean(naturalGap),
       fromTrackId: event.fromTrackId,
       fromMs: event.atMs,
@@ -2475,6 +2483,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     const gap = state.breatherGap
     if (gap) {
+      repaintUnheard(gap.into)
       gap.rest.stop()
       if (gap.mutedSide && state.faderVersion === faderVersion) {
         takeOver(xfade[gap.mutedSide].gain, xfadeGains(returnPosition())[gap.mutedSide], RAMP.manualFaderTau)
