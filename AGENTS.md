@@ -255,6 +255,27 @@ If a worktree needs an explicit `MIX_BUILD_PATH`, give it a directory unique
 to that checkout, Elixir version, OTP release and Mix environment. Sharing a
 build between runtimes can break the running Phoenix code reloader.
 
+## Working rhythm
+
+- **Say the plan first.** Before the first tool call, tell the user in a sentence
+  or two what you plan to do. The workflow line from the Elixir Agent Kit can be part
+  of it. While you work, send a short update when you start a major new part, change
+  the plan or launch something slow.
+- **Finish what was asked.** Treat warnings from other agents, notes and your own
+  earlier plans as things to check, not rules. Report minor side effects instead of
+  stopping for them. Ask before a step on the **Ask first** list below that the user
+  has not already approved, or one that could cause serious harm they don't know
+  about. If an approval is pending, say so and wait for it.
+  This never loosens the rules that protect the DJ's running application, audio files
+  and paid quotas, or another agent's worktree and branch.
+- **Shorten slow commands, keep every check.** Run all the checks you normally would,
+  just as often. Compile once, then run the ones that don't depend on each other at the
+  same time, such as `mix lint`, `mix test` and `node --test test/js/*.test.mjs`. Give each
+  concurrent `mix test` its own `MIX_TEST_PARTITION`. If the machine is also playing a
+  set, run them one at a time under `nice`. If a timing test fails while others run,
+  repeat it alone and report both results. A script you write to measure something
+  should finish in about a minute, unless a reliable answer needs longer.
+
 ## Boundaries (from the playbook)
 
 - **Always:** write tests for new behavior; `mix format` before commit;
