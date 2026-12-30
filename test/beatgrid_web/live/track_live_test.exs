@@ -212,13 +212,13 @@ defmodule BeatgridWeb.TrackLiveTest do
     {:ok, _view, html} = live(conn, ~p"/track/#{track.id}")
 
     assert html =~ "Backup original"
-    assert html =~ "-9.8 LUFS"
-    assert html =~ "-0.4 dBTP"
+    assert html =~ "-9,8 LUFS"
+    assert html =~ "-0,4 dBTP"
     assert html =~ "Arquivo atual"
-    assert html =~ "-14.1 LUFS"
-    assert html =~ "-3.8 dBTP"
+    assert html =~ "-14,1 LUFS"
+    assert html =~ "-3,8 dBTP"
     assert html =~ "Ganho aplicado"
-    assert html =~ "-4.2 dB"
+    assert html =~ "-4,2 dB"
     assert html =~ "Sem backup original disponível"
     assert html =~ "Ganho recomendado"
   end
@@ -456,9 +456,9 @@ defmodule BeatgridWeb.TrackLiveTest do
     {:ok, view, html} = live(conn, ~p"/track/#{track.id}")
 
     assert html =~ "Backup original"
-    assert html =~ "-9.8 LUFS"
+    assert html =~ "-9,8 LUFS"
     assert html =~ "Arquivo atual"
-    assert html =~ "-14.1 LUFS"
+    assert html =~ "-14,1 LUFS"
     assert html =~ "Backup original disponível"
     assert has_element?(view, "button", "Tocar original")
     assert has_element?(view, "#track-loudness button .hero-play-mini")

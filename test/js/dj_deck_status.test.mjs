@@ -68,16 +68,16 @@ test("tempo equality follows both platters, not the requested or rounded BPM", (
     paintTempoTarget(label, deck, other)
     return label.textContent
   }
-  assert.equal(read(), "alvo 118.0")
+  assert.equal(read(), "alvo 118,0")
   deck.playbackRate = 118 / 120
-  assert.equal(read(), "alvo 118.0", "a temporary bend is not a tempo setting")
+  assert.equal(read(), "alvo 118,0", "a temporary bend is not a tempo setting")
   deck.baseRate = 118 / 120
   assert.equal(read(), "Mesmo BPM")
   other.pitchPending = true
-  assert.equal(read(), "alvo 118.0")
+  assert.equal(read(), "alvo 118,0")
   other.pitchPending = false
   other.playbackRate = 1.0002
-  assert.equal(read(), "alvo 118.0", "a small bend still rounds to 118.0")
+  assert.equal(read(), "alvo 118,0", "a small bend still rounds to 118,0")
   other.bpm = null
   assert.equal(read(), "")
 })

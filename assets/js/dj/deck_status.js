@@ -1,3 +1,5 @@
+import {tenths} from "./paint.js"
+
 const LABELS = {
   empty: "Vazio",
   loading: "Carregando",
@@ -50,15 +52,15 @@ export function paintTempoTarget(label, deck, other) {
     Math.abs(deck.bpm * deck.baseRate - target) < tolerance &&
     Math.abs(deck.bpm * deck.playbackRate - target) < tolerance &&
     Math.abs(other.bpm * other.playbackRate - target) < tolerance
-  const text = matched ? "Mesmo BPM" : target > 0 ? `alvo ${target.toFixed(1)}` : ""
+  const text = matched ? "Mesmo BPM" : target > 0 ? `alvo ${tenths(target)}` : ""
   if (label.textContent === text) return
   label.textContent = text
   label.dataset.matched = String(matched)
 }
 
 export function syncFeedback(deck, other, matched) {
-  const tempo = (deck.bpm * deck.baseRate).toFixed(1).replace(".", ",")
-  const target = (other.bpm * other.baseRate).toFixed(1).replace(".", ",")
+  const tempo = tenths(deck.bpm * deck.baseRate)
+  const target = tenths(other.bpm * other.baseRate)
   const name = deck.id.toUpperCase()
   const result = deck.pitchPending ? `SYNC solicitado no deck ${name} para ${tempo} BPM` : `Deck ${name} em ${tempo} BPM`
   if (!matched) return `${result}. O alvo de ${target} BPM está fora do alcance de ±8% do SYNC.`

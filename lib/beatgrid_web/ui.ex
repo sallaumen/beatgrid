@@ -19,6 +19,8 @@ defmodule BeatgridWeb.UI do
   defdelegate confidence_color(level), to: Format
   defdelegate confidence_label(level), to: Format
   defdelegate transition_label(type), to: Format
+  defdelegate format_decimal(value), to: Format
+  defdelegate format_decimal(value, places), to: Format
   defdelegate format_lufs(lufs), to: Format
   defdelegate format_gain(gain), to: Format
   defdelegate format_views(views), to: Format
@@ -572,7 +574,7 @@ defmodule BeatgridWeb.UI do
   defp marker_fact(%{"type" => "outro"}, true), do: "ignorada pelo Auto"
 
   defp marker_fact(%{"type" => "outro", "drop_db" => drop}, _sacred) when is_number(drop),
-    do: "queda de #{decimal(drop)} dB"
+    do: "queda de #{format_decimal(drop)} dB"
 
   defp marker_fact(%{"role" => "chorus"}, _sacred), do: "refrão"
 
@@ -581,8 +583,6 @@ defmodule BeatgridWeb.UI do
        do: "refrão? repete em #{Format.timecode(later)}"
 
   defp marker_fact(_marker, _sacred), do: nil
-
-  defp decimal(number), do: number |> Float.round(1) |> to_string() |> String.replace(".", ",")
 
   defp marker_type_name("intro"), do: "Entrada"
   defp marker_type_name("outro"), do: "Saída"

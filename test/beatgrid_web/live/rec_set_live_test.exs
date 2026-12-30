@@ -1547,7 +1547,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
 
     {:ok, _view, html} = live(conn, ~p"/set/#{set.id}")
     assert html =~ "salto"
-    assert html =~ "+10.0 LU"
+    assert html =~ "+10,0 LU"
   end
 
   @tag :tmp_dir

@@ -1322,8 +1322,7 @@ defmodule BeatgridWeb.GenresLive do
   defp track_title(%{tag_title: title}) when is_binary(title) and title != "", do: title
   defp track_title(%{filename: filename}), do: filename
 
-  defp confidence(value) when is_number(value),
-    do: value |> Kernel./(1) |> :erlang.float_to_binary(decimals: 2) |> String.replace(".", ",")
+  defp confidence(value) when is_number(value), do: format_decimal(value, 2)
 
   defp confidence(_none), do: ""
 

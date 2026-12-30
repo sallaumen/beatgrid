@@ -23,6 +23,7 @@ BrowserFixture.run(fn url ->
         tag_artist: "Trio do ensaio",
         duration_ms: 30_000,
         bpm_manual: 90.0 + n,
+        loudness_lufs: -14.0,
         camelot_manual: "#{n}A",
         integrity_status: if(n == 4, do: :missing_file, else: :ok)
       )

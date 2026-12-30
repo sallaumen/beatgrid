@@ -1477,7 +1477,7 @@ defmodule BeatgridWeb.TrackLive do
                     <dd class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
                       <span class="text-amber font-mono">{format_lufs(@track.loudness_lufs)}</span>
                       <span :if={@track.true_peak_dbtp} class="text-ink-secondary font-mono">
-                        {Float.round(@track.true_peak_dbtp, 1)} dBTP
+                        {format_decimal(@track.true_peak_dbtp)} dBTP
                       </span>
                     </dd>
                     <dt class="text-ink-faint">Ganho recomendado</dt>
@@ -1496,7 +1496,7 @@ defmodule BeatgridWeb.TrackLive do
                         {format_lufs(@track.original_loudness_lufs)}
                       </span>
                       <span :if={@track.original_true_peak_dbtp} class="font-mono text-ink-muted">
-                        {Float.round(@track.original_true_peak_dbtp, 1)} dBTP
+                        {format_decimal(@track.original_true_peak_dbtp)} dBTP
                       </span>
                     </dd>
 
@@ -2538,10 +2538,9 @@ defmodule BeatgridWeb.TrackLive do
       </p>
       <p :if={@details[:outro_ms]} class="mt-1 font-mono text-caption text-ink-muted">
         saída {timecode(@details.outro_ms)}
-        <span :if={is_number(@details.drop_db)}>· queda {decimal(@details.drop_db)} dB</span>
-        · restam {decimal(@details.remaining_ms / 1000)} s · origem {if @details.source == "auto",
-          do: "auto",
-          else: "sua"}
+        <span :if={is_number(@details.drop_db)}>· queda {format_decimal(@details.drop_db)} dB</span>
+        · restam {format_decimal(@details.remaining_ms / 1000)} s
+        · origem {if @details.source == "auto", do: "auto", else: "sua"}
       </p>
       <div
         :if={@kind in [:cuts_phrase, :clear, :no_drop, :no_outro]}
@@ -2636,9 +2635,6 @@ defmodule BeatgridWeb.TrackLive do
   defp tone_color(:warn), do: "var(--color-amber)"
   defp tone_color(:bad), do: "var(--color-coral)"
   defp tone_color(:idle), do: "var(--color-ink-muted)"
-
-  defp decimal(number),
-    do: (number * 1.0) |> Float.round(1) |> to_string() |> String.replace(".", ",")
 
   attr :items, :list, required: true
   attr :queued, :any, required: true

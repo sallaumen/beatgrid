@@ -375,7 +375,7 @@ defmodule BeatgridWeb.SetReviewTest do
 
       risky_pair = "[data-passage-controls='#{loud.id}'][data-risk]"
       assert has_element?(view, risky_pair, "+24 BPM")
-      assert has_element?(view, risky_pair, "salto · +4.5 LU")
+      assert has_element?(view, risky_pair, "salto · +4,5 LU")
       refute has_element?(view, risky_pair, "tom fora")
 
       view |> element("#set-risky-passages", "1 de atenção") |> render_click()

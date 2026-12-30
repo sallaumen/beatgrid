@@ -17,18 +17,19 @@ function element(id) {
   return Object.defineProperty(node, "innerHTML", {set() { node.children.length = 0 }})
 }
 
-function rig({audible = false, lyrics = null} = {}) {
+function rig({audible = false, lyrics = null, record = {id: "one"}} = {}) {
   const nodes = {"dj-lyrics-a": lyrics}, calls = []
   const doc = {activeElement: null, getElementById: id => id in nodes ? nodes[id] : nodes[id] = element(id), createElement: element}
   const deck = {
     bpm: 120, baseRate: 1, playbackRate: 1, trackId: "one", cueState: null, loop: {on: false}, el: {duration: 60},
-    audible: () => deck.playing, playing: audible, platterTime: () => 12.3456
+    audible: () => deck.playing, playing: audible, platterTime: () => 12.3456,
+    ended: () => false, ready: () => true
   }
   const engine = {
     decks: {a: deck, b: {...deck, bpm: 100}}, scratchPosSec: () => null,
     cueButton: (d, down) => calls.push(["cue", d, down]), cueTo: (d, ms) => calls.push(["cueTo", d, ms])
   }
-  const face = mountDeckFace({doc, d: "a", engine, accent: "#000", reducedMotion: {matches: true}, track: () => ({id: "one"}),
+  const face = mountDeckFace({doc, d: "a", engine, accent: "#000", reducedMotion: {matches: true}, track: () => record,
     markCue: ms => calls.push(["mark", ms]), log: text => calls.push(["log", text]), notice: text => calls.push(["notice", text])})
   const fire = (id, type, fields = {}) => {
     const event = Object.assign(new Event(type, {cancelable: true}), fields)
@@ -97,4 +98,14 @@ test("a mix recalled by the engine moves the fader; a chain reset leaves the spe
   face.showMix({level: 1, vinyl: false})
   assert.equal(Math.round(nodes["dj-pitch-a"].value), 75)
   assert.equal(nodes["dj-vinil-a"].dataset.on, "false")
+})
+
+test("the tempo and the pitch are read with the decimal comma", () => {
+  const {face, deck, nodes} = rig({record: {id: "one", bpm: 120}})
+  Object.assign(deck, {baseRate: 1.025, playbackRate: 1.025})
+  face.paint()
+  assert.equal(nodes["dj-jogbpm-a"].textContent, "123,0")
+  assert.equal(nodes["dj-pitchlab-a"].textContent, "2,5%")
+  face.loaded({id: "one", bpm: 120, markers: [], lyrics: []})
+  assert.equal(nodes["dj-pitchlab-a"].textContent, "0,0%")
 })

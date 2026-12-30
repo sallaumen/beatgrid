@@ -83,6 +83,7 @@ try {
     await page.locator('#night-tip.show').waitFor();
     assert(await page.evaluate(() => document.querySelector('#night-tip').getBoundingClientRect().bottom
       <= document.querySelector('#night-portrait').getBoundingClientRect().bottom), 'the player hides the tip');
+    assert.match(await page.locator('#night-tip').innerText(), /LUFS\s*−14,0/i);
 
     // A record without its file says so and leaves the player alone.
     const src = await page.locator('#player-audio').getAttribute('src');

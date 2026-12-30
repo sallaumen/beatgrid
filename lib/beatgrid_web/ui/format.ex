@@ -116,28 +116,41 @@ defmodule BeatgridWeb.UI.Format do
   def transition_label("spinback"), do: "REBOBINA"
   def transition_label(_type), do: "SEQ"
 
-  @doc "Integrated loudness for display, e.g. -14.2 LUFS (an em dash when unmeasured)."
-  def format_lufs(nil), do: "—"
-  def format_lufs(lufs), do: "#{Float.round(lufs, 1)} LUFS"
+  @doc """
+  A measure with the decimal comma, as Ajustes shows and reads it: `-14,2`, or
+  `0,90` with two places (em dash when unmeasured).
+  """
+  @spec format_decimal(number() | nil, 0..15) :: String.t()
+  def format_decimal(value, places \\ 1)
+  def format_decimal(nil, _places), do: "—"
 
-  @doc "Suggested gain with an explicit sign, e.g. +2.1 dB or -3.0 dB (em dash when unmeasured)."
+  def format_decimal(value, places) do
+    (value * 1.0)
+    |> Float.round(places)
+    |> :erlang.float_to_binary(decimals: places)
+    |> String.replace(".", ",")
+  end
+
+  @doc "Integrated loudness for display, e.g. -14,2 LUFS (an em dash when unmeasured)."
+  def format_lufs(nil), do: "—"
+  def format_lufs(lufs), do: "#{format_decimal(lufs)} LUFS"
+
+  @doc "Suggested gain with an explicit sign, e.g. +2,1 dB or -3,0 dB (em dash when unmeasured)."
   def format_gain(nil), do: "—"
 
   def format_gain(gain) do
     case Float.round(gain, 1) do
-      r when r > 0 -> "+#{r} dB"
-      r when r == 0.0 -> "0.0 dB"
-      r -> "#{r} dB"
+      r when r > 0 -> "+#{format_decimal(r)} dB"
+      r when r == 0.0 -> "0,0 dB"
+      r -> "#{format_decimal(r)} dB"
     end
   end
 
   @doc "Contagem de views pra exibição (pt-BR): 2,3 mi · 12 mil · 950 · — quando nil."
   def format_views(nil), do: "—"
-  def format_views(v) when v >= 1_000_000, do: "#{br(Float.round(v / 1_000_000, 1))} mi"
+  def format_views(v) when v >= 1_000_000, do: "#{format_decimal(v / 1_000_000)} mi"
   def format_views(v) when v >= 1_000, do: "#{div(v, 1_000)} mil"
   def format_views(v), do: Integer.to_string(v)
-
-  defp br(f), do: f |> :erlang.float_to_binary(decimals: 1) |> String.replace(".", ",")
 
   @doc "Idade da publicação no YouTube em texto (há N anos · este ano · — quando nil)."
   def format_age(nil), do: "—"

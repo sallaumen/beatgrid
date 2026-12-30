@@ -1119,8 +1119,8 @@ defmodule BeatgridWeb.LibraryLiveTest do
 
     {:ok, _view, html} = live(conn, ~p"/")
     assert html =~ "Vol. dB"
-    assert html =~ "+6.0"
-    refute html =~ "+6.0 dB"
+    assert html =~ "+6,0"
+    refute html =~ "+6,0 dB"
   end
 
   test "filtro Ouro mostra só faixas Ouro", %{conn: conn} do

@@ -1105,7 +1105,7 @@ defmodule BeatgridWeb.MaintenanceLive do
           {"stale", "Ajustadas para outro alvo", stale_hint(assigns.volume),
            assigns.volume.stale},
           {"no_useful_gain", "Sem ganho útil",
-           "menos de #{decimal(tolerance)} dB até o alvo ou o teto",
+           "menos de #{format_decimal(tolerance)} dB até o alvo ou o teto",
            assigns.volume.no_useful_gain}
         ]
       )
@@ -1116,7 +1116,7 @@ defmodule BeatgridWeb.MaintenanceLive do
         <p class="text-body-sm text-ink-muted">
           Alvo
           <span class="font-mono tabular-nums text-ink-secondary">
-            {decimal(@volume.target)} LUFS ± {decimal(@volume.tolerance)}
+            {format_decimal(@volume.target)} LUFS ± {format_decimal(@volume.tolerance)}
           </span>
           · faixas por dB de loudness integrado; em verde, as barras que tocam a tolerância
         </p>
@@ -1146,7 +1146,7 @@ defmodule BeatgridWeb.MaintenanceLive do
         </div>
       </div>
       <dl class="grid grid-cols-[minmax(0,1fr)_auto] content-start gap-x-3 gap-y-1 text-body-sm">
-        <dt class="text-ink-muted">No alvo (± {decimal(@volume.tolerance)} dB)</dt>
+        <dt class="text-ink-muted">No alvo (± {format_decimal(@volume.tolerance)} dB)</dt>
         <dd class="text-right font-mono tabular-nums text-green">{@volume.on_target}</dd>
         <dt class="text-ink-muted">Abaixo do alvo</dt>
         <dd class="text-right font-mono tabular-nums text-ink-secondary">{@volume.below}</dd>
@@ -1154,11 +1154,11 @@ defmodule BeatgridWeb.MaintenanceLive do
         <dd class="text-right font-mono tabular-nums text-ink-secondary">{@volume.above}</dd>
         <dt class="text-ink-muted">Mais baixa</dt>
         <dd class="text-right font-mono tabular-nums text-ink-secondary">
-          {decimal(@volume.lowest)}
+          {format_decimal(@volume.lowest)}
         </dd>
         <dt class="text-ink-muted">Mais alta</dt>
         <dd class="text-right font-mono tabular-nums text-ink-secondary">
-          {decimal(@volume.highest)}
+          {format_decimal(@volume.highest)}
         </dd>
       </dl>
       <table id="gain-situations" class="w-full text-left text-body-sm lg:col-span-2">
@@ -1199,7 +1199,7 @@ defmodule BeatgridWeb.MaintenanceLive do
   defp stale_hint(%{stale: 0}), do: "nenhuma defasada pelo alvo de hoje"
 
   defp stale_hint(%{stale: stale, stale_up: up, tolerance: tolerance}),
-    do: "hoje #{up} subiriam e #{stale - up} desceriam #{decimal(tolerance)} dB ou mais"
+    do: "hoje #{up} subiriam e #{stale - up} desceriam #{format_decimal(tolerance)} dB ou mais"
 
   defp in_band?(db, %{target: target, tolerance: tolerance}),
     do: db < target + tolerance and db + 1 > target - tolerance
@@ -1209,10 +1209,6 @@ defmodule BeatgridWeb.MaintenanceLive do
   # A bar with a single track still shows: two percent of the tallest one.
   defp bar_height(0, _peak), do: 0
   defp bar_height(count, peak), do: max(round(count / peak * 100), 2)
-
-  defp decimal(nil), do: "—"
-
-  defp decimal(value), do: to_string(Float.round(value * 1.0, 1))
 
   attr :progress, :map, required: true
 
@@ -1307,8 +1303,8 @@ defmodule BeatgridWeb.MaintenanceLive do
   end
 
   defp backup_size(bytes) when bytes < 1024, do: "#{bytes} B"
-  defp backup_size(bytes) when bytes < 1_048_576, do: "#{Float.round(bytes / 1024, 1)} KiB"
-  defp backup_size(bytes), do: "#{Float.round(bytes / 1_048_576, 1)} MiB"
+  defp backup_size(bytes) when bytes < 1_048_576, do: "#{format_decimal(bytes / 1024)} KiB"
+  defp backup_size(bytes), do: "#{format_decimal(bytes / 1_048_576)} MiB"
 
   defp backup_label(nil), do: "Nenhum backup criado"
 

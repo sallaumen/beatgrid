@@ -123,7 +123,7 @@ defmodule Beatgrid.Sets.AutomaticEnding do
     case Marker.outro(from) do
       %{"ms" => ms} when is_integer(ms) and ms >= 0 and ms < from.duration_ms ->
         seconds = Float.round((from.duration_ms - ms) / 1000, 1)
-        time = if seconds == trunc(seconds), do: trunc(seconds), else: seconds
+        time = seconds |> to_string() |> String.trim_trailing(".0") |> String.replace(".", ",")
 
         "O marcador de saída fica a #{time} s do fim. O par não reúne saída e entrada para um encaixe de até 16 tempos nos últimos 8 s. A próxima faixa espera o fim."
 

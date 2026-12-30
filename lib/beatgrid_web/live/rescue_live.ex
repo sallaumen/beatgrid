@@ -1157,7 +1157,7 @@ defmodule BeatgridWeb.RescueLive do
           <dt>BPM e tom</dt>
           <dd>
             <span :if={@manual == []}>Sem ajustes manuais</span>
-            <span :if={@track.bpm_manual} class="font-mono">{@track.bpm_manual} BPM</span>
+            <span :if={@track.bpm_manual} class="font-mono">{format_decimal(@track.bpm_manual)} BPM</span>
             <span :if={@track.camelot_manual} class="font-mono">{@track.camelot_manual}</span>
           </dd>
           <dd>{if @manual == [], do: "Sem mudança", else: "Ajustes mantidos"}</dd>
