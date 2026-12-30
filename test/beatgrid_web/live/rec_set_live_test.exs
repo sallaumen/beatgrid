@@ -917,6 +917,22 @@ defmodule BeatgridWeb.RecSetLiveTest do
   end
 
   @tag :tmp_dir
+  @tag :capture_log
+  test "a plan that crashes tells the DJ what to do, never the exception", %{conn: conn} do
+    {:ok, set} = Sets.create_filled("Baile", [track_with("8A", 120.0, tag_title: "Abre")])
+    before = Sets.entries(set)
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+
+    # Postgres refuses a NUL byte in text, so the plan dies on its first read.
+    render_hook(view, "plan_set", %{"set_id" => set.id, "allow_styles" => [<<0>>]})
+    render_async(view)
+
+    assert has_element?(view, "#flash-error", "O plano falhou. O set ficou como estava.")
+    refute render(view) =~ "Ecto."
+    assert Sets.entries(set) == before
+  end
+
+  @tag :tmp_dir
   test "a plan or a remix over a finished set can be undone, and Enter never replaces it", %{
     conn: conn
   } do

@@ -24,6 +24,8 @@ defmodule BeatgridWeb.RecSetLive do
   alias BeatgridWeb.{TrackIdentity, TrackNavigation}
   alias Phoenix.LiveView.JS
 
+  require Logger
+
   @plan_defaults %{"mode" => "duration", "duration_minutes" => "300", "track_count" => "96"}
 
   @impl true
@@ -1497,10 +1499,24 @@ defmodule BeatgridWeb.RecSetLive do
     put_flash(socket, :info, "Set remixado. Os trios e as transições seguem a nova ordem.")
   end
 
-  defp finish_set_operation(socket, action, _verb, failure) do
-    label = if action == :plan, do: "Plano falhou", else: "Remix falhou"
+  defp finish_set_operation(
+         socket,
+         :plan,
+         _verb,
+         {:ok, {:error, %Beatgrid.Error{code: :no_candidates}}}
+       ) do
+    put_flash(
+      socket,
+      :error,
+      "Nenhuma faixa atende aos critérios. Afrouxe os filtros e tente de novo. O set ficou como estava."
+    )
+  end
 
-    put_flash(socket, :error, "#{label}: #{failure_reason(failure)} — o set ficou como estava.")
+  # A crash already logs itself, with its stack; a returned error would leave no trace.
+  defp finish_set_operation(socket, action, _verb, failure) do
+    with {:ok, {:error, reason}} <- failure, do: Logger.error("set #{action}: #{inspect(reason)}")
+    label = if action == :plan, do: "O plano falhou", else: "O remix falhou"
+    put_flash(socket, :error, "#{label}. O set ficou como estava. Tente de novo.")
   end
 
   defp rename_set(socket, set, name) do
@@ -1581,14 +1597,6 @@ defmodule BeatgridWeb.RecSetLive do
 
   defp track_detail_path(track_id, nil), do: ~p"/track/#{track_id}"
   defp track_detail_path(track_id, set_id), do: ~p"/track/#{track_id}?set_id=#{set_id}"
-
-  defp failure_reason({:ok, {:error, %Beatgrid.Error{code: :no_candidates}}}),
-    do: "Nenhuma faixa atende aos critérios"
-
-  defp failure_reason({:ok, {:error, reason}}), do: inspect(reason)
-
-  defp failure_reason({:exit, reason}),
-    do: reason |> Exception.format_exit() |> String.slice(0, 160)
 
   # --- helpers ---
 
