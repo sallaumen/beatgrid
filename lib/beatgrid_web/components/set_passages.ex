@@ -485,7 +485,7 @@ defmodule BeatgridWeb.SetPassages do
           class={:tempo_jump in @risks && "text-amber"}
           title="Diferença de andamento para a faixa que entra"
         >
-          {@reading.bpm_delta |> signed() |> String.trim_trailing(".0")} BPM
+          {@reading.bpm_delta |> signed() |> String.trim_trailing(",0")} BPM
         </span>
         <span
           :if={@reading.harmony && @open?}
@@ -671,7 +671,7 @@ defmodule BeatgridWeb.SetPassages do
   defp loudness_jump_label(delta, jump?),
     do: "#{if jump?, do: "salto · "}#{signed(delta)} LU"
 
-  defp signed(delta), do: "#{if delta >= 0, do: "+"}#{delta}"
+  defp signed(delta), do: "#{if delta >= 0, do: "+"}#{Format.format_decimal(delta)}"
 
   defp harmony_label(:same), do: "mesmo tom"
   defp harmony_label(:neighbor), do: "tom vizinho"

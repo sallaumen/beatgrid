@@ -589,7 +589,7 @@ defmodule BeatgridWeb.DedupLive do
   end
 
   defp size_part(bytes) when is_integer(bytes) and bytes > 0,
-    do: "#{:erlang.float_to_binary(bytes / 1_048_576, decimals: 1)} MB"
+    do: "#{format_decimal(bytes / 1_048_576)} MB"
 
   defp size_part(_), do: nil
 
@@ -661,7 +661,7 @@ defmodule BeatgridWeb.DedupLive do
   defp duration_part(ms) when is_integer(ms) and ms > 0 do
     secs = div(ms, 1000)
 
-    "#{div(secs, 60)}:#{String.pad_leading(to_string(rem(secs, 60)), 2, "0")}.#{div(rem(ms, 1000), 100)}"
+    "#{div(secs, 60)}:#{String.pad_leading(to_string(rem(secs, 60)), 2, "0")},#{div(rem(ms, 1000), 100)}"
   end
 
   defp duration_part(_), do: nil

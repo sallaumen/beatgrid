@@ -832,7 +832,9 @@ defmodule BeatgridWeb.JobsLive do
               Nenhuma concluída nos últimos 10 min. Sem previsão.
             <% true -> %>
               Ritmo
-              <span class="font-mono tabular-nums text-ink-secondary">{rate(@batch.pace.per_min)} {@unit}/min</span>
+              <span class="font-mono tabular-nums text-ink-secondary">
+                {format_decimal(@batch.pace.per_min)} {@unit}/min
+              </span>
               {window(@batch.pace.window_min)} · faltam cerca de
               <span class="font-mono tabular-nums text-ink-secondary">{span(@batch.pace.eta_min * 60)}</span>
           <% end %>
@@ -869,9 +871,6 @@ defmodule BeatgridWeb.JobsLive do
     </li>
     """
   end
-
-  defp rate(per_min),
-    do: per_min |> :erlang.float_to_binary(decimals: 1) |> String.replace(".", ",")
 
   defp window(10), do: "nos últimos 10 min"
   defp window(minutes), do: "desde o início, há #{minutes} min"

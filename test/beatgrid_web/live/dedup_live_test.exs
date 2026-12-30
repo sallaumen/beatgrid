@@ -902,6 +902,7 @@ defmodule BeatgridWeb.DedupLiveTest do
     {:ok, view, _} = live(conn, ~p"/dedup")
     refute has_element?(view, "#dedup-select-#{group.id}")
     assert has_element?(view, "[data-duration-warning]", "3,033 s")
+    assert has_element?(view, "td", "3:03,0")
     render_click(view, "select", %{"group" => group.id})
     refute has_element?(view, "#dedup-batch")
     view |> element("button[phx-click=resolve]") |> render_click()

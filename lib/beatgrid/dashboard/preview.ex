@@ -348,7 +348,8 @@ defmodule Beatgrid.Dashboard.Preview do
   defp faixas(1), do: "1 faixa"
   defp faixas(count), do: "#{count} faixas"
 
-  defp lufs(value) when is_number(value), do: to_string(Float.round(value * 1.0, 1))
+  defp lufs(value) when is_number(value),
+    do: (value * 1.0) |> Float.round(1) |> to_string() |> String.replace(".", ",")
 
   defp lufs(_unknown), do: "—"
 

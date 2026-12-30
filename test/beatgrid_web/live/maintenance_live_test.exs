@@ -236,8 +236,8 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     assert has_element?(view, "#gain-mp3-loss", "perde um pouco de qualidade")
     html = confer(view, "apply_gain")
     assert html =~ "instale antes"
-    assert html =~ "-20.0"
-    assert html =~ "+6.0 dB"
+    assert html =~ "-20,0"
+    assert html =~ "+6,0 dB"
     assert html =~ "_Backups/Gain"
 
     assert has_element?(
@@ -300,7 +300,7 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     end)
 
     {:ok, view, _html} = live(conn, ~p"/manutencao")
-    assert has_element?(view, "#gain-batch-#{batch_id} td", "+4.0 dB a +6.0 dB")
+    assert has_element?(view, "#gain-batch-#{batch_id} td", "+4,0 dB a +6,0 dB")
 
     html = open_batch(view, batch_id)
     assert html =~ "1 de 2 originais ainda no disco"
@@ -793,7 +793,7 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
       {:ok, view, _html} = live(conn, ~p"/manutencao")
 
       overview = view |> element("#loudness-overview") |> render()
-      assert overview =~ "-14.0 LUFS ± 1.0"
+      assert overview =~ "-14,0 LUFS ± 1,0"
       assert overview =~ "-18 a -17 LUFS: 1 faixa<"
       assert has_element?(view, "#gain-situation-at_limit td", "1")
       assert has_element?(view, "#gain-situation-stale th", "hoje 1 subiriam e 0 desceriam")
@@ -804,7 +804,7 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
       view |> element("#gain-situation-stale button", "Ver faixas") |> render_click()
 
       assert has_element?(view, "#maintenance-loudness #maintenance-preview td a", "Defasada")
-      assert has_element?(view, "#maintenance-preview td", "+4.0 dB")
+      assert has_element?(view, "#maintenance-preview td", "+4,0 dB")
       refute has_element?(view, "#maintenance-preview td a", "No Alvo")
       refute has_element?(view, "#maintenance-preview-commit")
     end
@@ -827,7 +827,7 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
       end
 
       assert maintenance |> element("#loudness-overview") |> render() |> flat.() =~
-               ~r/No alvo \(± 1.0 dB\)\s*2\s*Abaixo do alvo\s*1\s*Acima do alvo\s*0/
+               ~r/No alvo \(± 1,0 dB\)\s*2\s*Abaixo do alvo\s*1\s*Acima do alvo\s*0/
 
       assert ajustes |> element("#ajuste-reach-target_lufs dl") |> render() |> flat.() =~
                ~r/no alvo\s*2\s*abaixo, com folga\s*1\s*no teto de pico\s*0/
@@ -920,7 +920,7 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
       assert html =~ "1 de 1 originais ainda no disco"
 
       row = view |> element("#maintenance-preview tbody tr", "Oh! Chuva") |> render()
-      assert row =~ ~r/-9\.2.*-2\.8 dB.*-12\.4.*-1\.0/s
+      assert row =~ ~r/-9,2.*-2,8 dB.*-12,4.*-1,0/s
 
       html =
         view

@@ -7,7 +7,7 @@ import {wireJogDrag} from "./jog_drag.js"
 import {mountLoopControls} from "./loop_controls.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {foldLyrics, followLyricRow, markLyricsToggle} from "./lyrics_motion.js"
-import {fmt, paintText} from "./paint.js"
+import {fmt, paintText, tenths} from "./paint.js"
 
 const MARKER_COLORS = {cue: "#ffb020", intro: "#5ad1a0", outro: "#ff5d6c", vocal: "#a594f5"}
 const EMPTY_LABEL = "linear-gradient(135deg,#1a1c24,#0e0f15)"
@@ -33,7 +33,7 @@ export function mountDeckFace({doc, d, engine, accent, reducedMotion, track, mar
   const releaseJog = wireJogDrag(find("jog"), engine, d)
   let wasAudible = false
 
-  const ratePercent = () => `${((deck.baseRate - 1) * 100).toFixed(1)}%`
+  const ratePercent = () => `${tenths((deck.baseRate - 1) * 100)}%`
 
   // 0..1 covers 0.80..1.20 of the record's speed.
   function pitch(position, midiStep = 0) {
@@ -244,7 +244,7 @@ export function mountDeckFace({doc, d, engine, accent, reducedMotion, track, mar
       markers(record)
       find("jogbpm").textContent = record.bpm ? `${Math.round(record.bpm)}` : ""
       find("pitch").value = 50
-      find("pitchlab").textContent = "0.0%"
+      find("pitchlab").textContent = "0,0%"
     },
     cleared() {
       find("opening").hidden = true
@@ -281,7 +281,7 @@ export function mountDeckFace({doc, d, engine, accent, reducedMotion, track, mar
       const seconds = scratch ?? deck.platterTime(), ms = seconds * 1000
       paintText(find("el"), fmt(ms))
       paintText(find("rem"), `−${fmt(Math.max(durMs - ms, 0))}`)
-      if (record?.bpm) paintText(find("jogbpm"), (record.bpm * deck.playbackRate).toFixed(1))
+      if (record?.bpm) paintText(find("jogbpm"), tenths(record.bpm * deck.playbackRate))
       paintTempoTarget(find("target"), deck, other)
       loops.paint(ms)
       find("jogring").style.background =

@@ -329,7 +329,7 @@ function showTip(i, s, x, y, keyboard) {
   buttons[i].style.setProperty('--at', s / t.dur * 100 + '%')
   tip.innerHTML = `<h2>${esc(t.title)}</h2><p>${esc(t.artist)}</p>
     <div class="facts"><span class="mono" style="color:var(--color-ink)">${clock(t.at + s, true)}</span><span class="mono">${mss(s)} / ${mss(t.dur)}</span><span><span class="dot" style="--c:${t.color}"></span>${esc(f?.[0] ?? 'Sem pasta')}</span></div>
-    <div class="facts">${[t.camelot && fact('tom', t.camelot), t.bpm && fact('BPM', Math.round(t.bpm)), fact('energia', t.energy == null ? 'sem leitura' : t.energy.toFixed(2).replace('.', ',')), t.lufs != null && fact('LUFS', String(t.lufs).replace('-', '−')), t.gold && '<span style="color:var(--color-gold)">★ Selo Ouro</span>'].filter(Boolean).join('')}</div>
+    <div class="facts">${[t.camelot && fact('tom', t.camelot), t.bpm && fact('BPM', Math.round(t.bpm)), fact('energia', t.energy == null ? 'sem leitura' : t.energy.toFixed(2).replace('.', ',')), t.lufs != null && fact('LUFS', t.lufs.toFixed(1).replace('.', ',').replace('-', '−')), t.gold && '<span style="color:var(--color-gold)">★ Selo Ouro</span>'].filter(Boolean).join('')}</div>
     <div class="act">${t.gone ? '<span class="bad">Este arquivo não toca. Conserte em Recuperação de arquivos.</span>' : keyboard ? '<kbd>enter</kbd> toca daqui · <kbd>shift</kbd> + <kbd>←</kbd> <kbd>→</kbd> anda 10 s' : 'Clique para tocar deste ponto'}</div>`
   // The player covers the window's foot: the tip ends where the portrait does.
   const w = tip.offsetWidth, h = tip.offsetHeight, floor = el.getBoundingClientRect().bottom

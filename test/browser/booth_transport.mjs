@@ -77,14 +77,14 @@ export async function checkTransport(page) {
   assert.equal(await pressed(play), "false")
 
   const target = page.locator("#dj-target-a")
-  assert.equal(await target.innerText(), "alvo 118.0")
+  assert.equal(await target.innerText(), "alvo 118,0")
   const sync = page.locator("#dj-sync-a")
   const syncBounds = await sync.boundingBox()
   await sync.click()
-  await page.waitForFunction(() => document.getElementById("dj-jogbpm-a").textContent === "118.0")
+  await page.waitForFunction(() => document.getElementById("dj-jogbpm-a").textContent === "118,0")
   assert.equal(await target.innerText(), "Mesmo BPM")
   assert.deepEqual(await sync.boundingBox(), syncBounds, "the match never moves Sync")
   await page.locator("#dj-pitch-b").press("ArrowUp")
-  await page.waitForFunction(() => document.getElementById("dj-jogbpm-b").textContent !== "118.0")
+  await page.waitForFunction(() => document.getElementById("dj-jogbpm-b").textContent !== "118,0")
   assert.match(await target.innerText(), /^alvo /, "a pitch change breaks the match")
 }

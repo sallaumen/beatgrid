@@ -556,7 +556,7 @@ defmodule BeatgridWeb.BoothInstruments do
                 style={"writing-mode:vertical-lr;direction:rtl;accent-color:#{@accent}"}
               />
             </div>
-            <span id={"dj-pitchlab-#{@d}"} class="font-mono text-body-sm text-ink-secondary">0.0%</span>
+            <span id={"dj-pitchlab-#{@d}"} class="font-mono text-body-sm text-ink-secondary">0,0%</span>
             <button
               id={"dj-vinil-#{@d}"}
               type="button"

@@ -68,6 +68,10 @@ defmodule Beatgrid.SetsConnectionsTest do
       assert hint["timing_reason"] =~ "fim"
       assert Sets.pair_timing(a, List.last(Sets.entries(set))).source == :record_end
 
+      half = %{a | cue_points: [%{"ms" => 149_500, "type" => "outro", "source" => "auto"}]}
+      between = Sets.retime_hint(Sets.entry_after(set.id, a.id), half, b).transition
+      assert between["timing_reason"] =~ "a 50,5 s do fim"
+
       late = %{a | cue_points: [%{"ms" => 194_000, "type" => "outro", "source" => "auto"}]}
       unverified = Sets.retime_hint(Sets.entry_after(set.id, a.id), late, b).transition
       assert unverified["finish_at_end"]

@@ -4,6 +4,7 @@ defmodule BeatgridWeb.MixPresentation do
   use BeatgridWeb, :verified_routes
 
   alias Beatgrid.Mixes.{Mix, Segment}
+  alias BeatgridWeb.UI.Format
 
   @doc "Whether the recording has a local player and can supply a cut."
   @spec playable?(Mix.t()) :: boolean()
@@ -157,7 +158,7 @@ defmodule BeatgridWeb.MixPresentation do
 
   def bpm_delta_label(delta) do
     sign = if delta > 0, do: "+", else: "−"
-    sign <> (delta |> abs() |> :erlang.float_to_binary(decimals: 1) |> String.replace(".", ","))
+    sign <> Format.format_decimal(abs(delta))
   end
 
   @doc "Rounded percentage of matched segments, or nil when the recording has no segments."

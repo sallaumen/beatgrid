@@ -39,6 +39,29 @@ defmodule BeatgridWeb.UITest do
       assert offenders == []
     end
 
+    test "a measure is written with the comma the DJ types in Ajustes" do
+      assert Format.format_decimal(-14.25) == "-14,3"
+      assert Format.format_decimal(3) == "3,0"
+      assert Format.format_decimal(0.9, 2) == "0,90"
+      assert Format.format_decimal(nil) == "—"
+      assert Format.format_lufs(-14.2) == "-14,2 LUFS"
+      assert Format.format_gain(2.1) == "+2,1 dB"
+      assert Format.format_gain(-3.0) == "-3,0 dB"
+      assert Format.format_gain(-0.04) == "0,0 dB"
+    end
+
+    test "no screen writes a decimal on its own: half of them forgot the comma" do
+      # The opening's readout keeps up to three places and drops the zeros.
+      allowed = ~w(lib/beatgrid_web/ui/format.ex lib/beatgrid_web/components/record_opening.ex)
+
+      offenders =
+        for path <- Path.wildcard("lib/beatgrid_web/**/*.{ex,heex}") -- allowed,
+            File.read!(path) =~ ~r/float_to_binary|Float\.round\(.*\)\} *[[:alpha:]]/,
+            do: path
+
+      assert offenders == []
+    end
+
     test "the domain's reason for an unplayable file uses the health chip's wording" do
       assert Preview.unplayable_reason(:corrupt) ==
                String.downcase(BeatgridWeb.UI.health_label(:corrupt))
